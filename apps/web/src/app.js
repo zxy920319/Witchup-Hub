@@ -21,6 +21,11 @@ const dialog=document.querySelector('#project-dialog');
 const formContent=document.querySelector('#form-content');
 const prefix='acb:draft:v1:';
 let projects=[];
+let workspace=null;
+function leaveWorkspace(){
+  workspace?.unmount();
+  workspace=null;
+}
 let archived=false;
 let current=null;
 let navigation=0;
@@ -45,7 +50,7 @@ function paintChrome(){
  const text=(selector,value)=>{const node=document.querySelector(selector);if(node)node.textContent=value;};
  text('.brand-name',t('app.brand'));document.querySelector('.brand')?.setAttribute('aria-label',t('app.returnHome'));document.querySelector('.sidebar')?.setAttribute('aria-label',t('app.workspace'));document.querySelector('.sidebar nav')?.setAttribute('aria-label',t('app.navigation'));text('.workspace-switch strong',t('app.personal'));text('.space-label',t('app.personalSpace'));text('.live-nav span',t('project.all'));text('.owner-profile strong',t('app.owner'));text('.owner-profile small',t('app.private'));text('.live-home',t('project.title'));text('#logout',t('app.logout'));text('[data-global-settings]',t('settings.title'));text('.app-footer>span:first-child',t('app.footer'));text('a.skip',t('app.skip'));const badge=document.querySelector('.environment-badge');if(badge){const dot=badge.querySelector('.demo-dot');badge.replaceChildren();if(dot)badge.append(dot);badge.append(document.createTextNode(t('app.environment')));}
 }
-function repaintLocale(){paintChrome();if(dialog.open&&formState&&!formState.busy)renderForm();if(!loading){if(current){if(boards.repaintLocale()){mountProjectChrome(current);activity.activate(current.id);void activity.refresh().catch(()=>{});}else {const saved=localeView;void load(false,{preserveBackground:backgrounds.interacting()}).finally(()=>{if(localeView===saved)restoreInterfaceState(saved);});}}else home();}}
+function repaintLocale(){paintChrome();if(workspace){workspace.render();return;}if(dialog.open&&formState&&!formState.busy)renderForm();if(!loading){if(current){if(boards.repaintLocale()){mountProjectChrome(current);activity.activate(current.id);void activity.refresh().catch(()=>{});}else {const saved=localeView;void load(false,{preserveBackground:backgrounds.interacting()}).finally(()=>{if(localeView===saved)restoreInterfaceState(saved);});}}else home();}}
 paintChrome();
 
 async function updateBackground(){const id=current?.id,version=navigation;if(!id)return;const project=(await api.read('/projects/'+id)).data;if(current?.id!==id||navigation!==version)return;current=project;paintBackground(main,project.background,id,{credit:true});}
@@ -67,6 +72,7 @@ function storeDraft(){
 }
 function announce(text){const toast=document.querySelector('#toast');clearTimeout(toastTimer);toast.textContent=text;toast.hidden=false;toastTimer=setTimeout(()=>{toast.hidden=true;},5000);}
 function lock(){
+  leaveWorkspace();
   navigation++;main.inert=false;main.removeAttribute('aria-busy');
   paintBackground(main,null,null);
   current=null;activity.activate(null);projects=[];document.querySelector('#logout').hidden=true;
@@ -75,6 +81,7 @@ function lock(){
   setConnection('connection.locked');
 }
 function failure(error){
+  leaveWorkspace();
   if(error.status===401){lock();return;}
   paintBackground(main,null,null);
   main.innerHTML=`<section class="live-empty"><h1>${t('workspace.unavailable')}</h1><p>${esc(message(error))}</p><button type="button" data-action="reload">${t('action.reconnect')}</button></section>`;
@@ -131,6 +138,24 @@ async function load(focus=false,{preserveBackground=false}={}){
     document.querySelector('#logout').hidden=false;
     setConnection('connection.connected');
     const match=location.pathname.match(/^\/projects\/([0-9a-f-]{36})(?:\/tickets\/([0-9a-f-]{36}))?$/);
+    if(version!==navigation)return;
+    leaveWorkspace();
+    if(match&&!match[2]&&new URLSearchParams(location.search).get('workspace')==='react'){
+      const {fetchWorkspace,mountWorkspace}=await import('./assets/workspace.js');
+      const project=await fetchWorkspace(api,match[1]);
+      if(version!==navigation)return;
+      activity.activate(null);
+      current=null;
+      document.body.classList.remove('has-board','chat-only');
+      document.title=project.name+' · '+t('app.brand');
+      const host=document.createElement('div');
+      main.replaceChildren(host);
+      paintBackground(main,project.background,project.id,{credit:true});
+      workspace=mountWorkspace(host,project,t);
+      main.inert=false;
+      main.querySelector('#workspace-title')?.focus({preventScroll:true});
+      return;
+    }
     const all=[];let cursor;
     do {const response=await api.read('/projects?limit=100'+(cursor?'&cursor='+encodeURIComponent(cursor):''));all.push(...response.data);cursor=response.page.next_cursor;}while(cursor);
     if(version!==navigation)return;
@@ -239,7 +264,7 @@ async function start(){
 }
 const polling=startPolling({enabled:()=>!!current&&!dialog.open&&!backgrounds.interacting()&&!main.inert&&!boards.interacting()&&navigator.onLine!==false&&document.visibilityState==='visible',refresh:()=>activity.refresh(),onError:error=>{activity.offline();if(error.status===401)lock();}});
 const localePolling=startPolling({enabled:()=>!loading&&!localeController.busy()&&!formState?.busy&&navigator.onLine!==false&&document.visibilityState==='visible',refresh:()=>localeController.load(),onError:error=>{if(authorityExpired(error))lock();}});
-const homePolling=startPolling({enabled:()=>!current&&!loading&&!dialog.open&&!backgrounds.interacting()&&!main.inert&&navigator.onLine!==false&&document.visibilityState==='visible',refresh:refreshHomeCovers,onError:error=>{if(authorityExpired(error))lock();else setConnection('connection.offline');}});
+const homePolling=startPolling({enabled:()=>!workspace&&!current&&!loading&&!dialog.open&&!backgrounds.interacting()&&!main.inert&&navigator.onLine!==false&&document.visibilityState==='visible',refresh:refreshHomeCovers,onError:error=>{if(authorityExpired(error))lock();else setConnection('connection.offline');}});
 window.addEventListener('pagehide',()=>{localePolling();homePolling();});
 
 document.addEventListener('click',event=>{if(event.target.closest('[data-sync-now]'))void polling.refresh();});

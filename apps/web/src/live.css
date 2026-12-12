@@ -244,3 +244,34 @@ summary{min-block-size:44px;box-sizing:border-box}.board-filters select{min-bloc
 .owner-panel textarea,.owner-panel select {display:block;width:100%;margin-top:.4rem;min-height:44px;}
 .owner-panel button,[data-owner-decision] {min-height:44px;padding:.5rem .85rem;}
 .owner-panel pre {white-space:pre-wrap;overflow-wrap:anywhere;}
+
+.react-workspace {
+  --surface:#fefeff; --ink:#172b4d; --accent:#5b62d8; --rule:#dcdfe4;
+  color:var(--ink); max-width:60rem; padding:clamp(12px,4vw,48px); margin:auto;
+}
+.react-workspace article {background:var(--surface);border:1px solid var(--rule);border-radius:16px;padding:clamp(16px,3vw,36px);box-shadow:0 12px 38px #172b4d1f;overflow-wrap:anywhere}
+.react-workspace nav {display:flex;align-items:center;gap:4px 16px;flex-wrap:wrap}
+.react-workspace a {color:#4149ab;display:inline-flex;align-items:center;min-height:44px;font-weight:600;gap:12px}
+.react-workspace a:hover {text-decoration:underline}
+.react-workspace a:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+.react-workspace a.workspace-primary {background:#494fc0;color:white;padding:0 18px;border-radius:8px}
+.react-workspace h1 {font:650 clamp(22px,3vw,30px)/1.35 "DM Mono",Consolas,"Microsoft YaHei",monospace;margin:16px 0 6px}
+.react-workspace p {line-height:1.55;color:#44546f;white-space:pre-wrap}
+.react-workspace dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--rule);margin:24px 0;padding:20px 0;gap:12px}
+.react-workspace dt {font-size:14px;color:#44546f}
+.react-workspace dd {font:600 24px/1.5 "DM Mono",monospace;margin:4px 0 0}
+@media(max-width:500px){
+  .react-workspace {padding:8px}
+  .react-workspace dl {grid-template-columns:1fr;gap:4px;padding-block:12px}
+  .react-workspace dl div {display:flex;align-items:center;justify-content:space-between}
+  .react-workspace .workspace-primary {width:100%;justify-content:space-between}
+}
+
+@media(max-width:600px){
+  .workspace-main:has(.react-workspace) .topbar {padding:8px 14px;gap:8px}
+  .workspace-main:has(.react-workspace) .live-home {white-space:nowrap;display:flex;align-items:center;min-height:44px}
+  .workspace-main:has(.react-workspace) .environment-badge {display:none}
+  .workspace-main:has(.react-workspace) .topbar>.row {gap:8px}
+  .workspace-main:has(.react-workspace) .locale-toolbar select {max-width:90px}
+  .workspace-main:has(.react-workspace) .locale-toolbar [data-locale-status]:empty {display:none}
+}
