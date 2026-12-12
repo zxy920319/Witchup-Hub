@@ -182,7 +182,7 @@ function Workspace({project,t,api,initial,lock,mountDecision,attentionReasonText
           <a className="workspace-primary" href={path+(parent?'/tickets/'+parent:'')}>{label('classic')}</a>
           <a href={path+'?workspace=react&section=instructions'}>{t('documents.instructions')}</a>
           <a href={path+'?workspace=react&section=specs'}>{t('documents.specs')}</a>
-          <a href={path+'?section=retrospectives'}>{t('documents.retrospectives')}</a>
+          <a href={path+'?workspace=react&section=retrospectives'+(parent?'&scope_ticket='+parent:node?'&scope_node='+node:'')}>{t('documents.retrospectives')}</a>
           <a href={path+'?section=settings'}>{t('project.settings')}</a>
         </nav>
       </div>
@@ -240,6 +240,7 @@ function Workspace({project,t,api,initial,lock,mountDecision,attentionReasonText
         <p dir="auto">{selected.description_excerpt}</p>
         <div className="wb-actions">
           <button disabled={disabled} onClick={()=>navigate(selected.id,history)}>{label('subboard')} · {counts.get(selected.id)??0}</button>
+          {!disabled&&<a href={path+'?workspace=react&section=retrospectives&scope_ticket='+selected.id}>{t('documents.retrospectives')}</a>}
           {!disabled&&<a href={path+'/tickets/'+selected.id}>{label('open')}</a>}
           {!project.archived&&(!history||selected.archived)&&<button disabled={busy} onClick={()=>void execute(retry.current??
             api.operation('PATCH','/tickets/'+selected.id,{archived:!selected.archived},selected.ticket_etag))}>

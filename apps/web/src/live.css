@@ -355,3 +355,8 @@ summary{min-block-size:44px;box-sizing:border-box}.board-filters select{min-bloc
 .wr-recovery :is(.row,form) {flex-wrap:wrap}
 .wr-recovery :is(select,button,fieldset,pre,.row>*) {min-width:0;max-width:100%}
 .wr-recovery pre {white-space:pre-wrap;overflow-wrap:anywhere}
+
+.wc-source {padding:14px 18px;background:#fff;border-radius:12px}
+.wc-source a {color:var(--accent);font-weight:600}
+.wc .candidate-options input {min-height:auto}
+.wc :is(.retrospectives-page,.candidates-page) {overflow-wrap:anywhere;min-width:0}

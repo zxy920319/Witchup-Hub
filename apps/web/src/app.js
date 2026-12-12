@@ -154,7 +154,7 @@ async function load(focus=false,{preserveBackground=false}={}){
     if(match&&!match[2]&&new URLSearchParams(location.search).get('workspace')==='react'){
       const {fetchWorkspace,mountWorkspace,mountContext,readBoard}=await import('./assets/workspace.js');
       const section=new URLSearchParams(location.search).get('section');
-      const context=['instructions','specs','references','tools'].includes(section);
+      const context=['instructions','specs','references','tools','retrospectives','experience'].includes(section);
       const project=await fetchWorkspace(api,match[1]);
       if(version!==navigation)return;
       const initial=context?await boards.readContext(project,section):await readBoard(api,match[1]);
