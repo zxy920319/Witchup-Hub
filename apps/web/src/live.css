@@ -360,3 +360,6 @@ summary{min-block-size:44px;box-sizing:border-box}.board-filters select{min-bloc
 .wc-source a {color:var(--accent);font-weight:600}
 .wc .candidate-options input {min-height:auto}
 .wc :is(.retrospectives-page,.candidates-page) {overflow-wrap:anywhere;min-width:0}
+
+.wc [data-workspace-settings]>.page-head {display:none}
+.wc .wc-source .row {gap:12px}

@@ -27,6 +27,10 @@ The same project queue includes attention reasons. Open an alert to inspect the 
 
 Open Retrospectives from a project, category or task. The React workspace keeps the source report and its pinned revision visible during candidate review. Read the captured revision and audit history before applying a recommendation. Approval leaves implementation pending. Rejection retains the proposal history.
 
+## WU-027b workspace and project settings
+
+Project settings offer project metadata, tool requirements, diagnostics and project-only exports. Workspace settings at `/?workspace=react&section=settings` expose local connection and startup controls, full workspace export and the existing import preview. Restore requires the private draft service and an empty destination. Backup depends on native support. The isolated settings browser test downloads a real workspace bundle, previews and applies it in a second store, then verifies that a nonempty destination cannot import it again.
+
 ## Browser verification
 
 The Node 26 clients CI job runs the browser workflows. Run `node --test apps/api/test/*.browser.ts` after building with Microsoft Edge installed. The test starts its own loopback API and temporary SQLite store and tests a populated project at 320, 390, 768 and 1440 pixels. Set `WU023_CAPTURE` to an existing directory to save test screenshots. Set `WU025_CAPTURE` for context screenshots. The context test uses the local compatibility API and a test vault in place of OS-protected storage. PostgreSQL-backed delivery and milestone acceptance remain separate checks.

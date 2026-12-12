@@ -1,6 +1,10 @@
 /** Interface-owned copy only. Authored content and provider output never become lookup keys. */
 export const catalogs={
  'zh-CN':{
+'scope.workspace':'工作区设置',
+'scope.export':'导出此项目',
+'scope.native':'不可用的操作需要本机备份或私有草稿服务。',
+'scope.target':'恢复目标为当前整个工作区。仅空工作区可以导入，请先预览文件并核对影响再应用。',
 'reviewQueue.seen':"本页已读",
 'reviewQueue.resolve':"查看并处理",
 'reviewQueue.runtime':"观测到的运行状态",
@@ -37,6 +41,10 @@ export const catalogs={
 'reviewQueue.noCriteria':"没有可供验收的必选条件。",
 'workboard.missing':'未找到此看板。返回项目查看当前任务。','workboard.executing':'此任务正在执行，暂时无法更改结构。',"workboard.search":"搜索标题、编号或标签","workboard.categories":"所有分类","workboard.priority":"优先级","workboard.history":"归档与历史","workboard.active":"当前任务","workboard.add":"添加待办","workboard.new":"输入任务标题，按回车添加","workboard.empty":"暂无任务","workboard.nomatch":"没有匹配的任务","workboard.columns":"切换任务列","workboard.open":"打开完整详情","workboard.children":"子任务","workboard.back":"返回上层看板","workboard.archive":"归档任务","workboard.restore":"恢复任务","workboard.archived":"已归档","workboard.cancelled":"已取消","workboard.reload":"刷新看板","workboard.close":"关闭","workboard.retry":"重试","workboard.error":"操作失败，输入已保留，请重试。","workboard.unknown":"尚未确认保存结果。请重试原请求。","workboard.stale":"数据已变化，请刷新看板再试。","workboard.invalid":"请输入任务标题。","workboard.classic":"原版看板","workboard.saved":"已添加待办","workboard.filter":"清除筛选","workboard.unavailable":"无法刷新看板，请重试。","workboard.changed":"已更新任务","workboard.more":"显示更多","workboard.saving":"正在保存…","workboard.readOnly":"当前看板为只读","workboard.subboard":"打开子看板","workboard.tasks":"任务","workboard.summary":"项目简介","workboard.blocked":"受阻","workboard.backlog":"待规划",'a11y.projectBreadcrumb':'项目路径','a11y.projectLinks':'项目快捷入口',"owner.title": "业务裁决与记录", "owner.done": "已由用户裁决完成", "owner.close": "关闭", "owner.passed": "已通过", "owner.risk": "业务结项会停止本票的执行记录，外部进程可能仍在运行。未通过的检查、未合并和未部署的状态会保留。建议先处理以下阻塞。", "owner.reason": "裁决原因", "owner.executor": "执行方式", "owner.direct": "由我裁决完成", "owner.confirm": "我已核对本版本、成果和全部阻塞，明确接受风险并授权本次结项。", "owner.delegate": "授权此会话一次（1 小时有效）", "owner.revoke": "撤销授权", "owner.retry": "重试原请求",'locale.label':'界面语言','locale.chinese':'中文','locale.english':'English','locale.saving':'正在保存界面语言…','locale.saved':'界面语言已保存','locale.unknown':'语言设置结果待核对，请先读取当前设置。','locale.conflict':'语言设置已在另一窗口改变，请核对后重试。','locale.failed':'界面语言尚未保存，请重试。','action.save':'保存','action.cancel':'取消','action.close':'关闭','workspace.named':'工作空间：{name}','date.unknown':'时间未知'},
  en:{
+'scope.workspace':'Workspace settings',
+'scope.export':'Export this project',
+'scope.native':'Unavailable actions require the native backup or private draft service.',
+'scope.target':'Restore targets this entire workspace. Only an empty workspace can accept an import. Preview the file and review the consequences before applying.',
 'reviewQueue.seen':"Seen on this page",
 'reviewQueue.resolve':"View and respond",
 'reviewQueue.runtime':"Observed runtime",

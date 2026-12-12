@@ -183,7 +183,7 @@ function Workspace({project,t,api,initial,lock,mountDecision,attentionReasonText
           <a href={path+'?workspace=react&section=instructions'}>{t('documents.instructions')}</a>
           <a href={path+'?workspace=react&section=specs'}>{t('documents.specs')}</a>
           <a href={path+'?workspace=react&section=retrospectives'+(parent?'&scope_ticket='+parent:node?'&scope_node='+node:'')}>{t('documents.retrospectives')}</a>
-          <a href={path+'?section=settings'}>{t('project.settings')}</a>
+          <a href={path+'?workspace=react&section=settings'}>{t('project.settings')}</a>
         </nav>
       </div>
       {!project.archived&&!history&&!missingScope&&<NeedsYou board={board} api={api} t={t}
@@ -258,4 +258,46 @@ export function mountWorkspace(host:HTMLElement,props:Props) {
   const render=()=>root.render(<Workspace {...props}/>);
   flushSync(render);
   return {render,unmount:()=>root.unmount()};
+}
+
+type SettingsProps={project:Project|null;t:Translate;backup:boolean;restore:boolean};
+function Settings({project,t,backup,restore}:SettingsProps){
+  const path=project?'/projects/'+project.id:'/';
+  return <section className="react-workspace wc" aria-labelledby="workspace-title">
+    <header className="wb-head">
+      <nav aria-label={t('a11y.projectBreadcrumb')}>
+        <a href={project?path+'?workspace=react':'/'}>← {project?.name??t('project.all')}</a>
+      </nav>
+      <h1 id="workspace-title" tabIndex={-1}>{t(project?'settings.project':'scope.workspace')}</h1>
+    </header>
+    {project?<section className="wc-source">
+      <h2>{project.name}</h2>
+      <p>{project.description}</p>
+      <div className="row">
+        <button data-action="edit" data-id={project.id}>{t('settings.project')}</button>
+        <a href={path+'?workspace=react&section=tools'}>{t('tools.title')}</a>
+        <a href={path+'?section=settings'}>{t('settings.advanced')}</a>
+      </div>
+      <h2>{t('recovery.exports')}</h2>
+      <button data-action="recovery" data-project-id={project.id} data-export-only="true">{t('scope.export')}</button>
+      <p><a href="/?workspace=react&section=settings">{t('scope.workspace')} →</a></p>
+    </section>:<>
+      <section className="wc-source">
+        <h2>{t('project.recovery')}</h2>
+        <p>{t('scope.target')}</p>
+        <div className="row">
+          <button data-action="recovery">{t('project.recovery')}</button>
+          <button data-action="backup" disabled={!backup}>{t('project.backup')}</button>
+        </div>
+        {(!backup||!restore)&&<p>{t('scope.native')}</p>}
+      </section>
+      <div data-workspace-settings=""/>
+    </>}
+  </section>;
+}
+export function mountSettings(host:HTMLElement,props:SettingsProps){
+  const root=createRoot(host);
+  const render=()=>root.render(<Settings {...props}/>);
+  flushSync(render);
+  return {section:'settings',render,unmount:()=>root.unmount()};
 }

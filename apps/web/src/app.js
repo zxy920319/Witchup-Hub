@@ -151,7 +151,27 @@ async function load(focus=false,{preserveBackground=false}={}){
     const match=location.pathname.match(/^\/projects\/([0-9a-f-]{36})(?:\/tickets\/([0-9a-f-]{36}))?$/);
     if(version!==navigation)return;
     leaveWorkspace();
-    if(match&&!match[2]&&new URLSearchParams(location.search).get('workspace')==='react'){
+    const params=new URLSearchParams(location.search);
+    if(params.get('workspace')==='react'&&params.get('section')==='settings'&&
+       (location.pathname==='/'||match&&!match[2])){
+      const {mountSettings,fetchWorkspace}=await import('./assets/workspace.js');
+      const project=match?await fetchWorkspace(api,match[1]):null;
+      if(version!==navigation)return;
+      activity.activate(null);
+      current=null;
+      document.body.classList.remove('has-board','chat-only');
+      const host=document.createElement('div');
+      main.replaceChildren(host);
+      document.title=t('settings.title')+' · '+t('app.brand');
+      workspace=mountSettings(host,{project,t,backup:!!window.__acbBackup,
+        restore:!!window.__acbClaimRecoveryDraft&&!!window.__acbReadDrafts});
+      if(!project)await settings.show();
+      if(version!==navigation)return;
+      main.inert=false;
+      main.querySelector('#workspace-title')?.focus({preventScroll:true});
+      return;
+    }
+    if(match&&!match[2]&&params.get('workspace')==='react'){
       const {fetchWorkspace,mountWorkspace,mountContext,readBoard}=await import('./assets/workspace.js');
       const section=new URLSearchParams(location.search).get('section');
       const context=['instructions','specs','references','tools','retrospectives','experience'].includes(section);

@@ -32,10 +32,18 @@ export function createRecoveryUI({api,drafts,onSaved,onUnauthorized,message}){
   const result=await api.applyRecovery(s.saved.operation,s.file);s.saved={...s.saved,phase:'applied',report:result.data};await persist(s);if(!active(s))return;review(s);say(s,'recovery.restored');await onSaved();
  }catch(error){if(error.mutationResponse&&(error.code==='IMPORT_NOT_EMPTY'&&error.status===409||!wasUnknown&&error.status>=400&&error.status<500&&error.status!==401)){s.saved={...s.saved,phase:'rejected',report:null,...(error.code==='IMPORT_NOT_EMPTY'?{preview:{...s.saved.preview,can_apply:false}}:{})};await persist(s).catch(()=>{});}if(active(s)){review(s);failure(s,error);}}finally{if(active(s)){s.busy=false;controls(s);}}}
  async function download(s,path,label){if(!active(s))return;const button=dialog.querySelector('[data-recovery-export="'+label+'"]');button.disabled=true;say(s,'recovery.exporting');try{if(window.__acbExportFile){const result=await window.__acbExportFile(path);say(s,result.saved?'recovery.exportSaved':'recovery.exportCancelled',result.saved?{filename:result.filename}:{});return;}const result=await api.exportFile(path);if(!active(s))return;const url=URL.createObjectURL(result.blob);urls.add(url);const a=document.createElement('a');a.href=url;a.download='collaboration-'+label+'-'+new Date().toISOString().slice(0,10)+'.'+result.extension;dialog.append(a);a.click();a.remove();say(s,'recovery.downloaded');}catch(error){failure(s,error);}finally{if(active(s))button.disabled=false;}}
- async function open(id){if(dialog.open)return;const token=++version;projectId=id??null;dialog.innerHTML=recoveryForm(id);dialog.showModal();const s={saved:null,file:null,draftKey:null,busy:false,initializing:true};state=s;
+ function restrictToProject(){
+   dialog.querySelector('[data-recovery-export="workspace"]').hidden=true;
+   dialog.querySelector('[data-recovery-file]').closest('section').hidden=true;
+   dialog.querySelector('[data-recovery-apply]').hidden=true;
+   dialog.querySelector('[data-recovery-reset]').hidden=true;
+   dialog.querySelector('[data-recovery-status]').textContent=t('scope.export');
+ }
+ async function open(id,exportOnly=false){if(dialog.open)return;const token=++version;projectId=id??null;dialog.innerHTML=recoveryForm(id);dialog.showModal();const s={saved:null,file:null,draftKey:null,busy:false,initializing:true};state=s;
+  if(id&&exportOnly){s.exportOnly=true;s.initializing=false;restrictToProject();return;}
   try{const native=await window.__acbReadDrafts?.();if(!native||!window.__acbClaimRecoveryDraft)throw Error('DRAFT_STORE_UNAVAILABLE');s.scope='acb:draft:v1:recovery-state:'+native.owner+':';const claim=await window.__acbClaimRecoveryDraft(s.scope);if(token!==version||!active(s))return;s.initializing=false;acceptClaim(s,claim);say(s,s.saved?.phase==='applied'?'recovery.previousApplied':s.saved?'recovery.previousPrepared':'recovery.chooseHelp');}catch(error){s.initializing=false;s.busy=true;controls(s);failure(s,error);}
  }
- document.addEventListener('click',event=>{const action=event.target.closest('[data-action="recovery"]');if(action){event.preventDefault();void open(action.dataset.projectId);}});
+ document.addEventListener('click',event=>{const action=event.target.closest('[data-action="recovery"]');if(action){event.preventDefault();void open(action.dataset.projectId,action.dataset.exportOnly==='true');}});
  dialog.addEventListener('change',event=>{if(event.target.matches('[data-recovery-file]'))void choose(event.target.files[0],state);if(event.target.matches('[data-recovery-record]'))void selectClaim(state,event.target.value);});
  dialog.addEventListener('click',event=>{const button=event.target.closest('button');const s=state;if(!button||!s)return;if(button.hasAttribute('data-recovery-close'))dialog.close();if(button.hasAttribute('data-recovery-apply'))void apply(s);if(button.hasAttribute('data-recovery-reset')&&!s.busy&&s.saved?.phase!=='unknown')void drafts.set(s.draftKey,null).then(()=>{if(!active(s))return;s.saved=null;s.file=null;dialog.querySelector('[data-recovery-file]').value='';review(s);controls(s);say(s,'recovery.resetNotice');}).catch(error=>failure(s,error));if(button.dataset.recoveryExport)void download(s,button.dataset.recoveryExport==='workspace'?'/workspace/export':'/projects/'+projectId+'/export'+(button.dataset.recoveryExport==='markdown'?'?format=markdown':''),button.dataset.recoveryExport);});
  onLocaleChange(()=>{const s=state;if(!s||!active(s))return;
@@ -43,6 +51,7 @@ export function createRecoveryUI({api,drafts,onSaved,onUnauthorized,message}){
   dialog.innerHTML=recoveryForm(projectId);
   if(file)dialog.querySelector('[data-recovery-file]').replaceWith(file);
   if(exports){dialog.querySelector('[data-recovery-exports]').replaceWith(exports);for(const button of exports.querySelectorAll('[data-recovery-export]'))button.textContent=t({workspace:'recovery.workspaceExport',project:'recovery.projectExport',markdown:'recovery.markdownExport'}[button.dataset.recoveryExport]);}
+  if(s.exportOnly){restrictToProject();return;}
   review(s);controls(s);
   if(s.failureContext)failure(s,s.failureContext);else if(s.lastStatus)say(s,s.lastStatus.key,s.lastStatus.values);
  });
