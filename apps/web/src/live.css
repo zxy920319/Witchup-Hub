@@ -246,27 +246,81 @@ summary{min-block-size:44px;box-sizing:border-box}.board-filters select{min-bloc
 .owner-panel pre {white-space:pre-wrap;overflow-wrap:anywhere;}
 
 .react-workspace {
-  --surface:#fefeff; --ink:#172b4d; --accent:#5b62d8; --rule:#dcdfe4;
-  color:var(--ink); max-width:60rem; padding:clamp(12px,4vw,48px); margin:auto;
+  --surface:#fefeff; --ink:#172b4d; --accent:#494fc0; --rule:#dcdfe4;
+  color:var(--ink); display:grid; gap:14px; grid-template-columns:minmax(0,1fr);
+  overflow-wrap:anywhere; font:14px/1.45 system-ui,"Microsoft YaHei",sans-serif;
 }
-.react-workspace article {background:var(--surface);border:1px solid var(--rule);border-radius:16px;padding:clamp(16px,3vw,36px);box-shadow:0 12px 38px #172b4d1f;overflow-wrap:anywhere}
-.react-workspace nav {display:flex;align-items:center;gap:4px 16px;flex-wrap:wrap}
-.react-workspace a {color:#4149ab;display:inline-flex;align-items:center;min-height:44px;font-weight:600;gap:12px}
-.react-workspace a:hover {text-decoration:underline}
-.react-workspace a:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
-.react-workspace a.workspace-primary {background:#494fc0;color:white;padding:0 18px;border-radius:8px}
-.react-workspace h1 {font:650 clamp(22px,3vw,30px)/1.35 "DM Mono",Consolas,"Microsoft YaHei",monospace;margin:16px 0 6px}
-.react-workspace p {line-height:1.55;color:#44546f;white-space:pre-wrap}
-.react-workspace dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--rule);margin:24px 0;padding:20px 0;gap:12px}
-.react-workspace dt {font-size:14px;color:#44546f}
-.react-workspace dd {font:600 24px/1.5 "DM Mono",monospace;margin:4px 0 0}
-@media(max-width:500px){
-  .react-workspace {padding:8px}
-  .react-workspace dl {grid-template-columns:1fr;gap:4px;padding-block:12px}
-  .react-workspace dl div {display:flex;align-items:center;justify-content:space-between}
-  .react-workspace .workspace-primary {width:100%;justify-content:space-between}
+.react-workspace :is(button,input,select,a) {font:inherit;color:inherit;min-width:0}
+.react-workspace :is(input,select,button) {background:white;border:1px solid var(--rule);border-radius:8px;min-height:40px;padding:8px 12px}
+.react-workspace button:not(:disabled) {cursor:pointer}
+.react-workspace button:hover:not(:disabled),.react-workspace a:hover {color:var(--accent);background:#f0f1ff}
+.react-workspace button:disabled {opacity:.68}
+.react-workspace :focus-visible {outline:3px solid #5b62d8;outline-offset:2px}
+.react-workspace h1:focus {outline:none}
+.wb-head,.wb-capture,.wb-lane {border-radius:14px;box-shadow:0 3px 14px #172b4d0c}
+.react-workspace .wb-head,.react-workspace .wb-capture,.react-workspace .wb-head details,.react-workspace .wb-head nav {margin:0}
+.wb-head {background:rgb(254 254 255 / .97);padding:14px 20px 18px}
+.wb-head nav,.wb-actions,.wb-line,.wb-controls,.wb-meta,.wb-info {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wb-line,.wb-meta {justify-content:space-between}
+.wb-head nav:first-child {color:#44546f;font-size:13px}
+.wb-head a,.wb-actions a {display:inline-flex;align-items:center;color:#4149ab;text-decoration:none;padding:6px;border-radius:6px;min-height:34px}
+.wb-head nav:first-child a {padding-left:0}
+.wb-head h1 {font:650 clamp(20px,2.1vw,28px)/1.35 "DM Mono",Consolas,"Microsoft YaHei",monospace;margin:0}
+.wb-head details {padding:0;border:0;background:transparent}
+.wb-head summary {cursor:pointer;color:#44546f;margin:6px 0;font-size:13px}
+.wb-head details p,.wb-dialog p {white-space:pre-wrap}
+.wb-controls {margin-top:12px}
+.wb-controls input {flex:1 1 190px;background:#f7f8fa}
+.wb-controls select {max-width:23%}
+.wb-controls .wb-refresh {font-size:20px;line-height:1}
+.wb-controls button[aria-pressed=true],.wb-switch button[aria-pressed=true] {background:#eaeaff;color:#4149ab;border-color:#aaaef4}
+.wb-capture {display:flex;background:var(--surface);padding:6px;gap:6px}
+.wb-capture input {border:none;flex:1}
+.wb-capture button,.wb-capture button:hover:not(:disabled) {background:#494fc0;color:white;border:0;font-weight:600;padding-inline:20px}
+.wb-capture button:hover:not(:disabled){background:#363ba7}
+.wb-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.wb-lane {background:rgb(241 243 249 / .95);padding:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-height:180px;align-content:start}
+.wb-lane h2 {font:650 15px/1.4 system-ui;margin:4px 4px 8px;display:flex;align-items:center;gap:9px}
+.wb-lane h2 i {width:9px;height:9px;border-radius:100%;background:#738096}
+.wb-lane[data-stage=in_progress] i {background:#5b62d8}
+.wb-lane[data-stage=done] i {background:#21865f}
+.wb-lane h2 span,.wb-switch span {font:600 13px/1.5 "DM Mono",monospace;color:#44546f}
+.wb-lane h2 span {background:#e0e5ef;padding:1px 8px;border-radius:8px}
+.wb-lane .wb-card {width:100%;padding:14px;text-align:left;display:grid;grid-template-columns:minmax(0,1fr);justify-items:stretch;white-space:normal;gap:10px;border-radius:10px;box-shadow:0 2px 3px #172b4d0a}
+.wb-card strong {font-weight:600;overflow-wrap:anywhere;font-size:15px;line-height:1.45}
+.wb-meta {color:#44546f;font:12px "DM Mono",monospace}
+.wb-priority,.wb-info span {padding:3px 6px;border-radius:5px;background:#edf0f6;color:#44546f;font-size:12px}
+.wb-priority[data-priority=P0],.wb-priority[data-priority=P1],.wb-info .wb-alert {color:#8c4a12;background:#fff2da}
+.wb-empty {text-align:center;color:#626f86;padding:24px 0}
+.wb-info:empty,.wb-status:empty,.wb-switch {display:none}
+.wb-status:not(:empty),.react-workspace p.wb-alert {background:#fff;padding:8px 14px;border-radius:8px;margin:0}
+.wb-alert {color:#ae2e24}
+.wb-dialog {border:1px solid var(--rule);border-radius:16px;padding:22px;width:min(34rem,94vw);max-height:88dvh;overflow:auto;color:var(--ink)}
+.wb-dialog::backdrop {background:#15233e70}
+.wb-dialog h2 {margin:20px 0 8px;font-size:20px}
+.wb-actions {margin-top:22px}
+@media(max-width:850px){
+  .wb-grid {grid-template-columns:minmax(0,1fr)}
+  .wb-lane[data-current=false] {display:none}
+  .wb-switch {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .wb-switch button {padding:4px;min-height:44px;font-size:13px}
+  .wb-controls select {max-width:38%}
 }
-
+@media(max-width:600px){
+  .react-workspace {gap:8px}
+  .wb-head {padding:8px 12px}
+  .wb-head nav {gap:2px 5px;font-size:13px}
+  .wb-head nav a {padding:4px;min-height:36px}
+  .wb-controls {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;margin-top:8px}
+  .wb-controls input {grid-column:span 2}
+  .wb-controls select {max-width:100%;font-size:13px;padding:4px}
+  .wb-controls .wb-refresh {grid-column:3;grid-row:1}
+  .wb-controls button {font-size:13px;padding:6px}
+  .wb-capture button {padding-inline:10px}
+  .wb-capture input,.wb-controls input {font-size:16px;padding-inline:6px}
+  .wb-capture input::placeholder,.wb-controls input::placeholder {font-size:13px}
+  .wb-lane {padding:9px}
+}
 @media(max-width:600px){
   .workspace-main:has(.react-workspace) .topbar {padding:8px 14px;gap:8px}
   .workspace-main:has(.react-workspace) .live-home {white-space:nowrap;display:flex;align-items:center;min-height:44px}

@@ -141,8 +141,8 @@ async function load(focus=false,{preserveBackground=false}={}){
     if(version!==navigation)return;
     leaveWorkspace();
     if(match&&!match[2]&&new URLSearchParams(location.search).get('workspace')==='react'){
-      const {fetchWorkspace,mountWorkspace}=await import('./assets/workspace.js');
-      const project=await fetchWorkspace(api,match[1]);
+      const {fetchWorkspace,mountWorkspace,readBoard}=await import('./assets/workspace.js');
+      const [project,initial]=await Promise.all([fetchWorkspace(api,match[1]),readBoard(api,match[1])]);
       if(version!==navigation)return;
       activity.activate(null);
       current=null;
@@ -151,7 +151,7 @@ async function load(focus=false,{preserveBackground=false}={}){
       const host=document.createElement('div');
       main.replaceChildren(host);
       paintBackground(main,project.background,project.id,{credit:true});
-      workspace=mountWorkspace(host,project,t);
+      workspace=mountWorkspace(host,{project,initial,api,t,lock});
       main.inert=false;
       main.querySelector('#workspace-title')?.focus({preventScroll:true});
       return;
