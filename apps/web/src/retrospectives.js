@@ -8,9 +8,9 @@ const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]
 export function retrospectiveEntry(project,ticketId,nodeId) {
   return '/projects/'+project.id+'?section=retrospectives'+(ticketId?'&scope_ticket='+ticketId:nodeId?'&scope_node='+nodeId:'');
 }
-  const indexURL=c=>'/projects/'+c.project.id+'?section=retrospectives';
+  const indexURL=c=>'/projects/'+c.project.id+'?section=retrospectives'+(c.workspace?'&workspace=react':'');
   const detailURL=(c,id)=>indexURL(c)+'&retro='+id;
-  const workURL=c=>'/projects/'+c.project.id+(c.ticketId?'/tickets/'+c.ticketId:c.nodeId?'?node='+c.nodeId:'');
+  const workURL=c=>c.workspace?'/projects/'+c.project.id+'?workspace=react'+(c.ticketId?'&parent='+c.ticketId:c.nodeId?'&node='+c.nodeId:''):'/projects/'+c.project.id+(c.ticketId?'/tickets/'+c.ticketId:c.nodeId?'?node='+c.nodeId:'');
 export function retrospectivePage(c,list){const {project,id,ticketId,nodeId,key}=c;
     const index=indexURL(c),heading=id?t('retrospective.details'):ticketId?t('retrospective.taskHeading'):nodeId?t('retrospective.nodeHeading'):t('retrospective.index');
     return `<header class="page-head"><div><span class="project-key">${esc(project.key)}</span><h1>${heading}</h1></div><a href="${index}">${t('retrospective.index')}</a></header>${documentNavigation(project,'retrospectives')}
@@ -51,7 +51,7 @@ export function createRetrospectives({api,drafts,message,onUnauthorized}) {
     for(const button of root().querySelectorAll('[data-retro-submit]'))button.disabled=!!(c.busy||c.pending||c.conflict||closed||c.project.archived);
     root().querySelector('[data-retro-create]').hidden=!!c.id;
     root().querySelector('[data-retro-propose]').hidden=!c.id;
-    root().querySelector('[data-retro-propose]').href='/projects/'+c.project.id+'?section=experience&retro='+c.id;
+    root().querySelector('[data-retro-propose]').href='/projects/'+c.project.id+'?section=experience&retro='+c.id+(c.workspace?'&workspace=react':'');
     root().querySelector('[data-retro-save]').hidden=!c.id;
     root().querySelector('[data-retro-record]').hidden=!c.id;
     root().querySelector('[data-retro-history-button]').hidden=!c.id;
@@ -80,7 +80,7 @@ export function createRetrospectives({api,drafts,message,onUnauthorized}) {
     const scoped=!id&&(ticketId||nodeId)?'&'+(ticketId?'ticket_id='+ticketId:'node_id='+nodeId):'';
     const list=await api.read('/projects/'+project.id+'/retrospectives?limit=30'+scoped+(cursor?'&cursor='+encodeURIComponent(cursor):''));
     const key=draftKey(project.id,id,ticketId,nodeId);let saved;try{saved=JSON.parse(drafts.get(key)??'null');}catch{}
-    const c={project,id,ticketId,nodeId,key,original:saved?.original??original,latest:original,
+    const c={project,workspace:params.get('workspace')==='react',id,ticketId,nodeId,key,original:saved?.original??original,latest:original,
       values:saved?.values??{title:original?.title??'',body:original?.body??'',unknowns:original?.unknowns?.join('\n')??'',receipt:original?.receipt??'',user_instruction:''},
       pending:saved?.pending??null,busy:false,conflict:!!(saved?.original&&original&&saved.original.etag!==original.etag&&!saved.pending)};
     const html=retrospectivePage(c,list);

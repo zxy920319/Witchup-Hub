@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
@@ -25,7 +26,10 @@ test('installer owns a quiet login entry, preserves disabled startup and user mo
 });
 
 test('installed CLI wrapper resolves the current version and preserves native context and literal arguments',{skip:process.platform!=='win32'},async t=>{
- const {copyFileSync}=await import('node:fs');const root=mkdtempSync(join(tmpdir(),'witchup-cli-wrapper-'));t.after(()=>rmSync(root,{recursive:true,force:true}));copyFileSync(new URL('../packaging/CLI.ps1',import.meta.url),join(root,'CLI.ps1'));writeFileSync(join(root,'.acb-package'),'AI-Collaboration-Board managed package v1');writeFileSync(join(root,'installation.json'),JSON.stringify({data_directory:join(root,'data')}));
+ const {copyFileSync}=await import('node:fs');const root=mkdtempSync(join(tmpdir(),'witchup-cli-wrapper-'));
+ // Windows can briefly retain the copied node.exe after the wrapper exits.
+ t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+ copyFileSync(new URL('../packaging/CLI.ps1',import.meta.url),join(root,'CLI.ps1'));writeFileSync(join(root,'.acb-package'),'AI-Collaboration-Board managed package v1');writeFileSync(join(root,'installation.json'),JSON.stringify({data_directory:join(root,'data')}));
  for(const version of ['v1','v2']){const packageDir=join(root,'versions',version);mkdirSync(join(packageDir,'runtime'),{recursive:true});mkdirSync(join(packageDir,'apps','cli','dist'),{recursive:true});copyFileSync(process.execPath,join(packageDir,'runtime','node.exe'));writeFileSync(join(packageDir,'apps','cli','dist','main.js'),`console.log(JSON.stringify({version:${JSON.stringify(version)},args:process.argv.slice(2),data:process.env.WITCHUP_DATA_DIR,native:process.env.CODEX_THREAD_ID}));`);}
  const injection=join(root,'untrusted-preload.js');writeFileSync(injection,"throw new Error('UNTRUSTED_NODE_OPTIONS_EXECUTED');");
  const args=['--profile','example','progress','owned','--from-file',join(root,'literal 中文验收 $() & input.json')];for(const version of ['v1','v2']){writeFileSync(join(root,'current.json'),JSON.stringify({version}));const result=JSON.parse(execFileSync(shell,['-NoProfile','-NonInteractive','-File',join(root,'CLI.ps1'),...args],{env:{...process.env,CODEX_THREAD_ID:'owned-native-session',NODE_OPTIONS:'--require '+JSON.stringify(injection)},encoding:'utf8',windowsHide:true}));assert.equal(result.version,version);assert.deepEqual(result.args,args);assert.equal(result.native,'owned-native-session');assert.equal(result.data,join(root,'data'));}

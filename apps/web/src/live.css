@@ -339,3 +339,27 @@ summary{min-block-size:44px;box-sizing:border-box}.board-filters select{min-bloc
 .wc .document-diff summary {cursor:pointer;font-weight:600;padding-block:10px}
 .wc .comparison-body :is(del,ins) {display:block}
 .wc .document-original nav a {color:var(--accent);padding:8px}
+
+.wr-queue summary,.wr-review summary {cursor:pointer;font-weight:600;padding:6px 0;color:var(--accent)}
+.wr-queue button {display:flex;flex-wrap:wrap;width:100%;text-align:left;justify-content:space-between;margin-top:6px;gap:4px 12px}
+.wr-queue button span {color:#454b84}
+.wr-review {box-sizing:border-box;overflow-wrap:anywhere}
+.wr-review article,.wr-review details {border-top:1px solid var(--rule);padding:10px 0}
+.wr-review textarea {display:block;width:100%;min-height:84px;box-sizing:border-box;margin:8px 0;font:inherit}
+.wr-review form {margin-top:16px}
+.wr-review [role=alert] {color:#a22531}
+.wr-review [role=status] {font-weight:600}
+
+.wr-recovery dl {display:grid;grid-template-columns:1fr 2fr;gap:6px}
+.wr-recovery dd {margin:0}
+.wr-recovery :is(.row,form) {flex-wrap:wrap}
+.wr-recovery :is(select,button,fieldset,pre,.row>*) {min-width:0;max-width:100%}
+.wr-recovery pre {white-space:pre-wrap;overflow-wrap:anywhere}
+
+.wc-source {padding:14px 18px;background:#fff;border-radius:12px}
+.wc-source a {color:var(--accent);font-weight:600}
+.wc .candidate-options input {min-height:auto}
+.wc :is(.retrospectives-page,.candidates-page) {overflow-wrap:anywhere;min-width:0}
+
+.wc [data-workspace-settings]>.page-head {display:none}
+.wc .wc-source .row {gap:12px}

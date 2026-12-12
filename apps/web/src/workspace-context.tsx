@@ -2,11 +2,14 @@ import {useLayoutEffect,useRef,useState} from 'react';
 import {createPortal,flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 
-const labels={instructions:'documents.instructions',specs:'documents.specs',references:'documents.references',tools:'tools.title'};
+const labels={instructions:'documents.instructions',specs:'documents.specs',references:'documents.references',tools:'tools.title',
+  retrospectives:'documents.retrospectives',experience:'documents.experience'};
 type Revision={revision:number;body:string;sha256:string;published_at:string;actor_id:string;import_source_id?:string};
 type Props={
   project:{id:string;name:string;key:string;archived:boolean};
-  view:{section:keyof typeof labels;html:string;publication?:{revision:Revision|null;latest:Revision|null}};
+  view:{section:keyof typeof labels;html:string;
+    candidates?:{report?:{id:string;title:string};sourceRevision?:number;candidate?:{state:string;title:string}};
+    publication?:{revision:Revision|null;latest:Revision|null}};
   t:(key:string)=>string;
   formatDate:(date:string,options:object)=>string;
   publicationDiff:(a:string,b:string)=>{removed:string[];added:string[];unchanged:boolean};
@@ -50,7 +53,7 @@ function Reader({view,t,formatDate,publicationDiff}:Props){
 function preparePanel({view,project}:Props){
   const template=document.createElement('template');
   template.innerHTML=view.html;
-  const panel=template.content.querySelector<HTMLElement>('.document-page,.references-page,[data-tools-panel]');
+  const panel=template.content.querySelector<HTMLElement>('.document-page,.references-page,[data-tools-panel],.retrospectives-page,.candidates-page');
   if(!panel)throw Error('INVALID_CONTEXT_PANEL');
   const slot=document.createElement('div');
   if(view.publication?.revision){
@@ -96,6 +99,12 @@ function Context(props:Props){
         </nav>
       </div>
     </header>
+    {view.candidates?.report&&<section className="wc-source">
+      <a href={path+'&section=retrospectives&retro='+view.candidates.report.id}>
+        {t('documents.retrospectives')} · {view.candidates.report.title} · v{view.candidates.sourceRevision}
+      </a>
+      {view.candidates.candidate&&<span> → {view.candidates.candidate.title} · {t('candidate.states.'+view.candidates.candidate.state)}</span>}
+    </section>}
     <div data-context-panel="" ref={host}/>
     {view.publication?.revision&&createPortal(<Reader {...props}/>,slot)}
   </section>;

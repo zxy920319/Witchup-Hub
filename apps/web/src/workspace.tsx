@@ -3,6 +3,7 @@ import {categoryPath,stages,visibleCards,readBoard,type Transport,type Operation
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {paths} from '../dist/contracts';
+import {NeedsYou,startedParents,type RecoveryBridge} from './workspace-review';
 export {readBoard};
 export {mountContext} from './workspace-context';
 
@@ -25,7 +26,7 @@ export async function fetchWorkspace(api: Transport, id: ProjectRoute['parameter
   return project as Project;
 }
 
-function Workspace({project,t,api,initial,lock}: Props) {
+function Workspace({project,t,api,initial,lock,mountDecision,attentionReasonText}: Props) {
   const path='/projects/'+project.id;
   const label=(key:string)=>t('workboard.'+key);
   const [board,setBoard]=useState(initial);
@@ -164,7 +165,9 @@ function Workspace({project,t,api,initial,lock}: Props) {
     </>;
   }
   const alert=error&&<p className="wb-alert" role="alert">{label(error)}</p>;
-  const columns=stages.map(id=>({id,rows:matches.filter(c=>c.board_column===id)}));
+  const started=useMemo(()=>startedParents(board.cards),[board]);
+  const columns=stages.map(id=>({id,rows:matches.filter(c=>
+    (started.has(c.id)&&c.state==='todo'?'in_progress':c.board_column)===id)}));
   return <section className="react-workspace" aria-labelledby="workspace-title">
     <header className="wb-head">
       <nav aria-label={t('a11y.projectBreadcrumb')}>
@@ -179,10 +182,12 @@ function Workspace({project,t,api,initial,lock}: Props) {
           <a className="workspace-primary" href={path+(parent?'/tickets/'+parent:'')}>{label('classic')}</a>
           <a href={path+'?workspace=react&section=instructions'}>{t('documents.instructions')}</a>
           <a href={path+'?workspace=react&section=specs'}>{t('documents.specs')}</a>
-          <a href={path+'?section=retrospectives'}>{t('documents.retrospectives')}</a>
-          <a href={path+'?section=settings'}>{t('project.settings')}</a>
+          <a href={path+'?workspace=react&section=retrospectives'+(parent?'&scope_ticket='+parent:node?'&scope_node='+node:'')}>{t('documents.retrospectives')}</a>
+          <a href={path+'?workspace=react&section=settings'}>{t('project.settings')}</a>
         </nav>
       </div>
+      {!project.archived&&!history&&!missingScope&&<NeedsYou board={board} api={api} t={t}
+        disabled={disabled} refresh={refresh} lock={lock} mountDecision={mountDecision} attentionReasonText={attentionReasonText}/>}
       {project.description&&!parent&&<details><summary>{label('summary')}</summary><p dir="auto">{project.description}</p></details>}
       <div className="wb-controls">
         <input type="search" maxLength={200} aria-label={label('search')} placeholder={label('search')} value={search}
@@ -235,6 +240,7 @@ function Workspace({project,t,api,initial,lock}: Props) {
         <p dir="auto">{selected.description_excerpt}</p>
         <div className="wb-actions">
           <button disabled={disabled} onClick={()=>navigate(selected.id,history)}>{label('subboard')} · {counts.get(selected.id)??0}</button>
+          {!disabled&&<a href={path+'?workspace=react&section=retrospectives&scope_ticket='+selected.id}>{t('documents.retrospectives')}</a>}
           {!disabled&&<a href={path+'/tickets/'+selected.id}>{label('open')}</a>}
           {!project.archived&&(!history||selected.archived)&&<button disabled={busy} onClick={()=>void execute(retry.current??
             api.operation('PATCH','/tickets/'+selected.id,{archived:!selected.archived},selected.ticket_etag))}>
@@ -246,10 +252,52 @@ function Workspace({project,t,api,initial,lock}: Props) {
   </section>;
 }
 
-type Props={project:Project;t:Translate;initial:Board;api:Transport;lock:()=>void};
+type Props=RecoveryBridge&{project:Project;t:Translate;initial:Board;api:Transport;lock:()=>void};
 export function mountWorkspace(host:HTMLElement,props:Props) {
   const root=createRoot(host);
   const render=()=>root.render(<Workspace {...props}/>);
   flushSync(render);
   return {render,unmount:()=>root.unmount()};
+}
+
+type SettingsProps={project:Project|null;t:Translate;backup:boolean;restore:boolean};
+function Settings({project,t,backup,restore}:SettingsProps){
+  const path=project?'/projects/'+project.id:'/';
+  return <section className="react-workspace wc" aria-labelledby="workspace-title">
+    <header className="wb-head">
+      <nav aria-label={t('a11y.projectBreadcrumb')}>
+        <a href={project?path+'?workspace=react':'/'}>← {project?.name??t('project.all')}</a>
+      </nav>
+      <h1 id="workspace-title" tabIndex={-1}>{t(project?'settings.project':'scope.workspace')}</h1>
+    </header>
+    {project?<section className="wc-source">
+      <h2>{project.name}</h2>
+      <p>{project.description}</p>
+      <div className="row">
+        <button data-action="edit" data-id={project.id}>{t('settings.project')}</button>
+        <a href={path+'?workspace=react&section=tools'}>{t('tools.title')}</a>
+        <a href={path+'?section=settings'}>{t('settings.advanced')}</a>
+      </div>
+      <h2>{t('recovery.exports')}</h2>
+      <button data-action="recovery" data-project-id={project.id} data-export-only="true">{t('scope.export')}</button>
+      <p><a href="/?workspace=react&section=settings">{t('scope.workspace')} →</a></p>
+    </section>:<>
+      <section className="wc-source">
+        <h2>{t('project.recovery')}</h2>
+        <p>{t('scope.target')}</p>
+        <div className="row">
+          <button data-action="recovery">{t('project.recovery')}</button>
+          <button data-action="backup" disabled={!backup}>{t('project.backup')}</button>
+        </div>
+        {(!backup||!restore)&&<p>{t('scope.native')}</p>}
+      </section>
+      <div data-workspace-settings=""/>
+    </>}
+  </section>;
+}
+export function mountSettings(host:HTMLElement,props:SettingsProps){
+  const root=createRoot(host);
+  const render=()=>root.render(<Settings {...props}/>);
+  flushSync(render);
+  return {section:'settings',render,unmount:()=>root.unmount()};
 }

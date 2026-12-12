@@ -5,7 +5,7 @@ export const stages = ['todo','in_progress','done'] as const;
 export type Stage = typeof stages[number];
 export type Category = components['schemas']['Node'];
 type Ticket = components['schemas']['Ticket'];
-export type Card = Pick<Ticket,'id'|'key'|'project_id'|'title'|'node_id'|'parent_ticket_id'|'state'|'priority'|'archived'|'board_column'|'type'> & {
+export type Card = Pick<Ticket,'id'|'key'|'project_id'|'title'|'node_id'|'parent_ticket_id'|'state'|'priority'|'archived'|'board_column'|'type'|'task_version'|'has_children'> & {
   position:number;
   ticket_etag:string;
   description_excerpt:string;
@@ -16,8 +16,8 @@ export type Board = {cards:Card[];nodes:Category[]};
 export type Operation = {key:string;method:string;path:string;body:string;etag?:string};
 export type Transport = {
   read(path:string):Promise<{data:unknown;page?:{next_cursor?:string|null}}>;
-  operation(method:'POST'|'PATCH',path:string,body:components['schemas']['TicketCreate']|{archived:boolean},etag?:string):Operation;
-  send(op:Operation):Promise<{data:Ticket}>;
+  operation(method:'POST'|'PATCH',path:string,body:components['schemas']['TicketCreate']|components['schemas']['AssessmentReportRequest']|{archived:boolean},etag?:string):Operation;
+  send<T=Ticket>(op:Operation):Promise<{data:T}>;
 };
 
 async function pages<T extends {id:string;project_id:string}>(api:Transport,id:string,resource:string) {
