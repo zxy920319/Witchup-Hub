@@ -3,6 +3,7 @@ import {categoryPath,stages,visibleCards,readBoard,type Transport,type Operation
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {paths} from '../dist/contracts';
+import {NeedsYou,startedParents} from './workspace-review';
 export {readBoard};
 export {mountContext} from './workspace-context';
 
@@ -164,7 +165,9 @@ function Workspace({project,t,api,initial,lock}: Props) {
     </>;
   }
   const alert=error&&<p className="wb-alert" role="alert">{label(error)}</p>;
-  const columns=stages.map(id=>({id,rows:matches.filter(c=>c.board_column===id)}));
+  const started=useMemo(()=>startedParents(board.cards),[board]);
+  const columns=stages.map(id=>({id,rows:matches.filter(c=>
+    (started.has(c.id)&&c.state==='todo'?'in_progress':c.board_column)===id)}));
   return <section className="react-workspace" aria-labelledby="workspace-title">
     <header className="wb-head">
       <nav aria-label={t('a11y.projectBreadcrumb')}>
@@ -183,6 +186,8 @@ function Workspace({project,t,api,initial,lock}: Props) {
           <a href={path+'?section=settings'}>{t('project.settings')}</a>
         </nav>
       </div>
+      {!project.archived&&!history&&!missingScope&&<NeedsYou board={board} api={api} t={t}
+        disabled={disabled} refresh={refresh} lock={lock}/>}
       {project.description&&!parent&&<details><summary>{label('summary')}</summary><p dir="auto">{project.description}</p></details>}
       <div className="wb-controls">
         <input type="search" maxLength={200} aria-label={label('search')} placeholder={label('search')} value={search}
