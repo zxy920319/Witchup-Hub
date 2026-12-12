@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {paths} from '../dist/contracts';
 export {readBoard};
+export {mountContext} from './workspace-context';
 
 type ProjectRoute = paths['/projects/{project_id}']['get'];
 type ResponseBody = ProjectRoute['responses'][200]['content']['application/json'];
@@ -176,7 +177,8 @@ function Workspace({project,t,api,initial,lock}: Props) {
         <h1 ref={heading} id="workspace-title" tabIndex={-1}>{current?.title??project.name}</h1>
         <nav aria-label={t('a11y.projectLinks')}>
           <a className="workspace-primary" href={path+(parent?'/tickets/'+parent:'')}>{label('classic')}</a>
-          <a href={path+'?section=specs'}>{t('documents.specs')}</a>
+          <a href={path+'?workspace=react&section=instructions'}>{t('documents.instructions')}</a>
+          <a href={path+'?workspace=react&section=specs'}>{t('documents.specs')}</a>
           <a href={path+'?section=retrospectives'}>{t('documents.retrospectives')}</a>
           <a href={path+'?section=settings'}>{t('project.settings')}</a>
         </nav>

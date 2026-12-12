@@ -1,6 +1,6 @@
 import {createSettingsUI} from './settings.js';
 import {prepareNativeClient} from './native-client.js';
-import {captureDocumentFields} from './document-model.js';
+import {publicationDiff,captureDocumentFields} from './document-model.js';
 import {t,formatDate,getLocale,onBeforeLocaleChange,onLocaleChange} from './locale.js';
 import {installValidationFeedback,installDialogFocus,captureInterfaceState,restoreInterfaceState,authorityExpired} from './accessibility.js';
 import {createLocaleController} from './locale-controller.js';
@@ -50,7 +50,17 @@ function paintChrome(){
  const text=(selector,value)=>{const node=document.querySelector(selector);if(node)node.textContent=value;};
  text('.brand-name',t('app.brand'));document.querySelector('.brand')?.setAttribute('aria-label',t('app.returnHome'));document.querySelector('.sidebar')?.setAttribute('aria-label',t('app.workspace'));document.querySelector('.sidebar nav')?.setAttribute('aria-label',t('app.navigation'));text('.workspace-switch strong',t('app.personal'));text('.space-label',t('app.personalSpace'));text('.live-nav span',t('project.all'));text('.owner-profile strong',t('app.owner'));text('.owner-profile small',t('app.private'));text('.live-home',t('project.title'));text('#logout',t('app.logout'));text('[data-global-settings]',t('settings.title'));text('.app-footer>span:first-child',t('app.footer'));text('a.skip',t('app.skip'));const badge=document.querySelector('.environment-badge');if(badge){const dot=badge.querySelector('.demo-dot');badge.replaceChildren();if(dot)badge.append(dot);badge.append(document.createTextNode(t('app.environment')));}
 }
-function repaintLocale(){paintChrome();if(workspace){workspace.render();return;}if(dialog.open&&formState&&!formState.busy)renderForm();if(!loading){if(current){if(boards.repaintLocale()){mountProjectChrome(current);activity.activate(current.id);void activity.refresh().catch(()=>{});}else {const saved=localeView;void load(false,{preserveBackground:backgrounds.interacting()}).finally(()=>{if(localeView===saved)restoreInterfaceState(saved);});}}else home();}}
+function repaintLocale(){paintChrome();if(workspace){
+    if(workspace.section&&workspace.section!=='references'){
+      const saved=localeView;
+      if(!loading)void load(false).finally(()=>{if(localeView===saved)restoreInterfaceState(saved);});
+      return;
+    }
+    workspace.render();
+    if(workspace.section==='references')boards.repaintLocale();
+    return;
+  }
+  if(dialog.open&&formState&&!formState.busy)renderForm();if(!loading){if(current){if(boards.repaintLocale()){mountProjectChrome(current);activity.activate(current.id);void activity.refresh().catch(()=>{});}else {const saved=localeView;void load(false,{preserveBackground:backgrounds.interacting()}).finally(()=>{if(localeView===saved)restoreInterfaceState(saved);});}}else home();}}
 paintChrome();
 
 async function updateBackground(){const id=current?.id,version=navigation;if(!id)return;const project=(await api.read('/projects/'+id)).data;if(current?.id!==id||navigation!==version)return;current=project;paintBackground(main,project.background,id,{credit:true});}
@@ -141,8 +151,12 @@ async function load(focus=false,{preserveBackground=false}={}){
     if(version!==navigation)return;
     leaveWorkspace();
     if(match&&!match[2]&&new URLSearchParams(location.search).get('workspace')==='react'){
-      const {fetchWorkspace,mountWorkspace,readBoard}=await import('./assets/workspace.js');
-      const [project,initial]=await Promise.all([fetchWorkspace(api,match[1]),readBoard(api,match[1])]);
+      const {fetchWorkspace,mountWorkspace,mountContext,readBoard}=await import('./assets/workspace.js');
+      const section=new URLSearchParams(location.search).get('section');
+      const context=['instructions','specs','references','tools'].includes(section);
+      const project=await fetchWorkspace(api,match[1]);
+      if(version!==navigation)return;
+      const initial=context?await boards.readContext(project,section):await readBoard(api,match[1]);
       if(version!==navigation)return;
       activity.activate(null);
       current=null;
@@ -151,7 +165,10 @@ async function load(focus=false,{preserveBackground=false}={}){
       const host=document.createElement('div');
       main.replaceChildren(host);
       paintBackground(main,project.background,project.id,{credit:true});
-      workspace=mountWorkspace(host,{project,initial,api,t,lock});
+      if(context){
+        workspace=mountContext(host,{project,view:initial,t,formatDate,publicationDiff});
+        boards.activate(initial);
+      }else workspace=mountWorkspace(host,{project,initial,api,t,lock});
       main.inert=false;
       main.querySelector('#workspace-title')?.focus({preventScroll:true});
       return;

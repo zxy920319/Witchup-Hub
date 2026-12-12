@@ -329,3 +329,13 @@ summary{min-block-size:44px;box-sizing:border-box}.board-filters select{min-bloc
   .workspace-main:has(.react-workspace) .locale-toolbar select {max-width:90px}
   .workspace-main:has(.react-workspace) .locale-toolbar [data-locale-status]:empty {display:none}
 }
+
+.wc .wb-head a[aria-current] {background:#eaeaff;color:var(--accent);font-weight:650}
+.wc [data-context-panel] {min-width:0;background:#fff;border-radius:14px;padding:clamp(10px,2vw,24px)}
+.wc :is(.row,.document-history) {flex-wrap:wrap}
+.wc :is(fieldset,article,details,section,form,.row>*) {min-width:0;max-width:100%}
+.wc :is(input,textarea,select,img) {max-width:100%;box-sizing:border-box}
+.wc pre {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+.wc .document-diff summary {cursor:pointer;font-weight:600;padding-block:10px}
+.wc .comparison-body :is(del,ins) {display:block}
+.wc .document-original nav a {color:var(--accent);padding:8px}
