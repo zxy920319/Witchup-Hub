@@ -28,7 +28,7 @@ export function registerContext(app:FastifyInstance,store:Store,clock:()=>number
     const result={revision:Number(row.revision),body:String(row.body),sha256:String(row.sha256)};
     if(digest(result.body)!==result.sha256)throw new CommandError(409,'CHECKSUM_MISMATCH');return result;
   }
-  function content(target:Card):Content{
+  function content(target:Card,missing?:string[]):Content{
     const project=db.prepare('SELECT * FROM projects WHERE id=? AND workspace_id=?').get(target.project_id,identity.workspace_id)!;
     if(project.archived||target.archived)throw new CommandError(409,'ARCHIVED');node(target.node_id,target.project_id);
     const chain:Card[]=[],seen=new Set([target.id]);let parentId=target.parent_ticket_id;
@@ -43,7 +43,7 @@ export function registerContext(app:FastifyInstance,store:Store,clock:()=>number
     });
     const dependencies:Content['dependencies']=[];
     for(const id of [...new Set(target.definition.depends_on_ids)].sort()){
-      const dependency=card(id,target.project_id);if(dependency.archived||dependency.state!=='done')throw new CommandError(409,'DEPENDENCY_NOT_DONE');
+      const dependency=card(id,target.project_id);if(missing&&(dependency.archived||dependency.state!=='done')){missing.push(id);continue;}if(dependency.archived||dependency.state!=='done')throw new CommandError(409,'DEPENDENCY_NOT_DONE');
       const result=acceptedResult(store,id);dependencies.push({ticket_id:id,completion_id:result.kind==='completion'?result.id:null,closure_id:result.kind==='closure'?result.id:null,result_commit:result.result_commit??null,summary:result.summary});
     }
     const repo=ticketRepository(store,target);
@@ -53,9 +53,9 @@ export function registerContext(app:FastifyInstance,store:Store,clock:()=>number
     const result:Content={schema_version:2,ticket:{id:target.id,key:target.key,task_version:target.task_version,assignment_epoch:target.assignment_epoch,type:target.type,definition:target.definition,parent_ticket_id:target.parent_ticket_id,session_id:target.session_id},instruction,default_instruction:defaultPublication,specs,dependencies,repository:repo?{...(repo.aliases?.length?{aliases:[...new Set<string>(repo.aliases)].sort()}:{}),...(repo.merge_method&&repo.merge_method!=='merge'?{merge_method:repo.merge_method}:{}),id:repo.id,canonical_url:repo.canonical_url,integration_branch:repo.integration_branch,configuration_revision:Number(project.repository_revision)}:null,ancestors:chain.map(parent=>({ticket_id:parent.id,task_version:parent.task_version,definition:parent.definition})),tool_manifest:{revision:Number(project.tool_manifest_revision),sha256:contentHash(JSON.parse(String(project.tool_manifest)))},reference_ids:[...referenceIds].sort()};
     return result;
   }
-  function prepare(target:Card){
+  function prepare(target:Card,missing?:string[]){
     let value:Content,encoded:string;
-    try{value=content(target);encoded=canonicalJSON(value);}catch(error){if(error instanceof CommandError)throw error;throw new CommandError(422,'VALIDATION_FAILED');}
+    try{value=content(target,missing);encoded=canonicalJSON(value);}catch(error){if(error instanceof CommandError)throw error;throw new CommandError(422,'VALIDATION_FAILED');}
     const size=Buffer.byteLength(encoded);if(size>512*1024)throw new CommandError(422,'CONTEXT_TOO_LARGE',{field:'context',object_id:target.id,related_ids:[...new Set([target.id,...value.ancestors.map(item=>item.ticket_id),...value.specs.map(item=>item.id),target.project_id])],size_bytes:size,limit_bytes:512*1024,reason:'Split the listed task definitions or narrow their published Spec references; project Instructions also contribute to this size.'});
     return {value,encoded,hash:digest(encoded)};
   }
@@ -86,7 +86,7 @@ export function registerContext(app:FastifyInstance,store:Store,clock:()=>number
       });return {data:result,meta:{request_id:request.id}};
     }catch(error){if(error instanceof CommandError)return reject(reply,error.status,error.message,error.details);throw error;}
   });
-  return {current:prepare,assertCurrent(target:Card,snapshotId:string){const row=db.prepare('SELECT sha256 FROM context_snapshots WHERE id=? AND ticket_id=?').get(snapshotId,target.id);if(!row)throw new CommandError(404,'NOT_FOUND');const current=prepare(target);if(row.sha256!==current.hash)throw new CommandError(409,'CONTEXT_STALE');return current.value;}};
+  return {current:prepare,materialize,assertCurrent(target:Card,snapshotId:string){const row=db.prepare('SELECT sha256 FROM context_snapshots WHERE id=? AND ticket_id=?').get(snapshotId,target.id);if(!row)throw new CommandError(404,'NOT_FOUND');const current=prepare(target);if(row.sha256!==current.hash)throw new CommandError(409,'CONTEXT_STALE');return current.value;}};
 
 }
 

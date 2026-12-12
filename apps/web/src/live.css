@@ -235,3 +235,12 @@ summary{min-block-size:44px;box-sizing:border-box}.board-filters select{min-bloc
 .connection-consent{display:flex;align-items:flex-start;gap:10px;margin-block:18px}
 .connection-consent input{inline-size:auto;flex:none}
 @media(max-width:700px){.ticket-assessment,.ticket-progress,.ticket-sessions,.ticket-advanced{padding:14px}.ticket-sessions button{min-block-size:42px}.related-session-list{padding-inline-start:16px}}
+
+.owner-panel {width:min(38rem,94vw);max-height:88dvh;overflow:auto;overflow-wrap:anywhere;border:1px solid #aeb5da;border-radius:1rem;padding:clamp(1rem,3vw,2rem);color:#242646;background:#fff;}
+.owner-panel::backdrop {background:#15182e77;}
+.owner-panel header {display:flex;align-items:center;justify-content:space-between;gap:1rem;}
+.owner-panel article {padding:.8rem;background:#f2f3ff;border-radius:.6rem;margin-block:.6rem;}
+.owner-panel fieldset {min-width:0;display:grid;gap:1rem;border:1px solid #bcc0d9;border-radius:.6rem;padding:1rem;}
+.owner-panel textarea,.owner-panel select {display:block;width:100%;margin-top:.4rem;min-height:44px;}
+.owner-panel button,[data-owner-decision] {min-height:44px;padding:.5rem .85rem;}
+.owner-panel pre {white-space:pre-wrap;overflow-wrap:anywhere;}

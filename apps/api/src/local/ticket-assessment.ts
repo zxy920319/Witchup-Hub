@@ -1,3 +1,4 @@
+import {registerOwnerDecision} from './owner-decision.ts';
 import {messages,reasonFor,type Blocker} from './closure-blockers.ts';
 import {contentHash} from './canonical.ts';
 import {randomUUID} from 'node:crypto';
@@ -30,7 +31,7 @@ export const assessmentSchema={type:'object',additionalProperties:false,required
  criteria:{type:'array',maxItems:200,items:{type:'object',additionalProperties:false,required:['id','text','required','status','evidence','session_id','observed_at','verification_source','waiver'],properties:{id:text(200),text:text(200000),required:{type:'boolean'},verification:{enum:['agent','human']},status:{enum:['unverified','pass','fail','awaiting_human','waived']},evidence:{type:['string','null'],maxLength:200000},session_id:{type:['string','null'],format:'uuid'},observed_at:{type:['string','null'],format:'date-time'},verification_source:{enum:['session_reported','owner_confirmed',null]},waiver:{type:['object','null'],additionalProperties:false,required:['reason','created_at'],properties:{reason:text(),created_at:{type:'string',format:'date-time'}}}}}},
  child_blockers:{type:'array',items:{type:'object',additionalProperties:false,required:['ticket_id','key','state','reason','explanation','action'],
   properties:{ticket_id:uuid,key:text(),state:text(),reason:text(),explanation:text(),action:text()}}},
- remaining_gates:{type:'array',items:{type:'string'}},disposition:{enum:['active','completed','completed_with_waivers','user_closed','cancelled']},user_close:{type:['object','null'],additionalProperties:false,required:['reason','created_at'],properties:{reason:text(),created_at:{type:'string',format:'date-time'}}}
+ remaining_gates:{type:'array',items:{type:'string'}},disposition:{enum:['active','completed','completed_with_waivers','owner_completed','user_closed','cancelled']},user_close:{type:['object','null'],additionalProperties:false,required:['reason','created_at'],properties:{reason:text(),created_at:{type:'string',format:'date-time'}}}
 }};
 export const assessmentResponseSchema={type:'object',additionalProperties:false,required:['data','meta'],properties:{data:assessmentSchema,meta:{$ref:'Meta#'}}};
 function facts(store:Store,ticketId:string){return store.db.prepare("SELECT sequence,action,payload FROM hierarchy_events WHERE object_id=? AND action GLOB 'assessment.*' ORDER BY sequence").all(ticketId).map(row=>({sequence:Number(row.sequence),action:String(row.action),fact:JSON.parse(String(row.payload)) as Fact}));}
@@ -56,8 +57,9 @@ export function assessmentFor(store:Store,ticketId:string){
  const signature=evidenceSignature(store,c);
  const criteria=c.definition.acceptance.map(ac=>{const report=latest.get(ac.id),waiver=waivers.get(ac.id);let status='unverified';if(report)status=report.status==='pass'&&ac.verification==='human'&&(report.verification_source!=='owner_confirmed'||report.evidence_signature!==signature)?'awaiting_human':report.status;if(waiver&&status!=='pass')status='waived';return {...ac,status,evidence:report?.evidence??null,session_id:report?.session_id??null,observed_at:report?.observed_at??null,verification_source:report?.verification_source??null,waiver:waiver?{reason:waiver.reason,created_at:waiver.created_at}:null};});
  const required=criteria.filter(i=>i.required),passed=required.filter(i=>i.status==='pass').length,waived=required.filter(i=>i.status==='waived').length,closed=events.filter(e=>e.action==='assessment.user_closed').at(-1);
+ const ownerClosed=c.state==='done'&&c.closure_valid&&store.db.prepare("SELECT 1 FROM tickets t JOIN hierarchy_events e ON t.id=e.object_id WHERE t.id=? AND e.action='owner.completed' AND json_extract(e.payload,'$.owner_decision.closure_id')=t.current_closure_id").get(c.id);
  const pending=events.filter(e=>e.action==='assessment.pending').at(-1)?.fact.code;
- const candidate=events.filter(e=>e.fact.candidate).at(-1)?.fact.candidate??null;return {evidence_signature:signature,completion_candidate:candidate,id:c.id,etag:'"assessment-'+c.id+'-'+c.task_version+'-'+(events.at(-1)?.sequence??0)+'"',ticket_id:c.id,task_version:c.task_version,required:required.length,passed,waived,percent:required.length?Math.floor(passed*100/required.length):null,criteria,remaining_gates:c.state==='done'?[]:[...(required.filter(i=>!['pass','waived'].includes(i.status)).map(i=>i.id)),...(pending?[pending]:[])],disposition:c.state==='cancelled'&&closed?'user_closed':c.state==='done'?(waived?'completed_with_waivers':'completed'):c.state==='cancelled'?'cancelled':'active',user_close:c.state==='cancelled'&&closed?{reason:closed.fact.reason,created_at:closed.fact.created_at}:null};
+ const candidate=events.filter(e=>e.fact.candidate).at(-1)?.fact.candidate??null;return {evidence_signature:signature,completion_candidate:candidate,id:c.id,etag:'"assessment-'+c.id+'-'+c.task_version+'-'+(events.at(-1)?.sequence??0)+'"',ticket_id:c.id,task_version:c.task_version,required:required.length,passed,waived,percent:required.length?Math.floor(passed*100/required.length):null,criteria,remaining_gates:c.state==='done'?[]:[...(required.filter(i=>!['pass','waived'].includes(i.status)).map(i=>i.id)),...(pending?[pending]:[])],disposition:c.state==='cancelled'&&closed?'user_closed':ownerClosed?'owner_completed':c.state==='done'?(waived?'completed_with_waivers':'completed'):c.state==='cancelled'?'cancelled':'active',user_close:c.state==='cancelled'&&closed?{reason:closed.fact.reason,created_at:closed.fact.created_at}:null};
 }
 export function registerTicketAssessment(app:FastifyInstance,store:Store,clock:()=>number,h:ReturnType<typeof registerHierarchy>,context:ReturnType<typeof registerContext>,execution:ReturnType<typeof registerExecutions>,completions:ReturnType<typeof registerCompletions>){
  const {db}=store,now=()=>new Date(clock()).toISOString();
@@ -68,7 +70,7 @@ export function registerTicketAssessment(app:FastifyInstance,store:Store,clock:(
   if(['done','cancelled'].includes(parent.state)||!db.prepare('SELECT 1 FROM tickets WHERE parent_ticket_id=? LIMIT 1').get(id))return view;
   const children=h.cards(parent.project_id);
   let blockers:Blocker[];
-  try{blockers=completions.preview(parent,children).blockers;}
+  try{blockers=completions.preview(parent,children,true).blockers;}
   catch(e){if(!(e instanceof CommandError))throw e;blockers=[{ticket_id:id,reason:reasonFor(e)}];}
   const child_blockers=blockers.map(({ticket_id,reason})=>{
    const t=children.get(ticket_id)!;
@@ -102,6 +104,7 @@ export function registerTicketAssessment(app:FastifyInstance,store:Store,clock:(
   const waivedIds=view.criteria.filter(i=>i.status==='waived').map(i=>i.id),items:Criterion[]=view.criteria.map(i=>({id:i.id,status:i.status==='pass'?'pass':i.status==='waived'?'not_run':'fail',evidence:i.status==='waived'?'User waived: '+i.waiver?.reason:i.evidence??'Not verified'}));
   try{completions.finalizeExecution(request,e.id,{expected_assignment_epoch:e.assignment_epoch,snapshot_id:saved.snapshot_id!,summary:candidate.summary,acceptance_results:items,result:candidate.result},waivedIds,true);}catch(error){if(error instanceof CommandError&&[409,422,403].includes(error.status)){h.audit(c.project_id,c.id,'assessment.pending',{task_version:c.task_version,code:error.message,created_at:now()});return;}throw error;}
  }
+ registerOwnerDecision(app,store,clock,h,context,execution,assessment,tryComplete);
  app.get<{Params:{id:string}}>('/tickets/:id/assessment',{schema:{params,response:{200:assessmentResponseSchema}}},async(request,reply)=>{try{
   db.exec('BEGIN');
   try{

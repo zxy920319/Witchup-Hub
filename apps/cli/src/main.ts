@@ -34,7 +34,7 @@ export async function readCredential(input=process.stdin,output=process.stderr):
 export async function main(argv:string[]):Promise<number> {
   try {
     const automatic=argv[0]!=='--profile';if(automatic)argv=['--profile','codex',...argv];
-    if(argv.length<3||argv[0]!=='--profile'||!['login','status','context','claim','start','progress','complete','block','ack','resume','instruction-ack','retry','ticket','ticket-update','integration','integration-prepare','integration-verify','integration-revoke','pull-requests','pr-update','manage','projects','tickets','assessment','assessment-report','outbox','outbox-resolve','release'].includes(argv[2]!))throw Error('USAGE_ACB_PROFILE_NAME_LOGIN_OR_STATUS');
+    if(argv.length<3||argv[0]!=='--profile'||!['login','status','context','claim','start','progress','complete','block','ack','resume','instruction-ack','retry','ticket','ticket-update','integration','integration-prepare','integration-verify','integration-revoke','pull-requests','pr-update','manage','projects','tickets','owner-decision','owner-complete','retry-acceptance','assessment','assessment-report','outbox','outbox-resolve','release'].includes(argv[2]!))throw Error('USAGE_ACB_PROFILE_NAME_LOGIN_OR_STATUS');
     if(automatic&&argv[2]==='login')throw Error('CONNECT_IN_WITCHUP_SETTINGS');
     const projectCommand=['tickets','instruction-ack','manage'].includes(argv[2]!);
     const native=automatic&&!['status','projects'].includes(argv[2]!)?codexSessionContext(process.env,process.cwd()):undefined;

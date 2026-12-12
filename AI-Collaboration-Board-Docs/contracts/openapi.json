@@ -25139,6 +25139,244 @@
         },
         "description": "Explicit owner read-only preview; no execution or handoff mutation. Missing transcript and unsynchronized work are identified."
       }
+    },
+    "/tickets/{ticket_id}/owner-decision": {
+      "get": {
+        "operationId": "readOwnerDecision",
+        "summary": "readOwnerDecision",
+        "security": [
+          {
+            "ownerSession": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ticket decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadOwnerDecisionResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "authorizeOwnerDecision",
+        "summary": "authorizeOwnerDecision",
+        "security": [
+          {
+            "ownerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ticket decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeOwnerDecisionResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizeOwnerDecisionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tickets/{ticket_id}/owner-revoke": {
+      "post": {
+        "operationId": "revokeOwnerDecision",
+        "summary": "revokeOwnerDecision",
+        "security": [
+          {
+            "ownerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ticket decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeOwnerDecisionResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeOwnerDecisionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tickets/{ticket_id}/owner-complete": {
+      "post": {
+        "operationId": "executeOwnerDecision",
+        "summary": "executeOwnerDecision",
+        "security": [
+          {
+            "agentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ticket decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecuteOwnerDecisionResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecuteOwnerDecisionRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tickets/{ticket_id}/retry-acceptance": {
+      "post": {
+        "operationId": "retryParentAcceptance",
+        "summary": "retryParentAcceptance",
+        "security": [
+          {
+            "ownerSession": []
+          },
+          {
+            "agentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ticket decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryParentAcceptanceResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryParentAcceptanceRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -37907,6 +38145,9 @@
               "client_reported_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "owner_decision": {
+                "$ref": "#/components/schemas/OwnerDecisionAudit"
               }
             },
             "required": []
@@ -42036,6 +42277,7 @@
             "enum": [
               "active",
               "completed",
+              "owner_completed",
               "completed_with_waivers",
               "user_closed",
               "cancelled"
@@ -42096,6 +42338,47 @@
                 "type": "null"
               }
             ]
+          },
+          "child_blockers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ticket_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "key": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "state": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "explanation": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "action": {
+                  "type": "string",
+                  "maxLength": 20000
+                }
+              },
+              "required": [
+                "ticket_id",
+                "key",
+                "state",
+                "reason",
+                "explanation",
+                "action"
+              ]
+            }
           }
         }
       },
@@ -42955,6 +43238,687 @@
           "data",
           "meta"
         ]
+      },
+      "OwnerDecisionAudit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "task_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "before": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "snapshot_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "evidence_signature": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "target_branch": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result_commit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ticket_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "key": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "state": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "explanation": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "action": {
+                  "type": "string",
+                  "maxLength": 20000
+                }
+              },
+              "required": [
+                "ticket_id",
+                "key",
+                "state",
+                "reason",
+                "explanation",
+                "action"
+              ]
+            }
+          },
+          "waivers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          "signature": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "delegate_session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_at": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "executor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "closure_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "project_id",
+          "ticket_id",
+          "task_version",
+          "before",
+          "snapshot_hash",
+          "evidence_signature",
+          "target_branch",
+          "result_commit",
+          "gates",
+          "blockers",
+          "waivers",
+          "signature",
+          "reason",
+          "delegate_session_id",
+          "owner_id"
+        ]
+      },
+      "OwnerDecisionView": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "etag": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "closure_valid": {
+            "type": "boolean"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "ticket_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "task_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "before": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "snapshot_hash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "evidence_signature": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "target_branch": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "result_commit": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 20000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "gates": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 20000
+                    }
+                  },
+                  "blockers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "ticket_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "key": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "state": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "reason": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "explanation": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "action": {
+                          "type": "string",
+                          "maxLength": 20000
+                        }
+                      },
+                      "required": [
+                        "ticket_id",
+                        "key",
+                        "state",
+                        "reason",
+                        "explanation",
+                        "action"
+                      ]
+                    }
+                  },
+                  "waivers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 20000
+                    }
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "ticket_id",
+                  "task_version",
+                  "before",
+                  "snapshot_hash",
+                  "evidence_signature",
+                  "target_branch",
+                  "result_commit",
+                  "gates",
+                  "blockers",
+                  "waivers"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/TicketAssessment"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "actor_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "created_at": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "session_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "decision": {
+                  "$ref": "#/components/schemas/OwnerDecisionAudit"
+                }
+              },
+              "required": [
+                "action",
+                "actor_id",
+                "created_at",
+                "session_id",
+                "decision"
+              ]
+            }
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "agent_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 20000
+                }
+              },
+              "required": [
+                "id",
+                "agent_id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "etag",
+          "state",
+          "closure_valid",
+          "signature",
+          "evidence",
+          "assessment",
+          "history",
+          "sessions"
+        ]
+      },
+      "ReadOwnerDecisionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OwnerDecisionView"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "AuthorizeOwnerDecisionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "etag": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "ticket_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "closure_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "state": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "closure_valid": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "etag",
+                  "ticket_id",
+                  "closure_id",
+                  "state",
+                  "closure_valid"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "etag": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "grant_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "digest": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "maxLength": 20000
+                  }
+                },
+                "required": [
+                  "etag",
+                  "grant_id",
+                  "digest",
+                  "expires_at"
+                ]
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "AuthorizeOwnerDecisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "signature": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "delegate_session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "signature",
+          "reason",
+          "delegate_session_id"
+        ]
+      },
+      "RevokeOwnerDecisionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "etag": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "grant_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "etag",
+              "grant_id",
+              "revoked"
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "RevokeOwnerDecisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "grant_id"
+        ]
+      },
+      "ExecuteOwnerDecisionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "etag": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "ticket_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "closure_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "closure_valid": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "etag",
+              "ticket_id",
+              "closure_id",
+              "state",
+              "closure_valid"
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "ExecuteOwnerDecisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "grant_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "grant_id"
+        ]
+      },
+      "RetryParentAcceptanceResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TicketAssessment"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "RetryParentAcceptanceRequest": {
+        "type": "object",
+        "additionalProperties": false
       }
     }
   }

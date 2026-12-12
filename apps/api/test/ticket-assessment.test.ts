@@ -17,6 +17,18 @@ test('current-version partial acceptance aggregates sources and never invents 10
  view=(await f.read(0,'/tickets/'+c.id+'/assessment')).json().data;assert.equal(view.passed,0);assert.equal(view.percent,0);
 });
 
+test('a specific waiver closes only the remaining gap and keeps the measured pass count',async t=>{
+ const f=await participantFixture(t),c=await five(f),active=await f.start(0,c.id);
+ const r=await report(f,0,c.id,['AC-1','AC-2','AC-3','AC-4'],{execution_id:active.execution.id,summary:'Four measured results',result});
+ assert.equal(r.statusCode,201,r.body);
+ const ticket=(await f.ownerRead('/tickets/'+c.id)).json().data;
+ const waived=await f.write('POST','/tickets/'+c.id+'/acceptance-waivers',{task_version:ticket.task_version,criterion_ids:['AC-5'],reason:'Explicitly waived fifth condition'},ticket.etag);
+ assert.equal(waived.statusCode,200,waived.body);
+ const view=waived.json().data;
+ assert.equal(view.disposition,'completed_with_waivers');
+ assert.equal(view.passed,4);assert.equal(view.waived,1);assert.equal(view.percent,80);
+});
+
 test('full acceptance with a valid candidate automatically completes once without ending other sessions',async t=>{
  const f=await participantFixture(t),c=await five(f);const a=await f.start(0,c.id),b=await f.start(1,c.id);
  let r=await report(f,0,c.id,['AC-1','AC-2']);assert.equal(r.statusCode,201,r.body);

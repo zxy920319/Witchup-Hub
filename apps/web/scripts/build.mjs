@@ -14,4 +14,10 @@ await cp(new URL('assets/fonts/',reference),new URL('assets/fonts/',output),{rec
 await cp(new URL('assets/',source),new URL('assets/',output),{recursive:true});
 for(const path of ['backgrounds.js','background-model.js','recovery.js','recovery-model.js','backup.js','locale.js','locales.js','locale-model.js','locale-controller.js','locale-ui.js'])await cp(new URL(path,source),new URL(path,output));
 await cp(new URL('assets/backgrounds/',reference),new URL('assets/backgrounds/',output),{recursive:true});
+const {build}=await import('vite');
+const {fileURLToPath}=await import('node:url');
+await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"production"'},build:{
+ outDir:fileURLToPath(new URL('assets/',output)),emptyOutDir:false,
+ lib:{entry:fileURLToPath(new URL('owner-panel.jsx',source)),formats:['es'],fileName:()=> 'owner-panel.js'}
+}});
 console.log('Built production Projects UI with the approved visual system.');
