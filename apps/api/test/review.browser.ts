@@ -119,6 +119,26 @@ test('Needs You binds explicit owner acceptance to current evidence and preserve
     await queue.getByRole('button',{name:/Manual check/}).click();
     await note.waitFor();
     assert.match(await dialog.innerText(),/Current output/);
+    // A replacement result changes only the evidence signature, not the ticket ETag.
+    const before=await read(leafPath);
+    const revision=await f.post(1,leafPath+'/assessment-reports',{
+      session_id:f.sessions[1].id,task_version:before.task_version,snapshot_id:(await read(leafPath+'/context')).snapshot_id,
+      criteria:[{criterion_id:'AC-1',status:'pass',evidence:'New sample'}],
+      completion_candidate:{execution_id:started.execution.id,summary:'Updated sample',
+        result:{body:'Updated output',artifact_refs:[],tests:[],unverified:[],handoff_summary:'Ready'}}
+    },before.etag);
+    assert.equal(revision.statusCode,201,revision.body);
+    assert.equal((await read(leafPath)).etag,before.etag);
+    const conflict=page.waitForResponse(r=>r.url().endsWith('/assessment-reports'));
+    await note.fill('Reviewed original output');
+    await submit.click();
+    assert.equal((await (await conflict).json()).error.code,'EVIDENCE_CHANGED');
+    assert.match(await dialog.getByRole('alert').innerText(),/changed/);
+    assert.equal((await read(leafPath+'/completions')).length,0);
+    await page.keyboard.press('Escape');
+    await queue.getByRole('button',{name:/Manual check/}).click();
+    await note.waitFor();
+    assert.match(await dialog.innerText(),/Updated output/);
     await note.fill('Sample approved');
     await submit.click();
     await dialog.getByText(/Task completed/).waitFor();
@@ -148,6 +168,44 @@ test('Needs You binds explicit owner acceptance to current evidence and preserve
     await queue.getByText(/Nothing to review/).waitFor();
     assert.equal((await read(otherPath+'/closures')).length,0);
     assert.ok((await read(otherPath+'/assessment')).child_blockers.length);
+    const waiting=await f.card('Stopped manual review');
+    const waitingPath='/tickets/'+waiting.id;
+    const change=await f.write('PATCH',waitingPath,{definition:{...definition,
+      acceptance:[{id:'AC-1',required:true,text:'Inspect draft',verification:'human'}]}},waiting.etag);
+    assert.equal(change.statusCode,200);
+    const active=await f.start(0,waiting.id);
+    const recorded=await f.post(0,waitingPath+'/assessment-reports',{
+      session_id:f.sessions[0].id,task_version:active.ticket.task_version,snapshot_id:(await read(waitingPath+'/context')).snapshot_id,
+      criteria:[{criterion_id:'AC-1',status:'pass',evidence:'Inspect draft'}]
+    },active.ticket.etag);
+    assert.equal(recorded.statusCode,201,recorded.body);
+    const stop=await f.post(0,'/executions/'+active.execution.id+'/stop',{
+      reason:'Waiting for review',clear_assignee:true
+    },(await read(waitingPath)).etag);
+    assert.equal(stop.statusCode,200,stop.body);
+    assert.equal((await read(waitingPath)).state,'todo');
+    const stale=await f.card('Stale neighbor');
+    const alert=await f.card('Saved response');
+    const decision=await f.write('POST','/tickets/'+alert.id+'/decisions',{
+      body:'Follow up',session_id:null,expected_assignment_epoch:alert.assignment_epoch
+    },alert.etag);
+    assert.equal(decision.statusCode,201,decision.body);
+    await page.route('**/tickets/'+stale.id+'/assessment',async route=>{
+      const changed=await f.write('PATCH','/tickets/'+stale.id,{title:'Changed neighbor'},stale.etag);
+      assert.equal(changed.statusCode,200,changed.body);
+      await route.continue();
+    },{times:1});
+    await page.reload();
+    await queue.locator('summary').click();
+    await queue.getByText('Some items could not be checked',{exact:false}).waitFor();
+    await queue.getByRole('button',{name:/Saved response/}).waitFor();
+    await queue.getByRole('button',{name:/Stopped manual review/}).click();
+    await note.fill('Reviewed after stop');
+    await page.route('**/auth/csrf',route=>route.fulfill({status:401,json:{error:{code:'UNAUTHORIZED'}}}),{times:1});
+    await submit.click();
+    await page.locator('[data-action=reload]').waitFor();
+    assert.equal(await dialog.count(),0);
+    assert.equal((await read(waitingPath)).state,'todo');
     assert.deepEqual(errors,[]);
   }catch(e){
     console.error(errors,(await page.locator('body').innerText()).slice(-650));

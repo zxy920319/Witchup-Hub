@@ -30,7 +30,7 @@ export function startedParents(cards:Card[]){
 }
 
 // The index carries no assessment gates. Limit concurrent reads and avoid inspecting
-// untouched leaves and parents with unfinished children.
+// parents with unfinished children. Stopped leaves may still need human review.
 async function bounded<T,U>(items:T[],read:(item:T)=>Promise<U>,cancelled=()=>false){
   const values:U[]=[];
   let next=0;
@@ -55,13 +55,20 @@ function reason(card:Card,a:Assessment){
 }
 async function queue(api:Transport,board:Board,cancelled:()=>boolean){
   const unfinished=new Set(board.cards.filter(c=>!['done','cancelled'].includes(c.state)).map(c=>c.parent_ticket_id));
-  const candidates=board.cards.filter(c=>!c.archived&&(
-    c.has_children?['todo','in_progress'].includes(c.state)&&!unfinished.has(c.id):c.state==='in_progress'));
+  const candidates=board.cards.filter(c=>!c.archived&&['todo','in_progress'].includes(c.state)&&
+    (!c.has_children||!unfinished.has(c.id)));
+  let incomplete=false;
   const rows=await bounded(candidates,async card=>{
-    const why=reason(card,await assessment(api,card));
-    return why?{card,reason:why,destination:'review' as const}:null;
+    try{
+      const why=reason(card,await assessment(api,card));
+      return why?{card,reason:why,destination:'review' as const}:null;
+    }catch(error){
+      if((error as {status?:number}).status===401)throw error;
+      incomplete=true;
+      return null;
+    }
   },cancelled);
-  return rows.filter((entry):entry is Review=>entry!==null);
+  return {entries:rows.filter((entry):entry is Review=>entry!==null),incomplete};
 }
 async function recoveries(api:Transport,board:Board,cancelled:()=>boolean){
   const cards=new Map(board.cards.map(c=>[c.id,c]));
@@ -133,13 +140,21 @@ export function NeedsYou({api,board,t,disabled,refresh,lock,mountDecision,attent
   useEffect(()=>{
     let cancelled=false;
     setStatus('loading');
-    void Promise.all([queue(api,board,()=>cancelled),recoveries(api,board,()=>cancelled)]).then(([reviews,alerts])=>{
-      const rows=[...reviews,...alerts];
-      if(!cancelled){setEntries(rows);setStatus(rows.length?'':'empty');}
-    }).catch(e=>{
+    const expired=(error:unknown)=>{
+      if((error as {status?:number}).status===401&&!cancelled){cancelled=true;lock();}
+      throw error;
+    };
+    void Promise.allSettled([
+      queue(api,board,()=>cancelled).catch(expired),
+      recoveries(api,board,()=>cancelled).catch(expired)
+    ]).then(([reviews,alerts])=>{
       if(cancelled)return;
-      if(e.status===401)lock();
-      else {setEntries([]);setStatus(e.status===403?'denied':'failed');}
+      const rows:QueueEntry[]=[];
+      if(reviews.status==='fulfilled')rows.push(...reviews.value.entries);
+      if(alerts.status==='fulfilled')rows.push(...alerts.value);
+      const partial=reviews.status==='rejected'||reviews.value.incomplete||alerts.status==='rejected';
+      setEntries(rows);
+      setStatus(partial?'partial':rows.length?'':'empty');
     });
     return ()=>{cancelled=true;};
   },[api,board,lock]);
@@ -210,6 +225,7 @@ export function NeedsYou({api,board,t,disabled,refresh,lock,mountDecision,attent
       await refresh();
     }catch(e){
       const err=e as {mutationResponse?:boolean;status?:number};
+      if(err.status===401){lock();return;}
       if(err.mutationResponse&&err.status&&err.status>=400&&err.status<500){
         retries.current.delete(ticket.id);pending.current=null;failure(e);
       }else setError('unknown');
@@ -218,7 +234,7 @@ export function NeedsYou({api,board,t,disabled,refresh,lock,mountDecision,attent
   return <>
     <details className="wr-queue">
       <summary>{label('title')} · {status?label(status):entries.length}</summary>
-      {status==='failed'&&<button onClick={refresh}>{label('refresh')}</button>}
+      {status==='partial'&&<button onClick={refresh}>{label('refresh')}</button>}
       {entries.map(entry=><button key={entry.card.id+entry.destination} disabled={disabled||status==='loading'}
         onClick={event=>entry.destination==='review'?void open(entry,event.currentTarget):setRecovery(entry)}>
         <strong>{entry.card.key} · {entry.card.title}</strong>
