@@ -91,8 +91,8 @@
     },
     {
       "file": "docs/05-api-contract.md",
-      "bytes": 65861,
-      "sha256": "03786397edf7fff89e496de6d7da26801b9f9cbce6cba6565589faa8c726e79b"
+      "bytes": 65853,
+      "sha256": "6a0b49673a42f3520d1fea6931bbdbb251fe816c9c3c516cc00f75ca66d154b0"
     },
     {
       "file": "docs/06-architecture.md",
