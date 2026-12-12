@@ -6,10 +6,13 @@
   "scripts": {
     "dev": "npm --prefix ../.. run dev",
     "dev:reference": "vite ../../prototypes/collaboration-hifi --host 127.0.0.1 --port 4173 --strictPort",
-    "build": "node scripts/build.mjs",
+    "build": "openapi-typescript ../../AI-Collaboration-Board-Docs/contracts/openapi.json -o dist/contracts.d.ts && tsc -p tsconfig.json && node scripts/build.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "openapi-typescript": "7.13.0",
     "vite": "8.4.0"
   },
   "dependencies": {

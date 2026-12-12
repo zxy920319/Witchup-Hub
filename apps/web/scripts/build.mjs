@@ -20,4 +20,8 @@ await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"p
  outDir:fileURLToPath(new URL('assets/',output)),emptyOutDir:false,
  lib:{entry:fileURLToPath(new URL('owner-panel.jsx',source)),formats:['es'],fileName:()=> 'owner-panel.js'}
 }});
+await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"production"'},build:{
+ outDir:fileURLToPath(new URL('assets/',output)),emptyOutDir:false,
+ lib:{entry:fileURLToPath(new URL('workspace.tsx',source)),formats:['es'],fileName:()=> 'workspace.js'}
+}});
 console.log('Built production Projects UI with the approved visual system.');
