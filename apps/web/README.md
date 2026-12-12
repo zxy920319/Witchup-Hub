@@ -9,6 +9,14 @@ On an isolated test instance open `/projects/<project-uuid>?workspace=react` wit
 Title-only capture writes to the selected category or parent through the existing API. Unconfirmed delivery retains the operation ID for retries in the mounted workspace. If you leave before confirmation, check the board for the title before entering it again. The preview stores no private draft in browser storage.
  The regular project URL remains the default. Remove the query parameter to return to the original board. Removing the preview parameter changes the UI only. Saved tickets remain available through the existing API.
 
-The Node 26 clients CI job runs both browser workflows. Run `node --test apps/api/test/*.browser.ts` after building with Microsoft Edge installed. The test starts its own loopback API and temporary SQLite store and tests a populated project at 320, 390, 768 and 1440 pixels. Set `WU023_CAPTURE` to an existing directory to save test screenshots. The test exercises the local compatibility API. PostgreSQL-backed delivery and milestone acceptance remain separate checks.
+## WU-025 project context
+
+From the React preview, open Instructions or Specs. The project navigation also opens References and tool requirements. Published originals show their version and SHA-256. Select an earlier version to compare it with the current publication. Editing always targets the working draft. Review and confirm publication separately.
+
+The React reader shares the compatibility UI's editor dialogs, permission checks, source links, attachments and tool manifest. Private draft persistence requires the existing native bridge. Removing the preview query returns to the classic UI (use project settings for tools). Saved changes remain in the same store. No schema or API migration is required.
+
+## Browser verification
+
+The Node 26 clients CI job runs the browser workflows. Run `node --test apps/api/test/*.browser.ts` after building with Microsoft Edge installed. The test starts its own loopback API and temporary SQLite store and tests a populated project at 320, 390, 768 and 1440 pixels. Set `WU023_CAPTURE` to an existing directory to save test screenshots. Set `WU025_CAPTURE` for context screenshots. The context test uses the local compatibility API and a test vault in place of OS-protected storage. PostgreSQL-backed delivery and milestone acceptance remain separate checks.
 
 `npm run dev:reference -w @witchup/web` opens the in-memory design prototype. Its demo data does not represent live projects.
