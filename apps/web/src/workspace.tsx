@@ -3,7 +3,7 @@ import {categoryPath,stages,visibleCards,readBoard,type Transport,type Operation
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {paths} from '../dist/contracts';
-import {NeedsYou,startedParents} from './workspace-review';
+import {NeedsYou,startedParents,type RecoveryBridge} from './workspace-review';
 export {readBoard};
 export {mountContext} from './workspace-context';
 
@@ -26,7 +26,7 @@ export async function fetchWorkspace(api: Transport, id: ProjectRoute['parameter
   return project as Project;
 }
 
-function Workspace({project,t,api,initial,lock}: Props) {
+function Workspace({project,t,api,initial,lock,mountDecision,attentionReasonText}: Props) {
   const path='/projects/'+project.id;
   const label=(key:string)=>t('workboard.'+key);
   const [board,setBoard]=useState(initial);
@@ -187,7 +187,7 @@ function Workspace({project,t,api,initial,lock}: Props) {
         </nav>
       </div>
       {!project.archived&&!history&&!missingScope&&<NeedsYou board={board} api={api} t={t}
-        disabled={disabled} refresh={refresh} lock={lock}/>}
+        disabled={disabled} refresh={refresh} lock={lock} mountDecision={mountDecision} attentionReasonText={attentionReasonText}/>}
       {project.description&&!parent&&<details><summary>{label('summary')}</summary><p dir="auto">{project.description}</p></details>}
       <div className="wb-controls">
         <input type="search" maxLength={200} aria-label={label('search')} placeholder={label('search')} value={search}
@@ -251,7 +251,7 @@ function Workspace({project,t,api,initial,lock}: Props) {
   </section>;
 }
 
-type Props={project:Project;t:Translate;initial:Board;api:Transport;lock:()=>void};
+type Props=RecoveryBridge&{project:Project;t:Translate;initial:Board;api:Transport;lock:()=>void};
 export function mountWorkspace(host:HTMLElement,props:Props) {
   const root=createRoot(host);
   const render=()=>root.render(<Workspace {...props}/>);

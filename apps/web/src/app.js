@@ -5,6 +5,7 @@ import {t,formatDate,getLocale,onBeforeLocaleChange,onLocaleChange} from './loca
 import {installValidationFeedback,installDialogFocus,captureInterfaceState,restoreInterfaceState,authorityExpired} from './accessibility.js';
 import {createLocaleController} from './locale-controller.js';
 import {createLocaleUI} from './locale-ui.js';
+import {attentionReasonText} from './attention.js';
 import {createActivityUI,activityPanel} from './activity.js';
 import {startPolling} from './polling.js';
 import {createApi} from './api.js';
@@ -168,7 +169,7 @@ async function load(focus=false,{preserveBackground=false}={}){
       if(context){
         workspace=mountContext(host,{project,view:initial,t,formatDate,publicationDiff});
         boards.activate(initial);
-      }else workspace=mountWorkspace(host,{project,initial,api,t,lock});
+      }else workspace=mountWorkspace(host,{project,initial,api,t,lock,mountDecision:boards.mountDecision,attentionReasonText});
       main.inert=false;
       main.querySelector('#workspace-title')?.focus({preventScroll:true});
       return;

@@ -19,6 +19,10 @@ The React reader shares the compatibility UI's editor dialogs, permission checks
 
 Needs You is project-wide. Opening or dismissing a review leaves board filters and task state intact. Parent tasks with started descendants appear in the In progress lane while the compatibility API may still report To do. Expand API state to see that distinction. Review uses current assessments and descendant results. Explicit acceptance sends the task ETag, snapshot, version and evidence signature to the existing assessment endpoint. Refresh after conflicts. An uncertain submission can reuse its original operation while the queue stays mounted.
 
+## WU-026b decisions
+
+The same project queue includes attention reasons. Open an alert to inspect the blocker, assignment and observed session runtime. Marking it seen is local to this mounted queue. Saving a decision, provider acceptance and a human reading a reminder are separate events. The existing decision panel retains its native draft, binding and recovery rules. The conversation link opens the classic session controls.
+
 ## Browser verification
 
 The Node 26 clients CI job runs the browser workflows. Run `node --test apps/api/test/*.browser.ts` after building with Microsoft Edge installed. The test starts its own loopback API and temporary SQLite store and tests a populated project at 320, 390, 768 and 1440 pixels. Set `WU023_CAPTURE` to an existing directory to save test screenshots. Set `WU025_CAPTURE` for context screenshots. The context test uses the local compatibility API and a test vault in place of OS-protected storage. PostgreSQL-backed delivery and milestone acceptance remain separate checks.

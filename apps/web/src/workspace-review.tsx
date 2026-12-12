@@ -5,10 +5,15 @@ import type {components} from '../dist/contracts';
 
 type Assessment=components['schemas']['TicketAssessment'];
 type Ticket=components['schemas']['Ticket'];
-type Props={board:Board;api:Transport;t:(key:string)=>string;disabled:boolean;refresh:()=>Promise<void>;lock:()=>void};
+type Match=components['schemas']['AttentionMatch'];
+export type RecoveryBridge={
+  mountDecision:(host:HTMLElement,ticket:Ticket)=>()=>boolean;
+  attentionReasonText:(reason:Match['reasons'][number])=>string;
+};
+type Props=RecoveryBridge&{board:Board;api:Transport;t:(key:string)=>string;disabled:boolean;refresh:()=>Promise<void>;lock:()=>void};
 export type QueueEntry={card:Card}&(
   {destination:'review';reason:'parent'|'human'}|
-  {destination:'recovery';reason:string}
+  {destination:'recovery';reason:string;match:Match}
 );
 type Review=Extract<QueueEntry,{destination:'review'}>;
 type Completion=components['schemas']['AcceptedCompletion'];
@@ -58,6 +63,22 @@ async function queue(api:Transport,board:Board,cancelled:()=>boolean){
   },cancelled);
   return rows.filter((entry):entry is Review=>entry!==null);
 }
+async function recoveries(api:Transport,board:Board,cancelled:()=>boolean){
+  const cards=new Map(board.cards.map(c=>[c.id,c]));
+  const project=board.cards[0]?.project_id;
+  const rows:QueueEntry[]=[];
+  if(!project)return rows;
+  let cursor:string|null|undefined;
+  do{
+    const response=await api.read('/projects/'+project+'/attention?limit=30'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+    for(const match of response.data as Match[]){
+      const card=cards.get(match.id);
+      if(card&&!card.archived&&match.reasons.length)rows.push({card,match,destination:'recovery',reason:match.reasons[0]!.kind});
+    }
+    cursor=response.page?.next_cursor;
+  }while(cursor&&!cancelled());
+  return rows;
+}
 async function currentCompletion(api:Transport,card:Card){
   if(card.has_children)return;
   let cursor:string|null|undefined;
@@ -90,9 +111,11 @@ async function evidence(api:Transport,entry:Review){
   return {ticket,assessment:latest,snapshot:context.snapshot_id,children};
 }
 
-export function NeedsYou({api,board,t,disabled,refresh,lock}:Props){
+export function NeedsYou({api,board,t,disabled,refresh,lock,mountDecision,attentionReasonText}:Props){
   const label=(key:string)=>t('reviewQueue.'+key);
-  const [entries,setEntries]=useState<Review[]>([]);
+  const [entries,setEntries]=useState<QueueEntry[]>([]);
+  const [recovery,setRecovery]=useState<Extract<QueueEntry,{destination:'recovery'}>|null>(null);
+  const [seen,setSeen]=useState(new Set<string>());
   const [status,setStatus]=useState('loading');
   const [item,setItem]=useState<Review|null>(null);
   const [view,setView]=useState<Evidence|null>(null);
@@ -110,7 +133,8 @@ export function NeedsYou({api,board,t,disabled,refresh,lock}:Props){
   useEffect(()=>{
     let cancelled=false;
     setStatus('loading');
-    void queue(api,board,()=>cancelled).then(rows=>{
+    void Promise.all([queue(api,board,()=>cancelled),recoveries(api,board,()=>cancelled)]).then(([reviews,alerts])=>{
+      const rows=[...reviews,...alerts];
       if(!cancelled){setEntries(rows);setStatus(rows.length?'':'empty');}
     }).catch(e=>{
       if(cancelled)return;
@@ -196,11 +220,15 @@ export function NeedsYou({api,board,t,disabled,refresh,lock}:Props){
       <summary>{label('title')} · {status?label(status):entries.length}</summary>
       {status==='failed'&&<button onClick={refresh}>{label('refresh')}</button>}
       {entries.map(entry=><button key={entry.card.id+entry.destination} disabled={disabled||status==='loading'}
-        onClick={event=>void open(entry,event.currentTarget)}>
+        onClick={event=>entry.destination==='review'?void open(entry,event.currentTarget):setRecovery(entry)}>
         <strong>{entry.card.key} · {entry.card.title}</strong>
-        <span>{label(entry.reason)} · {label('review')} →</span>
+        {entry.destination==='review'?<span>{label(entry.reason)} · {label('review')} →</span>:
+          <span>{seen.has(entry.match.etag)&&label('seen')+' · '}{attentionReasonText(entry.match.reasons[0]!)} · {label('resolve')} →</span>}
       </button>)}
     </details>
+    {recovery&&<Recovery {...{api,t,lock,mountDecision,attentionReasonText}} entry={recovery}
+      mark={()=>setSeen(prev=>new Set(prev).add(recovery.match.etag))} seen={seen.has(recovery.match.etag)}
+      close={()=>{setRecovery(null);void refresh();}}/>}
     <dialog className="wb-dialog wr-review" ref={dialog} onClose={close}
       onCancel={e=>{if(busy)e.preventDefault();}} aria-labelledby="wr-title">
       <div className="row spread"><h2 id="wr-title">{item?.card.title}</h2>
@@ -228,4 +256,60 @@ export function NeedsYou({api,board,t,disabled,refresh,lock}:Props){
       {saved&&<p role="status">{label(saved)}</p>}
     </dialog>
   </>;
+}
+
+function Recovery({api,t,entry,mountDecision,attentionReasonText,seen,mark,close,lock}:RecoveryBridge&
+  Pick<Props,'api'|'t'|'lock'>&{entry:Extract<QueueEntry,{destination:'recovery'}>;seen:boolean;mark:()=>void;close:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  const panel=useRef<HTMLDivElement>(null);
+  const busy=useRef<()=>boolean>(()=>false);
+  const [detail,setDetail]=useState<{ticket:Ticket;runtime:string}|null>(null);
+  const [error,setError]=useState('');
+  const label=(key:string)=>t('reviewQueue.'+key);
+  const {card,match}=entry;
+  useEffect(()=>{
+    let active=true;
+    dialog.current?.showModal();
+    async function load(){
+      const ticket=(await api.read('/tickets/'+card.id)).data as Ticket;
+      if(ticket.project_id!==card.project_id||ticket.id!==card.id||ticket.etag!==card.ticket_etag)throw Error('STALE');
+      const session=ticket.session_id?(await api.read('/sessions/'+ticket.session_id)).data as components['schemas']['TicketSession']:null;
+      if(!active)return;
+      setDetail({ticket,runtime:session?.runtime??'unknown'});
+      if(panel.current)busy.current=mountDecision(panel.current,ticket);
+    }
+    void load().catch(e=>{
+      if(!active)return;
+      if(e.status===401)lock();
+      else setError(e.status===403?'denied':e.message==='STALE'?'stale':'failed');
+    });
+    return ()=>{active=false;};
+  },[api,card,mountDecision,lock]);
+  function canClose(){
+    if(!busy.current())return true;
+    setError('saving');return false;
+  }
+  const task='/projects/'+card.project_id+'/tickets/'+card.id;
+  return <dialog className="wb-dialog wr-review wr-recovery" ref={dialog} aria-labelledby="wr-recovery-title"
+    onClose={close} onCancel={e=>{if(!canClose())e.preventDefault();}}>
+    <div className="row spread"><h2 id="wr-recovery-title">{card.title}</h2>
+      <button onClick={()=>{if(canClose())dialog.current?.close();}}>{t('workboard.close')}</button></div>
+    {match.reasons.map((r,i)=><p key={i}>{attentionReasonText(r)}</p>)}
+    {detail&&<>
+      {detail.ticket.blockage&&<article><strong>{detail.ticket.blockage.reason}</strong>
+        <p>{detail.ticket.blockage.unblock_condition}</p><p>{detail.ticket.blockage.next_step}</p></article>}
+      <dl>
+        <dt>{label('task')}</dt><dd>{t('state.'+detail.ticket.state)}</dd>
+        <dt>{label('assignee')}</dt><dd>{detail.ticket.assignee?.id??label('unassigned')}</dd>
+        <dt>{label('runtime')}</dt><dd>{detail.runtime}</dd>
+      </dl>
+      <div className="row">
+        <button disabled={seen} onClick={mark}>{label(seen?'seen':'ack')}</button>
+        <a href={task+'?pane=chat'}>{label('chat')}</a>
+        <a href={task}>{t('workboard.open')}</a>
+      </div>
+    </>}
+    {error&&<p role="alert">{label(error)}</p>}
+    <div ref={panel}/>
+  </dialog>;
 }

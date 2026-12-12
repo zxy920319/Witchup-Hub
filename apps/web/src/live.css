@@ -349,3 +349,9 @@ summary{min-block-size:44px;box-sizing:border-box}.board-filters select{min-bloc
 .wr-review form {margin-top:16px}
 .wr-review [role=alert] {color:#a22531}
 .wr-review [role=status] {font-weight:600}
+
+.wr-recovery dl {display:grid;grid-template-columns:1fr 2fr;gap:6px}
+.wr-recovery dd {margin:0}
+.wr-recovery :is(.row,form) {flex-wrap:wrap}
+.wr-recovery :is(select,button,fieldset,pre,.row>*) {min-width:0;max-width:100%}
+.wr-recovery pre {white-space:pre-wrap;overflow-wrap:anywhere}
