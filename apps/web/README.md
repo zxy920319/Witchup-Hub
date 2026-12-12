@@ -6,6 +6,6 @@ Run `npm run build -w @witchup/web` from the repository root. This generates Typ
 
 On an isolated test instance open `/projects/<project-uuid>?workspace=react` with an authenticated owner session. The preview reads the saved project and current task counts. The project links use the existing board, documents, retrospective and settings routes. The regular project URL remains the default. Remove the query parameter to return to the original board. No data migration, production cutover or new write capability is required.
 
-Run `node --test apps/api/test/workspace.browser.ts` after building with Microsoft Edge installed. The test starts its own loopback API and temporary SQLite store and tests a populated project at 320, 390, 768 and 1440 pixels. Set `WU023_CAPTURE` to an existing directory to save test screenshots. The test exercises the local compatibility API. PostgreSQL-backed delivery and milestone acceptance remain separate checks.
+The Node 26 clients CI job runs both browser workflows. Run `node --test apps/api/test/*.browser.ts` after building with Microsoft Edge installed. The test starts its own loopback API and temporary SQLite store and tests a populated project at 320, 390, 768 and 1440 pixels. Set `WU023_CAPTURE` to an existing directory to save test screenshots. The test exercises the local compatibility API. PostgreSQL-backed delivery and milestone acceptance remain separate checks.
 
 `npm run dev:reference -w @witchup/web` opens the in-memory design prototype. Its demo data does not represent live projects.

@@ -79,6 +79,16 @@ jobs:
       - run: npm run docs:check
       - run: npm run typecheck
       - run: npm run build
+      - name: Run Edge browser workflows
+        if: matrix.suite == 'clients' && matrix.node == 26
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -LiteralPath "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") -and
+              -not (Test-Path -LiteralPath "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe")) {
+            npx --no-install playwright-core install msedge
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          node --experimental-strip-types --test apps/api/test/*.browser.ts
       - name: Run test group
         shell: pwsh
         env:

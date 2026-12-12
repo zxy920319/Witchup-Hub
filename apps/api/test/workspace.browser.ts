@@ -37,6 +37,14 @@ test('React workspace opens a persisted project and returns to the original boar
     const heading=page.getByRole('heading',{name:project.name,exact:true});
     try{
       await heading.waitFor();
+      const checkNavigation=async (names:string[])=>{
+        for(const name of names){
+          assert.equal(await page.getByRole('navigation',{name,exact:true}).count(),1);
+        }
+        const landmarks=await page.getByRole('navigation').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-label')));
+        assert.equal(new Set(landmarks).size,landmarks.length);
+      };
+      await checkNavigation(['Project breadcrumb','Project shortcuts']);
       assert.equal(await heading.evaluate(el=>document.activeElement===el),true);
       assert.equal(await page.locator('[data-stage=todo] dd').innerText(),'1');
       await page.keyboard.press('Tab');
@@ -46,6 +54,7 @@ test('React workspace opens a persisted project and returns to the original boar
       const locale=page.locator('.topbar [data-locale-select]');
       await locale.selectOption('zh-CN');
       await page.getByRole('link',{name:'看板',exact:true}).waitFor();
+      await checkNavigation(['项目路径','项目快捷入口']);
       await page.reload();
       await heading.waitFor();
       await page.getByRole('link',{name:'看板',exact:true}).waitFor();
