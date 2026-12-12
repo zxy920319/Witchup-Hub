@@ -6484,6 +6484,9 @@ export const exportSchemas:Record<string,object>={
           "client_reported_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "owner_decision": {
+            "$ref": "OwnerDecisionAudit#"
           }
         },
         "required": []
@@ -6735,6 +6738,190 @@ export const exportSchemas:Record<string,object>={
       "etag",
       "ticket_id",
       "created_at"
+    ]
+  },
+  "OwnerDecisionAudit": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ticket_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "task_version": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "before": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "snapshot_hash": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "evidence_signature": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "target_branch": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 20000
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "result_commit": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 20000
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "gates": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      },
+      "blockers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ticket_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 20000
+            },
+            "state": {
+              "type": "string",
+              "maxLength": 20000
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 20000
+            },
+            "explanation": {
+              "type": "string",
+              "maxLength": 20000
+            },
+            "action": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          "required": [
+            "ticket_id",
+            "key",
+            "state",
+            "reason",
+            "explanation",
+            "action"
+          ]
+        }
+      },
+      "waivers": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      },
+      "signature": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000,
+        "pattern": "\\S"
+      },
+      "delegate_session_id": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "owner_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "grant_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "agent_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "expires_at": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "executor_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "closure_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "after": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "execution_id": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "project_id",
+      "ticket_id",
+      "task_version",
+      "before",
+      "snapshot_hash",
+      "evidence_signature",
+      "target_branch",
+      "result_commit",
+      "gates",
+      "blockers",
+      "waivers",
+      "signature",
+      "reason",
+      "delegate_session_id",
+      "owner_id"
     ]
   },
   "ExportIdentityEvent": {

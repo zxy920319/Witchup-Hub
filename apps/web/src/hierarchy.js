@@ -62,6 +62,16 @@ export function createBoardUI({api,drafts,dialog,formContent,onSaved,announce,me
   const references=createReferences({api,drafts,message,onUnauthorized});
   const retrospectives=createRetrospectives({api,drafts,message,onUnauthorized});
   const candidates=createCandidates({api,drafts,message,onUnauthorized});
+  document.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-owner-decision]');
+    if(!button||button.disabled)return;
+    button.disabled=true;
+    try{
+      const [{openPanel},{data}]=await Promise.all([import('./assets/owner-panel.js'),api.read('/tickets/'+button.dataset.ownerDecision+'/owner-decision')]);
+      openPanel({api,initial:data,t,message,onSaved:()=>refresh(true)});
+    }catch(error){if(error.status===401)onUnauthorized();else announce(message(error));}
+    finally{button.disabled=false;}
+  });
   const assessmentActions=createAssessmentActions({api,drafts,message,onUnauthorized,onSaved:()=>refresh(true)});
   const related=createTicketSessions({api,message,onUnauthorized});
   const conversation=createConversations({api,drafts,message,onUnauthorized});

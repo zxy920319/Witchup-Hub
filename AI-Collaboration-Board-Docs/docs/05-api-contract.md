@@ -469,6 +469,11 @@ result. Verification still checks the target branch and issues the usual receipt
 | GET /tickets/{ticket_id}/sessions | List sessions associated with this ticket, ordered by this-ticket activity |
 | POST /tickets/{ticket_id}/sessions | associateTicketSession |
 | GET /tickets/{ticket_id}/assessment | readTicketAssessment |
+| GET /tickets/{ticket_id}/owner-decision | readOwnerDecision |
+| POST /tickets/{ticket_id}/owner-decision | authorizeOwnerDecision |
+| POST /tickets/{ticket_id}/owner-revoke | revokeOwnerDecision |
+| POST /tickets/{ticket_id}/owner-complete | executeOwnerDecision |
+| POST /tickets/{ticket_id}/retry-acceptance | retryParentAcceptance |
 | POST /tickets/{ticket_id}/assessment-reports | reportTicketAssessment |
 | POST /tickets/{ticket_id}/acceptance-waivers | waiveTicketAcceptance |
 | POST /tickets/{ticket_id}/user-close | closeTicketByUser |
@@ -500,3 +505,11 @@ Project plan:write now includes same-project business metadata, node and ticket 
 Publishing Instructions requires instruction:publish. Proposal review and implementation receipts require explicit review:write delegation and the candidate ETag. Histories retain the real reviewer identity. Creating a project requires project:create on an enabled all-project connection. Owner settings can update or withdraw these optional grants using the existing versioned connection endpoint. Existing derived sessions consult current grants on every call.
 
 The management CLI accepts only catalogued operations. Pending writes preserve the business object, request body, expected version and UUID before dispatch. Retry replays the original request, then reads the object or exact publication revision. A newer readback is returned with readback_matches=false and confirmed delivery. Paginated reads preserve next_cursor. The source guide documents command inputs and permission setup.
+
+## Owner 业务结项（AICOLLABORATION-118）
+
+普通父卡验收仍需本版成果对应的用户确认。CLI `retry-acceptance <ticket-id>` 只重试现有确认，不补写验收事实。放弃使用 user-close，暂停保留恢复路径。条件豁免保留原始报告和豁免原因。
+
+在任务详情或「需要你」打开业务裁决。Owner 核对版本、成果、全部阻塞和风险后说明理由，可直接结项，也可选指定 Agent 会话授权一次。CLI `owner-decision <ticket-id>` 读取当前签名和审计。Owner 用票 ETag、signature、reason 和 delegate_session_id（直接裁决传 null）提交。目标会话凭项目 execution:complete 权限和授权编号运行 `owner-complete <ticket-id> --grant-id <uuid>`。一小时内有效，Owner 可凭 grant_id 撤销。请求重试使用原幂等键。恢复的历史记录不赋予代理权。
+
+owner_completed 计入 Done 并提供有效业务收口，原始通过数不变。失败、未跑、未合并和未部署继续按技术证据判定。新的目标分支需要新的集成证明，旧证明保留。版本或成果改变后须重新核对，既有裁决不会自动授权新版本。操作不推送代码、不部署、不终止外部进程。升级前备份，回退应在独立目录恢复升级前快照并保留升级后的原库和审计导出，勿向旧版导入新增事件。
