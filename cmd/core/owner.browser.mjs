@@ -18,8 +18,40 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   const [a,b]=browsers.map(browser=>browser.contexts()[0].pages()[0]);
-  await b.getByRole('button',{name:'撤销'}).click();
-  await b.getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
+  const originalCount = await a.locator('.device').count();
+  const device = page => page.locator('.device').filter({hasText:'Studio PC'});
+  await a.locator('#add').click();
+  await a.locator('[name=label]').fill('Studio PC');
+  await a.locator('[name=native_id]').fill('b121d1a7-6c77-4ab8-a617-360a6f34ba55');
+  await a.locator('[name=local_path]').fill('C:\\Work Space\\Project');
+  await a.locator('#confirm').click();
+  await device(a).getByRole('button',{name:'Grant access'}).click();
+  assert.equal(await a.locator('input[name=scope]:checked').count(),1);
+  await a.locator('[value=claim]').check();
+  await a.locator('#confirm').click();
+  await a.locator('#reveal').waitFor();
+  assert.equal(await a.locator('#issued').evaluate(el=>el.type==='password' && el.value.startsWith('wu2_')),true);
+  await a.locator('#cancel').click();
+  assert.equal(await a.locator('#issued').evaluate(el=>el.value.length),0);
+  await b.locator('#refresh').click();
+  await device(b).getByText(/领取任务/).waitFor();
+  assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  const shots = process.env.WITCHUP_TEST_SETTINGS_SHOTS;
+  if (shots) {
+    await a.screenshot({path:shots+'/desktop.png',fullPage:true});
+    await b.screenshot({path:shots+'/mobile.png',fullPage:true});
+  }
+  await device(b).getByRole('button',{name:'撤销令牌'}).click();
+  await b.locator('#confirm').click();
+  await device(b).locator('.grant').waitFor({state:'hidden'});
+  await device(b).getByRole('button',{name:'撤销设备'}).click();
+  await b.locator('#confirm').click();
+  await device(b).waitFor({state:'hidden'});
+  await a.locator('#refresh').click();
+  await device(a).waitFor({state:'hidden'});
+  assert.equal(await a.locator('.device').count(),originalCount);
+  await b.locator('#sessions').getByRole('button',{name:'撤销'}).click();
+  await b.locator('#sessions').getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
   await a.reload();
   await a.getByLabel('Owner password').waitFor();
   await b.reload();

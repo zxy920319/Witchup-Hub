@@ -74,12 +74,18 @@ func TestRemoteFixture(t *testing.T) {
 	q := db.New(pool)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "TEST", Name: "Remote", DefaultTicketType: "general"})
 	must(err)
-	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: w, ProjectID: p, ID: ticket}))
-	data := fmt.Sprintf(`{"ticket":{"id":"%s"}}`, ticket)
-	must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: w, ProjectID: p, TicketID: ticket, ID: uuid.New(), CanonicalJson: data, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
+	raceTicket := uuid.New()
+	for _, ticket := range []uuid.UUID{ticket, raceTicket} {
+		must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: w, ProjectID: p, ID: ticket}))
+		data := fmt.Sprintf(`{"ticket":{"id":"%s"}}`, ticket)
+		must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: w, ProjectID: p, TicketID: ticket, ID: uuid.New(), CanonicalJson: data, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
+	}
 	s, device := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), os.Getenv("TEST_DIR"))
 	grants := db.Grants{Owners: store, Keys: h.keys}
 	_, token, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: s, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport}, Expires: time.Now().Add(time.Hour)})
+	must(err)
+	peerSession, _ := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), "/opt/isolated-peer")
+	_, peerToken, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: peerSession, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim}, Expires: time.Now().Add(time.Hour)})
 	must(err)
 	server := httptest.NewUnstartedServer(h)
 	must(server.Listener.Close())
@@ -88,7 +94,7 @@ func TestRemoteFixture(t *testing.T) {
 	server.StartTLS()
 	defer server.Close()
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	must(json.NewEncoder(os.Stdout).Encode(map[string]any{"project": p, "token": token, "ticket": ticket, "cert": cert}))
+	must(json.NewEncoder(os.Stdout).Encode(map[string]any{"race": raceTicket, "peer": peerToken, "project": p, "token": token, "ticket": ticket, "cert": cert}))
 	scanner := bufio.NewScanner(os.Stdin)
 	if !scanner.Scan() || scanner.Text() != "revoke" {
 		t.Fatal("missing revoke")

@@ -366,3 +366,49 @@ fixed invocation is `codex.exe --no-daemon resume --cd DIRECTORY UUID`.
 Use a version supporting that option (verified with CLI 0.175.0). A failed
 redemption consumes the link. Generate another only after resolving the error.
 This does not supervise unrelated processes started outside Witchup.
+
+## Device settings and two-device verification (WU-035 · ID-01–05, OPS-02)
+
+Open /owner/ over the configured HTTPS origin. Sign in, choose **Add device**,
+select a project and supply a label, Codex profile label, native session UUID,
+checkout path, branch and worktree flag. Treat the path as private device
+metadata. Use the same canonical spelling as the local checkout. Each registration
+creates a separate device, agent, binding and session, without a grant. To
+change a binding, revoke the old registration and register another one.
+
+**Grant access** defaults to read only. Select the least additional access and
+expiry needed. Copy the token directly to protected input for the Windows CLI.
+The secret is masked by default and cleared when the dialog closes or the tab
+is hidden. Never paste it into a task, command line or diagnostic report.
+If issuance is interrupted, refresh, identify the new grant and revoke it before
+retrying. Revoking a grant leaves other tokens intact. Revoking the device
+invalidates all its sessions for remote access. Sign-out affects browser access
+separately. Refresh to see changes from another browser.
+
+- GET /owner/devices requires the owner cookie. It lists current projects,
+  live device sessions, unexpired grant metadata and can_issue in one read
+  snapshot. It never returns token verifiers, owner credentials or grant secrets.
+- POST /owner/devices also requires the matching Origin and X-CSRF-Token.
+  Supply JSON project_id, label, profile, native_id, local_path, branch and
+  worktree. Success returns 201 with the device id. Invalid input returns 400.
+  Archived or unrelated projects return 404. Refresh before retrying an
+  uncertain registration. Issuance and revocation use the WU-031 endpoints.
+
+No new migration. Rolling back the UI leaves existing enrollments and grants
+active. Revoke test devices before reverting a persistent environment.
+
+### Integration checks
+
+Use WITCHUP_TEST_OWNER_BROWSER=1 with disposable WITCHUP_TEST_POSTGRES and
+Edge to run TestOwnerSessions. The browser test uses two independent profiles
+at desktop and mobile widths. TestRemoteWindows uses two separate agent grants
+with the same native ID. Set WITCHUP_TEST_REMOTE=1 as described above. For
+physical-device coverage, optionally set WITCHUP_TEST_SSH_PEER to a trusted
+SSH destination with Python 3 and loopback forwarding enabled. This runs a
+short-lived Python HTTPS test client over SSH with no files installed on the
+peer. Only the disposable container is reachable through the temporary
+loopback forward. Its second grant and test CA travel on stdin. The CLI
+and second client read the same snapshot, race the same claim, verify a
+single version change and replay the winning request. A stale write fails.
+The second agent retains access after the Windows device is revoked. This
+test does not exercise production routing or deploy Core to the peer.
