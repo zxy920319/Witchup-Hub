@@ -1,6 +1,6 @@
-# witchup
+<img src="assets/witchup-hub.svg" alt="Witchup Hub" height="76">
 
-<img src="apps/web/src/assets/witchup.svg" alt="witchup" width="96" height="96">
+# Witchup Hub
 
 A human-guided workspace for coordinating multiple external AI sessions: shared instructions, specifications, task ownership, decisions, evidence and retrospectives. The platform records collaboration and supports explicit user-triggered native Codex operations; it does not autonomously schedule agents.
 
