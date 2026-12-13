@@ -497,3 +497,11 @@ Migration 00016 adds hashed subscription credentials to Owner mode. An authentic
 GET /feeds/calendar.ics and GET /feeds/agenda require HTTPS with the calendar bearer credential in the Authorization header. Cookies and query strings are rejected. Never put tokens in URLs or access logs. The feed covers seven past and 91 upcoming civil dates relative to UTC midnight. It excludes ticket metadata and unrelated personal entries. Recurrences expand to separate events identified by series and original recurrence date. Changes increment SEQUENCE. Completed and skipped slots are cancelled. UTC instants follow the local DST rules and all-day ends are exclusive. Agenda generated_at is the generation time. Consumer refresh latency is measured separately in WU-054.
 
 Disable subscriptions before downgrading. Dropping the migration removes grants and requires reissuing them. No existing delivery path is switched.
+
+### Existing Home Assistant delivery (WU-053)
+
+Bind HASender to each authorized channel and pass the server-side dispatcher to DeliverReminder. Render only the scoped reminder's permitted text. HAClient accepts the configured HTTPS origin or HA loopback. Keep the token in protected service configuration. The existing mobile service uses notify/mobile_app_* with a stable tag and short TTL. Persistent notifications use persistent_notification/create and a stable notification_id.
+
+An accepted service response confirms the HA request only. The receipt is a correlation key, never proof that the phone displayed the message. An explicit rejection is permanent. Timeout, ambiguous failure or malformed success is unknown. A replacement tag does not make transport idempotent. HA channels always use the non-idempotent queue policy. A cancellation before the call is retryable. Review unknown results before any manual resend. Delivery never completes the occurrence.
+
+The live test used the existing RP4 HA worker as the authenticated transport. No credentials were transferred. To roll back, unbind the sender and keep the original schedules active.

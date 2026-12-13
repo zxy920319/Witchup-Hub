@@ -36,6 +36,9 @@ type scheduledReminder struct {
 // ScheduleReminder commits the reminder and its job together. The key does
 // not depend on the caller's retry time or delivery attempt number.
 func ScheduleReminder(ctx context.Context, pool *pgxpool.Pool, r Reminder, policy ReminderPolicy) (OutboxJob, error) {
+	if r.Channel == persistentService || mobileService.MatchString(r.Channel) {
+		policy.ProviderIdempotent = false
+	}
 	if policy.Grace == 0 {
 		policy.Grace = 24 * time.Hour
 	}
