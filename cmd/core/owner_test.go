@@ -197,6 +197,7 @@ func TestOwnerSessions(t *testing.T) {
 		return data
 	}
 	first, second := list(a), list(b)
+	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
 	other := db.Owners{Pool: pool, Workspace: uuid.New()}

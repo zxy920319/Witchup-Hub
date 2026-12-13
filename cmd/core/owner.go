@@ -37,6 +37,7 @@ var ownerHTML []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	keys         db.DeviceKeys
 	store        db.Owners
 	origin, host string
 	proxy        netip.Addr
@@ -79,7 +80,7 @@ func bootstrapOwner(ctx context.Context) error {
 	return nil
 }
 
-func ownerHandler(store db.Owners, origin, proxy string) (http.Handler, error) {
+func ownerHandler(store db.Owners, origin, proxy string) (*ownerServer, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host || strings.ContainsAny(u.Host, "%, \t") {
 		return nil, errors.New("explicit HTTPS owner origin required")
@@ -223,7 +224,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /owner/login":
 		s.login(w, r)
 		return
-	case "GET /owner/sessions", "POST /owner/revoke":
+	case "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		w.WriteHeader(404)
 		return
@@ -258,6 +259,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	if r.URL.Path != "/owner/revoke" {
+		s.changeGrant(w, r, uuid.MustParse(event.SessionID))
+		return
+	}
 	var input struct {
 		ID uuid.UUID `json:"id"`
 	}
@@ -283,4 +288,52 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		setOwnerCookie(w, "")
 	}
 	w.WriteHeader(204)
+}
+
+func (s *ownerServer) changeGrant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
+	g := db.Grants{Owners: s.store, Keys: s.keys}
+	var err error
+	if r.URL.Path == "/owner/grants" {
+		if s.keys == nil {
+			w.WriteHeader(503)
+			return
+		}
+		var input db.GrantRequest
+		if !readBody(w, r, &input) {
+			w.WriteHeader(400)
+			return
+		}
+		var id uuid.UUID
+		var token string
+		id, token, err = g.Issue(r.Context(), owner, input)
+		if err == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(201)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "token": token})
+			return
+		}
+	} else {
+		var input struct {
+			ID uuid.UUID `json:"id"`
+		}
+		if !readBody(w, r, &input) || input.ID == uuid.Nil {
+			w.WriteHeader(400)
+			return
+		}
+		if r.URL.Path == "/owner/devices/revoke" {
+			err = g.RevokeDevice(r.Context(), owner, input.ID)
+		} else {
+			err = g.RevokeGrant(r.Context(), owner, input.ID)
+		}
+	}
+	switch {
+	case err == nil:
+		w.WriteHeader(204)
+	case errors.Is(err, db.ErrGrant):
+		w.WriteHeader(400)
+	case errors.Is(err, pgx.ErrNoRows):
+		w.WriteHeader(404)
+	default:
+		w.WriteHeader(503)
+	}
 }

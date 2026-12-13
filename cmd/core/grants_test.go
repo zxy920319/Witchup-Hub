@@ -1,0 +1,156 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core/authority"
+)
+
+// Test-only lookup key. Production uses the protected Linux key mount.
+type testKeys struct{}
+
+func (testKeys) Digest(s string) ([32]byte, error) {
+	return sha256.Sum256([]byte("test-only/" + s)), nil
+}
+
+func testGrants(t *testing.T, ctx context.Context, h *ownerServer, cookie *http.Cookie, csrf string, call func(string, *http.Cookie, string, string, string, int) *httptest.ResponseRecorder) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, p := h.store.Workspace, uuid.New()
+	q := db.New(h.store.Pool)
+	_, err := q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "TEST", Name: "Test", DefaultTicketType: "general"})
+	must(err)
+	register := func() (uuid.UUID, uuid.UUID) {
+		actor, device, profile, binding, id := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+		_, err := q.CreateActor(ctx, db.CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"})
+		must(err)
+		_, err = q.RegisterDevice(ctx, db.RegisterDeviceParams{WorkspaceID: w, ID: device, Label: "PC", PublicID: uuid.New()})
+		must(err)
+		_, err = q.RegisterAgentInstance(ctx, db.RegisterAgentInstanceParams{WorkspaceID: w, DeviceID: device, ID: profile, ActorID: actor, Provider: "codex", ProfileLabel: "default"})
+		must(err)
+		_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ID: binding, LocalPath: "opaque", Branch: "main"})
+		must(err)
+		_, err = q.RegisterSession(ctx, db.RegisterSessionParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ProfileID: profile, BindingID: binding, ID: id, ActorID: actor, NativeID: "native"})
+		must(err)
+		return device, id
+	}
+	d, s := register()
+	_, peer := register()
+	call("grants", cookie, "{}", csrf, "", 503)
+	h.keys = testKeys{}
+	g := db.Grants{Owners: h.store, Keys: h.keys}
+	call("grants", cookie, "{}", "", "", 403)
+	call("grants", cookie, "{}", csrf, "Bearer fixture", 401)
+	call("grants", nil, "{}", csrf, "Bearer fixture", 401)
+	type result struct {
+		ID    uuid.UUID
+		Token string
+	}
+	issue := func(sid uuid.UUID, scopes []authority.Scope, expiry time.Time, status int) result {
+		data, err := json.Marshal(db.GrantRequest{Session: sid, Project: p, Scopes: scopes, Expires: expiry})
+		must(err)
+		r := call("grants", cookie, string(data), csrf, "", status)
+		var out result
+		if status == 201 {
+			must(json.Unmarshal(r.Body.Bytes(), &out))
+			if len(out.Token) != 68 || out.ID == uuid.Nil || r.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("invalid grant response")
+			}
+		}
+		return out
+	}
+	expiry := time.Now().Add(time.Hour)
+	read := []authority.Scope{authority.Read}
+	issue(s, read, time.Now().Add(-time.Hour), 400)
+	issue(s, []authority.Scope{authority.Claim}, expiry, 400)
+	issue(s, []authority.Scope{authority.Read, authority.OwnerOnly}, expiry, 400)
+	issue(s, []authority.Scope{authority.Read, "calendar:personal"}, expiry, 400)
+	issue(uuid.New(), read, expiry, 404)
+	base := issue(s, read, expiry, 201)
+	other := issue(peer, read, expiry, 201)
+	check := func(token string, op authority.Operation, want authority.Decision) {
+		t.Helper()
+		id, got, err := g.Authorize(ctx, token, op)
+		must(err)
+		if got != want || (id.ActorID != "") != (got == authority.Allowed) {
+			t.Fatalf("%s got %s want %s", op.Scope, got, want)
+		}
+	}
+	project := authority.Operation{WorkspaceID: w.String(), ProjectID: p.String(), SessionID: s.String(), Scope: authority.Read}
+	check(base.Token, project, authority.Allowed)
+	check("unknown", project, authority.Unauthenticated)
+	for _, scope := range []authority.Scope{authority.PlanWrite, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.ProjectCreate, authority.InstructionPublish, authority.ReviewWrite} {
+		op := project
+		op.Scope = scope
+		if scope == authority.ProjectCreate {
+			op.ProjectID = ""
+			op.SessionID = ""
+		}
+		grant := issue(s, []authority.Scope{authority.Read, scope}, expiry, 201)
+		check(grant.Token, op, authority.Allowed)
+		check(base.Token, op, authority.Forbidden)
+	}
+	for _, scope := range []authority.Scope{authority.OwnerOnly, "calendar:personal"} {
+		op := project
+		op.Scope = scope
+		check(base.Token, op, authority.Forbidden)
+	}
+	op := project
+	op.ProjectID = uuid.NewString()
+	check(base.Token, op, authority.NotFound)
+	op = project
+	op.SessionID = peer.String()
+	check(base.Token, op, authority.Forbidden)
+	op = project
+	op.WorkspaceID = uuid.NewString()
+	check(base.Token, op, authority.NotFound)
+	revoke := func(path string, id uuid.UUID) {
+		data, _ := json.Marshal(map[string]uuid.UUID{"id": id})
+		call(path, cookie, string(data), csrf, "", 204)
+	}
+	revoke("grants/revoke", base.ID)
+	check(base.Token, project, authority.TokenRevoked)
+	fresh := issue(s, read, expiry, 201)
+	check(fresh.Token, project, authority.Allowed)
+	_, err = h.store.Pool.Exec(ctx, "UPDATE agent_grants SET scopes=ARRAY['read','claim'] WHERE id=$1", fresh.ID)
+	if err == nil {
+		t.Fatal("grant scope was mutable")
+	}
+	expired := uuid.NewString()
+	digest, err := g.Keys.Digest(expired)
+	must(err)
+	_, err = h.store.Pool.Exec(ctx, `INSERT INTO agent_grants(workspace_id,id,project_id,session_id,verifier,scopes,issued_by,issued_at,expires_at)
+ SELECT workspace_id,$1,project_id,session_id,$2,scopes,issued_by,now()-interval '2 hours',now()-interval '1 hour' FROM agent_grants WHERE id=$3`, uuid.New(), digest[:], fresh.ID)
+	must(err)
+	check(expired, project, authority.TokenRevoked)
+	revoke("devices/revoke", d)
+	check(fresh.Token, project, authority.TokenRevoked)
+	issue(s, read, expiry, 404)
+	project.SessionID = peer.String()
+	check(other.Token, project, authority.Allowed)
+	var count int
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(DISTINCT action) FROM agent_grant_audit WHERE workspace_id=$1", w).Scan(&count))
+	if count != 4 {
+		t.Fatal("missing audit")
+	}
+	_, err = h.store.Pool.Exec(ctx, "ALTER TABLE agent_grant_audit ADD CONSTRAINT unavailable CHECK (false) NOT VALID")
+	must(err)
+	_, decision, err := g.Authorize(ctx, other.Token, project)
+	if err == nil || decision == authority.Allowed {
+		t.Fatal("failed open without audit")
+	}
+	_, err = h.store.Pool.Exec(ctx, "ALTER TABLE agent_grant_audit DROP CONSTRAINT unavailable")
+	must(err)
+}

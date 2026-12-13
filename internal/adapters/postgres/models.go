@@ -18,6 +18,31 @@ type Actor struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type AgentGrant struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+	ProjectID   uuid.UUID
+	SessionID   uuid.UUID
+	Verifier    []byte
+	Scopes      []string
+	IssuedBy    uuid.UUID
+	IssuedAt    pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
+}
+
+type AgentGrantAudit struct {
+	ID           int64
+	WorkspaceID  uuid.UUID
+	GrantID      pgtype.UUID
+	DeviceID     pgtype.UUID
+	OwnerSession pgtype.UUID
+	Action       string
+	Scope        string
+	Decision     string
+	ObservedAt   pgtype.Timestamptz
+}
+
 type AgentInstance struct {
 	WorkspaceID  uuid.UUID
 	DeviceID     uuid.UUID
