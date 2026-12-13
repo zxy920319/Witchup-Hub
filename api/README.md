@@ -244,3 +244,41 @@ pre-upgrade database and binary. Migration 00009 Down deletes credentials and
 session history while preserving workspace and actor records. Revoke restored
 sessions before reopening access after a database restore. Do not direct
 remote traffic to a preview server.
+
+## Device grants (WU-031, ID-03)
+
+Apply migration 00011 after 00010. On Linux set WITCHUP_DEVICE_KEYS to the protected
+[service key directory](../internal/adapters/secretfiles/README.md). An invalid
+configured directory prevents startup. Without keys, issuance is disabled and
+existing grants can still be revoked. No default or Windows server key is used.
+
+These POST routes require the HTTPS owner origin, owner session cookie, JSON
+and session-bound X-CSRF-Token. Bearer credentials cannot call them.
+
+| Route | Request | Success |
+| --- | --- | --- |
+| /owner/grants | project_id, session_id, scopes array and expires_at (future RFC 3339) | 201 with public id and one-time token |
+| /owner/grants/revoke | id of a grant | 204 |
+| /owner/devices/revoke | id of a registered execution device | 204 for all instances on that device |
+
+Use an existing live agent session. Its immutable binding determines the device
+and instance. Copy the secret directly to protected client storage. Never log
+the response. Only the keyed verifier is stored. Replace a lost token by
+revoking its grant and issuing another. If delivery is uncertain, check the
+grant records before retrying. Unknown targets return 404, invalid requests
+400, missing authentication 401, invalid origin or CSRF 403 and unavailable
+storage or keys 503.
+
+Require read. Optional project scopes are plan:write, claim, execution:start,
+execution:report, execution:complete, instruction:publish and review:write.
+Only an explicit project:create grants workspace project creation. It gives
+no access to other projects. No owner or personal calendar scope exists.
+Call Grants.Authorize with server-resolved operation and target IDs before
+each operation including retries. Treat the returned identity as single-use.
+Grant changes and authorization decisions require durable audit writes.
+A revoked device cannot use any of its tokens. Revocation does not terminate
+local processes or release existing work.
+
+Down removes grant records and audit history. Preserve an encrypted backup
+before migration, disable consumers before rollback and reissue credentials
+after recovery. No credentials are imported from the legacy system.

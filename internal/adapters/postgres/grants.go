@@ -1,0 +1,191 @@
+package postgres
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/witchup/internal/core/authority"
+)
+
+// DeviceKeys is backed by secretfiles.Runtime in the server.
+type DeviceKeys interface {
+	Digest(string) ([32]byte, error)
+}
+
+type Grants struct {
+	Owners
+	Keys DeviceKeys
+}
+
+type GrantRequest struct {
+	Project uuid.UUID         `json:"project_id"`
+	Session uuid.UUID         `json:"session_id"`
+	Scopes  []authority.Scope `json:"scopes"`
+	Expires time.Time         `json:"expires_at"`
+}
+
+var ErrGrant = errors.New("invalid grant")
+
+func (g Grants) ownerChange(ctx context.Context, owner uuid.UUID, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, g.Pool, func(tx pgx.Tx) error {
+		var ok bool
+		err := tx.QueryRow(ctx, `SELECT true FROM owner_sessions WHERE workspace_id=$1 AND id=$2
+ AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR SHARE`, g.Workspace, owner).Scan(&ok)
+		if err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+func (g Grants) Issue(ctx context.Context, owner uuid.UUID, in GrantRequest) (uuid.UUID, string, error) {
+	seen := map[authority.Scope]bool{}
+	scopes := []string{}
+	for _, s := range in.Scopes {
+		switch s {
+		case authority.Read, authority.PlanWrite, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.ProjectCreate, authority.InstructionPublish, authority.ReviewWrite:
+		default:
+			return uuid.Nil, "", ErrGrant
+		}
+		if seen[s] {
+			return uuid.Nil, "", ErrGrant
+		}
+		seen[s] = true
+		scopes = append(scopes, string(s))
+	}
+	if !seen[authority.Read] || !in.Expires.After(time.Now()) || in.Session == uuid.Nil || in.Project == uuid.Nil || g.Keys == nil {
+		return uuid.Nil, "", ErrGrant
+	}
+	var raw [32]byte
+	rand.Read(raw[:])
+	token := "wu2_" + hex.EncodeToString(raw[:])
+	digest, err := g.Keys.Digest(token)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	id := uuid.New()
+	err = g.ownerChange(ctx, owner, func(tx pgx.Tx) error {
+		_, err := New(tx).lockLiveSession(ctx, lockLiveSessionParams{WorkspaceID: g.Workspace, ProjectID: in.Project, ID: in.Session})
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO agent_grants(workspace_id,id,project_id,session_id,verifier,scopes,issued_by,expires_at)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, g.Workspace, id, in.Project, in.Session, digest[:], scopes, owner, in.Expires)
+		if err != nil {
+			return err
+		}
+		return g.record(ctx, tx, id, owner, "issue", "", authority.Allowed)
+	})
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	return id, token, nil
+}
+
+func (g Grants) RevokeGrant(ctx context.Context, owner, id uuid.UUID) error {
+	return g.ownerChange(ctx, owner, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2 AND revoked_at IS NULL", g.Workspace, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return pgx.ErrNoRows
+		}
+		return g.record(ctx, tx, id, owner, "revoke", "", authority.Allowed)
+	})
+}
+
+func (g Grants) record(ctx context.Context, tx pgx.Tx, id, owner uuid.UUID, action string, scope authority.Scope, decision authority.Decision) error {
+	_, err := tx.Exec(ctx, `INSERT INTO agent_grant_audit(workspace_id,grant_id,owner_session,action,scope,decision)
+ VALUES ($1,NULLIF($2::uuid,$7),NULLIF($3::uuid,$7),$4,$5,$6)`, g.Workspace, id, owner, action, string(scope), string(decision), uuid.Nil)
+	return err
+}
+
+// Authorize checks one project-bound capability on every call, including retries.
+// Operations and their target IDs come from server routing, never a requested scope.
+func (g Grants) Authorize(ctx context.Context, token string, op authority.Operation) (authority.Identity, authority.Decision, error) {
+	var identity authority.Identity
+	decision := authority.Unauthenticated
+	err := pgx.BeginFunc(ctx, g.Pool, func(tx pgx.Tx) error {
+		var grant uuid.UUID
+		var err error
+		identity, grant, err = g.lookup(ctx, tx, token)
+		if err == nil {
+			decision = authority.Decide(identity, op, time.Now())
+		} else if !errors.Is(err, authority.ErrUnknownCredential) {
+			return err
+		}
+		return g.record(ctx, tx, grant, uuid.Nil, "authorize", op.Scope, decision)
+	})
+	if err != nil {
+		return authority.Identity{}, authority.Unauthenticated, err
+	}
+	if decision != authority.Allowed {
+		return authority.Identity{}, decision, nil
+	}
+	return identity, decision, nil
+}
+
+func (g Grants) lookup(ctx context.Context, tx pgx.Tx, token string) (authority.Identity, uuid.UUID, error) {
+	var identity authority.Identity
+	var grant uuid.UUID
+	if g.Keys == nil {
+		return identity, grant, authority.ErrUnknownCredential
+	}
+	digest, err := g.Keys.Digest(token)
+	if err != nil {
+		return identity, grant, err
+	}
+	var actor, project, session uuid.UUID
+	var scopes []string
+	err = tx.QueryRow(ctx, `SELECT g.id,s.actor_id,g.project_id,g.session_id,g.scopes,g.expires_at,
+ g.revoked_at IS NOT NULL OR d.revoked_at IS NOT NULL OR s.ended_at IS NOT NULL OR g.expires_at<=clock_timestamp(), a.disabled
+ FROM agent_grants g JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id)
+ JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
+ JOIN actors a ON (a.workspace_id,a.id)=(s.workspace_id,s.actor_id)
+ WHERE g.workspace_id=$1 AND g.verifier=$2 AND s.binding_id IS NOT NULL AND a.role='agent' FOR SHARE`, g.Workspace, digest[:]).Scan(&grant, &actor, &project, &session, &scopes, &identity.ExpiresAt, &identity.Revoked, &identity.Disabled)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return identity, grant, authority.ErrUnknownCredential
+	}
+	if err != nil {
+		return identity, grant, err
+	}
+	identity.ActorID = actor.String()
+	identity.Role = authority.Agent
+	identity.WorkspaceID = g.Workspace.String()
+	identity.SessionID = session.String()
+	identity.BoundProjectID = project.String()
+	identity.WorkspaceScopes = map[authority.Scope]bool{}
+	permissions := map[authority.Scope]bool{}
+	for _, s := range scopes {
+		if authority.Scope(s) == authority.ProjectCreate {
+			identity.WorkspaceScopes[authority.ProjectCreate] = true
+		} else {
+			permissions[authority.Scope(s)] = true
+		}
+	}
+	identity.ProjectScopes = map[string]map[authority.Scope]bool{project.String(): permissions}
+
+	return identity, grant, nil
+}
+
+func (g Grants) RevokeDevice(ctx context.Context, owner, id uuid.UUID) error {
+	return g.ownerChange(ctx, owner, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE execution_devices SET revoked_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2 AND revoked_at IS NULL", g.Workspace, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return pgx.ErrNoRows
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO agent_grant_audit(workspace_id,device_id,owner_session,action,scope,decision)
+ VALUES ($1,$2,$3,'revoke_device','','ALLOWED')`, g.Workspace, id, owner)
+		return err
+	})
+}

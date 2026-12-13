@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zxy920319/witchup/internal/adapters/memory"
+	"github.com/zxy920319/witchup/internal/adapters/secretfiles"
 	"github.com/zxy920319/witchup/internal/core"
 )
 
@@ -70,6 +71,13 @@ func run(ctx context.Context, addr string) error {
 		owner, err := ownerHandler(store, os.Getenv("WITCHUP_OWNER_ORIGIN"), proxy)
 		if err != nil {
 			return err
+		}
+		if path := os.Getenv("WITCHUP_DEVICE_KEYS"); path != "" {
+			keys, err := secretfiles.Load(path)
+			if err != nil {
+				return err
+			}
+			owner.keys = keys
 		}
 		cert, key := os.Getenv("WITCHUP_OWNER_CERT"), os.Getenv("WITCHUP_OWNER_KEY")
 		if proxy == "" {
