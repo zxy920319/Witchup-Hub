@@ -1,23 +1,33 @@
 /// <reference types="vite/client" />
 import "./owner-board.css";
+import { WorkspacePanel } from "./workspace-panel";
 import mark from "./assets/witchup.svg?raw";
 import { stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
 import { useEffect, useRef, useState } from "react";
 
-const t = (en: string, cn: string) =>
-  navigator.language.startsWith("zh") ? cn : en;
+import { t, language } from "./pwa-language";
 const url = "/app/board";
 type Project = { ID: string; Name: string };
 type Card = {
   ID: string;
   Key: string;
+  Activity?: string[];
+  Native?: boolean;
+  Prepared?: boolean;
+  Specs?: string[];
+  Dependencies?: string[];
+  Resources?: string;
+  Tools?: string;
   Parent: string | null;
   Title: string;
   Description: string;
   State: string;
   Version: number;
   Editable: boolean;
+  Due: string;
+  Rank: number;
+  Restorable: boolean;
   Assignee: string;
   Historical: boolean;
   Archived: boolean;
@@ -113,7 +123,16 @@ const columns = [
   ["done", "cancelled"],
 ];
 
+function readSession(key: string, sessionID: string) {
+  try {
+    const item = JSON.parse(sessionStorage.getItem(key) || "null");
+    if (item?.sessionID === sessionID) return item;
+    sessionStorage.removeItem(key);
+  } catch {}
+  return null;
+}
 export function OwnerBoard({
+  sessionID,
   csrf,
   offline,
   logout,
@@ -121,25 +140,109 @@ export function OwnerBoard({
   csrf: string;
   offline: boolean;
   logout: () => void;
+  sessionID: string;
 }) {
   const [projects, list] = useState<Project[]>([]);
   const [project, select] = useState("");
-  const [requested, choose] = useState("");
+  const last = useRef(readSession("witchup-board-draft", sessionID));
+  const initial = useRef(new URLSearchParams(location.hash.split("?")[1]));
+  const [requested, choose] = useState(() => {
+    const id = initial.current.get("project") || "";
+    return /^[0-9a-f-]{36}$/i.test(id) ? id : "";
+  });
+  const [state, setState] = useState(
+    Object.hasOwn(labels, initial.current.get("state") || "")
+      ? initial.current.get("state") || ""
+      : "",
+  );
+  const [synced, sync] = useState(0);
+  const [draft, newDraft] = useState<Card | null>(null);
+  const [panel, manage] = useState(false);
+  const [outline, tree] = useState(initial.current.has("tree"));
+  const [dense, compact] = useState(initial.current.has("compact"));
+  const [fold, collapse] = useState<string[]>([]);
+  function create(parent: string | null) {
+    toggle(false);
+    const next: Card = {
+      ID: crypto.randomUUID(),
+      Parent: parent,
+      Title: "",
+      Description: "",
+      Priority: "",
+      Tags: [],
+      State: "todo",
+      Version: 1,
+      Editable: true,
+      Key: "",
+      Assignee: "",
+      Archived: false,
+      Historical: false,
+      Attention: "",
+      Reason: "",
+      Criteria: [],
+      Evidence: [],
+      Commit: "",
+      Summary: "",
+      Progress: "",
+      Rank: 0,
+      Due: "",
+      Restorable: false,
+    };
+    newDraft(next);
+    show(next);
+    setEditing(true);
+  }
   const [cards, display] = useState<Card[]>([]);
   const [query, search] = useState("");
   const [editing, setEditing] = useState(false);
   const [focus, inspect] = useState("");
-  const [title, edit] = useState("");
+  const [title, edit] = useState<string>(() =>
+    last.current?.project === requested ? last.current.title : "",
+  );
   const [busy, lock] = useState(false);
   const [loading, wait] = useState(true);
   const [notice, notify] = useState("");
   const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
   const [revision, reload] = useState(0);
-  const pending = useRef<{ ID: string; Project: string; Title: string } | null>(
-    null,
-  );
-  const [retry, uncertain] = useState(false);
+  const pending = useRef<{
+    ID: string;
+    Project: string;
+    Title: string;
+    Parent?: string;
+    Request?: string;
+    Create?: boolean;
+    Version?: number;
+    Move?: boolean;
+    Tags?: string[];
+  } | null>(last.current?.project === requested ? last.current.pending : null);
+  const [retry, uncertain] = useState(!!pending.current);
+  useEffect(() => {
+    if (!project || loading) return;
+    try {
+      if (title)
+        sessionStorage.setItem(
+          "witchup-board-draft",
+          JSON.stringify({
+            sessionID,
+            project,
+            title,
+            pending: pending.current,
+          }),
+        );
+      else if (
+        readSession("witchup-board-draft", sessionID)?.project === project
+      )
+        sessionStorage.removeItem("witchup-board-draft");
+    } catch {
+      notify(
+        t(
+          "Keep this tab open. Draft storage is unavailable.",
+          "无法暂存，请保留当前页面。",
+        ),
+      );
+    }
+  }, [title, busy, retry, project, loading]);
   const detail = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (offline) return;
@@ -194,6 +297,7 @@ export function OwnerBoard({
       if (controller.signal.aborted) return;
       list(rows);
       display(items);
+      sync(Date.now());
       select(id);
     })()
       .catch((e) => {
@@ -241,6 +345,16 @@ export function OwnerBoard({
       ID: crypto.randomUUID(),
       Project: project,
       Title: title.trim(),
+      ...(scope
+        ? {
+            Parent: scope,
+            Move: true,
+            Create: true,
+            Request: crypto.randomUUID(),
+            Version: 1,
+            Tags: [],
+          }
+        : {}),
     };
     pending.current = data;
     lock(true);
@@ -261,11 +375,11 @@ export function OwnerBoard({
         pending.current = null;
         uncertain(false);
         edit("");
-        capture();
+        capture(data.Parent);
         return true;
       }
       if (retry && (await reconcile())) return;
-      const res = await fetch(url, {
+      const res = await fetch(data.Create ? url + "/edit" : url, {
         method: "POST",
         cache: "no-store",
         redirect: "error",
@@ -317,11 +431,11 @@ export function OwnerBoard({
   }
   const [stage, setStage] = useState(0),
     [owner, setOwner] = useState(""),
-    [tag, setTag] = useState(""),
-    [priority, setPriority] = useState("");
-  const [scope, setScope] = useState(""),
-    [history, setHistory] = useState(false),
-    [all, setAll] = useState(false);
+    [tag, setTag] = useState(initial.current.get("tag") || ""),
+    [priority, setPriority] = useState(initial.current.get("priority") || "");
+  const [scope, setScope] = useState(() => initial.current.get("scope") || ""),
+    [history, setHistory] = useState(initial.current.has("history")),
+    [all, setAll] = useState(initial.current.has("all"));
   const [menu, toggle] = useState(false),
     [expanded, expand] = useState(true);
   const input = useRef<HTMLInputElement>(null),
@@ -363,6 +477,8 @@ export function OwnerBoard({
     };
   }, [projectName]);
   function reset() {
+    setState("");
+    tree(false);
     setOwner("");
     setTag("");
     setPriority("");
@@ -372,8 +488,9 @@ export function OwnerBoard({
     setHistory(false);
     setStage(0);
   }
-  function capture() {
+  function capture(parent = scope) {
     reset();
+    setScope(parent);
     toggle(false);
     requestAnimationFrame(() => {
       input.current?.focus();
@@ -381,11 +498,85 @@ export function OwnerBoard({
     });
   }
   const byID = new Map(cards.map((c) => [c.ID, c]));
-  const current = byID.get(focus);
+  const current = draft || byID.get(focus);
+  useEffect(() => {
+    if (!project || loading || readError || !synced) return;
+    if (initial.current.has("ticket")) {
+      const target = byID.get(initial.current.get("ticket")!);
+      initial.current.delete("ticket");
+      if (target) {
+        show(target);
+        return;
+      }
+      notify(t("Task unavailable", "任务不可用"));
+    }
+    const u = { searchParams: new URLSearchParams() };
+    u.searchParams.set("project", project);
+    if (scope && !byID.has(scope)) {
+      setScope("");
+      return;
+    }
+    if (scope) u.searchParams.set("scope", scope);
+    if (history) u.searchParams.set("history", "1");
+    if (all) u.searchParams.set("all", "1");
+    if (dense) u.searchParams.set("compact", "1");
+    if (outline) u.searchParams.set("tree", "1");
+    if (state) u.searchParams.set("state", state);
+    if (priority) u.searchParams.set("priority", priority);
+    if (tag) u.searchParams.set("tag", tag);
+    if (focus && !draft) u.searchParams.set("ticket", focus);
+    else u.searchParams.delete("ticket");
+    window.history.replaceState(null, "", "#board?" + u.searchParams);
+  }, [
+    project,
+    focus,
+    loading,
+    synced,
+    draft,
+    scope,
+    state,
+    all,
+    dense,
+    history,
+    outline,
+    priority,
+    tag,
+  ]);
+  useEffect(() => {
+    if (
+      !project ||
+      offline ||
+      editing ||
+      title ||
+      busy ||
+      loading ||
+      focus ||
+      menu ||
+      panel ||
+      readError
+    )
+      return;
+    const id = setInterval(() => {
+      if (!document.hidden) reload((v) => v + 1);
+    }, 60000);
+    return () => clearInterval(id);
+  }, [
+    project,
+    offline,
+    editing,
+    title,
+    busy,
+    loading,
+    focus,
+    menu,
+    panel,
+    readError,
+  ]);
+
   const [record, setRecord] = useState<Card | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!focus || !project || offline) return;
+    if (draft || !focus || !project || offline) return;
     const controller = new AbortController();
     setFailed(false);
     setRecord(null);
@@ -415,7 +606,7 @@ export function OwnerBoard({
   }, [title]);
   const children = (id: string) => cards.filter((c) => c.Parent === id);
   const chain: Card[] = [];
-  for (let c = current; c?.Parent && byID.has(c.Parent);) {
+  for (let c = current; c?.Parent && byID.has(c.Parent); ) {
     c = byID.get(c.Parent);
     if (!c || chain.includes(c)) break;
     chain.unshift(c);
@@ -473,11 +664,14 @@ export function OwnerBoard({
       parentId: scope || null,
       history,
       view:
-        all || query.trim() || owner || priority || tag ? "aggregate" : "level",
+        outline || state || all || query.trim() || owner || priority || tag
+          ? "aggregate"
+          : "level",
     },
   );
   const visible = scoped.filter(
     (c) =>
+      (!state || c.State === state) &&
       (!owner || name(c) === owner) &&
       (!tag || c.Tags?.includes(tag)) &&
       (!priority || priority === c.Priority) &&
@@ -486,6 +680,83 @@ export function OwnerBoard({
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
+  const dragging = useRef("");
+  const movable =
+    !title &&
+    !busy &&
+    !loading &&
+    !history &&
+    !all &&
+    !query &&
+    !tag &&
+    !priority &&
+    !owner &&
+    !state &&
+    !offline;
+  async function reorder(source: Card, target: Card, direction: number) {
+    if (
+      !movable ||
+      !source.Editable ||
+      source.Parent !== target.Parent ||
+      source.State !== target.State ||
+      source === target
+    )
+      return;
+    const rank = target.Rank + direction;
+    lock(true);
+    try {
+      const response = await fetch(url + "/edit", {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({
+          ID: source.ID,
+          Project: project,
+          Request: crypto.randomUUID(),
+          Version: source.Version,
+          Title: source.Title,
+          Description: source.Description,
+          Priority: source.Priority,
+          Tags: source.Tags,
+          Rank: rank,
+        }),
+      });
+      if (response.status !== 204) throw Error();
+      notify(t("Order updated", "排序已更新"));
+    } catch {
+      notify(
+        t(
+          "Check the refreshed order before trying again.",
+          "请核对刷新后的顺序再试。",
+        ),
+      );
+    } finally {
+      lock(false);
+      reload((v) => v + 1);
+    }
+  }
+  const hierarchy: Card[] = [];
+  if (outline) {
+    const groups = new Map<string, Card[]>(),
+      seen = new Set<string>();
+    for (const c of cards) {
+      const key = c.Parent || "";
+      const list = groups.get(key) || [];
+      list.push(c);
+      groups.set(key, list);
+    }
+    const selected = new Set(visible.map((c) => c.ID));
+    const stack = [...(groups.get(scope) || [])].reverse();
+    while (stack.length) {
+      const c = stack.pop()!;
+      if (seen.has(c.ID)) continue;
+      seen.add(c.ID);
+      if (selected.has(c.ID)) hierarchy.push(c);
+      if (!fold.includes(c.ID) || !selected.has(c.ID))
+        stack.push(...[...(groups.get(c.ID) || [])].reverse());
+    }
+  }
   const lanes = columns.map((group) =>
     visible.filter((c) => group.includes(c.State)),
   );
@@ -509,10 +780,10 @@ export function OwnerBoard({
     );
   }
   useEffect(() => {
-    if (!query.trim() && !owner && !priority && !tag) return;
+    if (!query.trim() && !owner && !priority && !tag && !state) return;
     const first = lanes.findIndex((lane) => lane.length > 0);
     if (first >= 0 && !lanes[stage].length) setStage(first);
-  }, [query, owner, priority, tag, scope, all, history]);
+  }, [query, owner, priority, tag, scope, all, history, state]);
   const ready = !offline && !loading && !!project && !readError;
   const count = ready ? queue.length + (retry ? 1 : 0) : "—";
   const logo = (prefix: string) => (
@@ -528,7 +799,7 @@ export function OwnerBoard({
   );
   const calendar = (
       <a
-        href="#calendar"
+        href={project ? "#calendar?project=" + project : "#calendar"}
         onClick={(e) => {
           if (
             title &&
@@ -588,7 +859,7 @@ export function OwnerBoard({
     );
   }
   return (
-    <div className="project-board">
+    <div className="project-board" data-dense={dense}>
       <aside className="rail">
         <div className="brand">{logo("rail")}witchup</div>
         <div className="rail-content">
@@ -688,6 +959,94 @@ export function OwnerBoard({
                   {calendar}
                   {account}
                 </div>
+                <button
+                  disabled={offline || busy || !!title}
+                  onClick={() => {
+                    toggle(false);
+                    manage(true);
+                  }}
+                >
+                  {t("Projects & documents", "项目与文档")}
+                </button>
+                <button
+                  disabled={!ready || !!title}
+                  onClick={() => create(scope || null)}
+                >
+                  {t("New task with details", "完整新建任务")}
+                </button>
+                <select
+                  aria-label={t("Status", "状态")}
+                  value={state}
+                  onChange={(e) => {
+                    setState(e.target.value);
+                    if (e.target.value === "cancelled") setHistory(true);
+                  }}
+                >
+                  <option value="">{t("All states", "全部状态")}</option>
+                  {Object.entries(labels).map(([v, n]) => (
+                    <option key={v} value={v}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={outline}
+                    onChange={(e) => tree(e.target.checked)}
+                  />
+                  {t("Task tree", "任务树")}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={dense}
+                    onChange={(e) => compact(e.target.checked)}
+                  />
+                  {t("Compact", "紧凑显示")}
+                </label>
+                <button
+                  onClick={() => {
+                    const blob = URL.createObjectURL(
+                      new Blob(
+                        [
+                          JSON.stringify(
+                            { project: projectName, cards },
+                            null,
+                            2,
+                          ),
+                        ],
+                        { type: "application/json" },
+                      ),
+                    );
+                    const a = document.createElement("a");
+                    a.href = blob;
+                    a.download = "witchup-board.json";
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(blob), 1000);
+                  }}
+                  disabled={!ready}
+                >
+                  {t("Export board JSON", "导出看板 JSON")}
+                </button>
+                {synced > 0 && (
+                  <small>
+                    {t("Synced ", "上次同步 ")}
+                    {new Date(synced).toLocaleTimeString()}
+                  </small>
+                )}
+                <select
+                  aria-label={t("Language", "语言")}
+                  value={language().startsWith("zh") ? "zh" : "en"}
+                  disabled={!!title || busy}
+                  onChange={(e) => {
+                    localStorage.setItem("witchup-language", e.target.value);
+                    location.reload();
+                  }}
+                >
+                  <option value="zh">简体中文</option>
+                  <option value="en">English</option>
+                </select>
                 <Install onPrompt={() => toggle(false)} />
                 {filter(
                   t("All priorities", "所有优先级"),
@@ -732,7 +1091,11 @@ export function OwnerBoard({
         <div className="content">
           <div className="heading">
             <h1>{t("Project board", "项目看板")}</h1>
-            <button className="primary" disabled={!ready} onClick={capture}>
+            <button
+              className="primary"
+              disabled={!ready}
+              onClick={() => capture()}
+            >
               ＋ {t("Add task", "添加任务")}
             </button>
           </div>
@@ -781,7 +1144,7 @@ export function OwnerBoard({
                 {ready && expanded && (
                   <div className="queue">
                     {retry && (
-                      <button className="queue-row" onClick={capture}>
+                      <button className="queue-row" onClick={() => capture()}>
                         ⚠<strong>{t("Save unconfirmed", "保存待核对")}</strong>
                         {t("Retry", "重试")}
                       </button>
@@ -818,11 +1181,19 @@ export function OwnerBoard({
                 )}
               </section>
               <section className="work" id="work">
-                {(scope || all || priority || tag || history) && (
+                {(scope ||
+                  all ||
+                  priority ||
+                  tag ||
+                  history ||
+                  state ||
+                  outline) && (
                   <button className="primary" onClick={reset}>
                     ↑ {board} ·{" "}
                     {byID.get(scope)?.Title ||
                       [
+                        labels[state],
+                        outline ? t("Task tree", "任务树") : "",
                         priority,
                         tag,
                         history ? t("History", "历史") : "",
@@ -880,6 +1251,49 @@ export function OwnerBoard({
                     </div>
                   </div>
                 </div>
+                {outline && (
+                  <div className="outline">
+                    {!hierarchy.length && (
+                      <p>{t("No matching tasks", "没有符合条件的任务")}</p>
+                    )}
+                    {hierarchy.map((c) => {
+                      let p = c.Parent,
+                        depth = 0;
+                      const seen = new Set<string>();
+                      while (p && byID.has(p) && !seen.has(p)) {
+                        seen.add(p);
+                        depth++;
+                        p = byID.get(p)?.Parent || null;
+                      }
+                      return (
+                        <div
+                          key={c.ID}
+                          style={{
+                            paddingInlineStart: Math.min(depth, 6) * 12,
+                          }}
+                        >
+                          {children(c.ID).length > 0 && (
+                            <button
+                              aria-expanded={!fold.includes(c.ID)}
+                              onClick={() =>
+                                collapse(
+                                  fold.includes(c.ID)
+                                    ? fold.filter((id) => id !== c.ID)
+                                    : [...fold, c.ID],
+                                )
+                              }
+                            >
+                              {fold.includes(c.ID) ? "＋" : "−"}
+                            </button>
+                          )}
+                          <button onClick={() => show(c)}>
+                            {c.Key} · {c.Title} · {labels[c.State]}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="stages">
                   {stages.map((s, i) => (
                     <button
@@ -925,7 +1339,7 @@ export function OwnerBoard({
                               aria-label={t("New ticket", "新建票据")}
                               placeholder={
                                 scope
-                                  ? t("Add at project root…", "在项目顶层添加…")
+                                  ? t("Add a subtask…", "添加子任务…")
                                   : t("Add a task…", "记录待办…")
                               }
                               maxLength={200}
@@ -965,9 +1379,45 @@ export function OwnerBoard({
                       )}
                       <div className="cards">
                         {ready &&
-                          lane.map((c) => (
+                          lane.map((c, index) => (
                             <button
                               className="card"
+                              draggable={movable && c.Editable}
+                              onDragStart={(e) => {
+                                dragging.current = c.ID;
+                                e.dataTransfer.setData("text/plain", c.Key);
+                              }}
+                              onDragEnd={() => (dragging.current = "")}
+                              onDragOver={(e) => {
+                                if (dragging.current) e.preventDefault();
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const source = byID.get(dragging.current);
+                                dragging.current = "";
+                                if (source)
+                                  void reorder(
+                                    source,
+                                    c,
+                                    e.clientY <
+                                      e.currentTarget.getBoundingClientRect()
+                                        .top +
+                                        e.currentTarget.offsetHeight / 2
+                                      ? -1
+                                      : 1,
+                                  );
+                              }}
+                              onKeyDown={(e) => {
+                                if (
+                                  !e.altKey ||
+                                  !["ArrowUp", "ArrowDown"].includes(e.key)
+                                )
+                                  return;
+                                e.preventDefault();
+                                const step = e.key === "ArrowUp" ? -1 : 1;
+                                const target = lane[index + step];
+                                if (target) void reorder(c, target, step);
+                              }}
                               aria-label={[
                                 c.Key,
                                 c.Title,
@@ -982,6 +1432,19 @@ export function OwnerBoard({
                               onClick={() => show(c)}
                             >
                               <span className="task-key">{c.Key}</span>
+                              {c.Due && (
+                                <time
+                                  dateTime={c.Due}
+                                  className={
+                                    new Date(c.Due + "T23:59:59") <
+                                      new Date() && c.State !== "done"
+                                      ? "late"
+                                      : ""
+                                  }
+                                >
+                                  {c.Due}
+                                </time>
+                              )}
                               <strong className="card-title">{c.Title}</strong>
                               {meta(c)}
                             </button>
@@ -1000,6 +1463,16 @@ export function OwnerBoard({
           )}
         </div>
       </section>
+      {panel && (
+        <WorkspacePanel
+          csrf={csrf}
+          project={project}
+          close={() => {
+            manage(false);
+            reload((v) => v + 1);
+          }}
+        />
+      )}
       <dialog
         className="detail"
         aria-labelledby="board-detail-title"
@@ -1010,6 +1483,7 @@ export function OwnerBoard({
         onClose={() => {
           setEditing(false);
           inspect("");
+          newDraft(null);
           trigger.current?.focus({ preventScroll: true });
         }}
       >
@@ -1032,16 +1506,38 @@ export function OwnerBoard({
                   ↑ {c.Title}
                 </button>
               ))}
-            <h1 id="board-detail-title">{current.Title}</h1>
+            <h1 id="board-detail-title">
+              {draft ? t("New task", "新建任务") : current.Title}
+            </h1>
             {meta(current)}
             {editing ? (
               <EditTicket
                 key={current.ID}
+                sessionID={sessionID}
                 card={current}
+                cards={cards}
+                creating={!!draft}
                 project={project}
                 csrf={csrf}
-                cancel={() => setEditing(false)}
+                cancel={() =>
+                  draft ? detail.current?.close() : setEditing(false)
+                }
                 saved={(next) => {
+                  if (
+                    draft ||
+                    next.Parent !== current.Parent ||
+                    next.State !== current.State ||
+                    next.Archived !== current.Archived ||
+                    next.Rank !== current.Rank
+                  ) {
+                    detail.current?.close();
+                    reset();
+                    setScope(next.Parent || "");
+                    setHistory(next.Archived || next.State === "cancelled");
+                    setStage(next.State === "cancelled" ? 2 : 0);
+                    reload((v) => v + 1);
+                    return;
+                  }
                   display((rows) =>
                     rows.map((c) => (c.ID === next.ID ? next : c)),
                   );
@@ -1052,7 +1548,53 @@ export function OwnerBoard({
             ) : (
               <>
                 <p>{current.Description}</p>
-                {current.Editable && (
+                {record?.ID === current.ID && !!record.Activity?.length && (
+                  <details className="detail-review">
+                    <summary>
+                      {t("Activity & agent updates", "活动与 Agent 进度")} ·{" "}
+                      {record.Activity.length}
+                    </summary>
+                    {record.Activity.map((line, i) => (
+                      <p key={i}>{line}</p>
+                    ))}
+                  </details>
+                )}
+                <div className="task-actions">
+                  {current.Due && <time>{current.Due}</time>}
+                  {!current.Archived &&
+                    (!current.Assignee || current.Historical) &&
+                    ["todo", "backlog", "in_progress"].includes(
+                      current.State,
+                    ) && (
+                      <button
+                        disabled={!ready || !!title}
+                        onClick={() => create(current.ID)}
+                      >
+                        {t("Add subtask", "添加子任务")}
+                      </button>
+                    )}
+                  <button
+                    disabled={!ready || !!title}
+                    onClick={() => create(current.Parent)}
+                  >
+                    {t("Add sibling", "添加同级任务")}
+                  </button>
+                  <a href={"/owner/#" + project + "/" + current.ID}>
+                    {t("Evidence", "证据链")}
+                  </a>
+                  <button
+                    onClick={() =>
+                      navigator.clipboard.writeText(location.href).then(
+                        () => notify(t("Copied", "链接已复制")),
+                        () =>
+                          notify(t("Copy the address bar", "请复制地址栏链接")),
+                      )
+                    }
+                  >
+                    {t("Copy link", "复制链接")}
+                  </button>
+                </div>
+                {(current.Editable || current.Restorable) && (
                   <button
                     className="edit-open"
                     disabled={!ready}
@@ -1075,6 +1617,53 @@ export function OwnerBoard({
                 <p>{current.Reason}</p>
               </section>
             )}
+            {!draft && current.Native && (
+              <p>
+                {current.Prepared
+                  ? t(
+                      "General task prepared. Claim depends on current documents, hierarchy and dependencies.",
+                      "普通任务已准备，认领仍需满足最新文档、层级和依赖条件。",
+                    )
+                  : t("Unprepared task", "尚未准备执行")}
+              </p>
+            )}
+            {current.Resources && (
+              <section className="detail-review">
+                <h2>{t("References", "参考资料")}</h2>
+                {current.Resources.split("\n").map((v, i) => (
+                  <p key={i}>
+                    {/^https?:\/\/[^\s]+$/i.test(v) ? (
+                      <a href={v} target="_blank" rel="noopener noreferrer">
+                        {v}
+                      </a>
+                    ) : (
+                      v
+                    )}
+                  </p>
+                ))}
+              </section>
+            )}
+            {current.Tools && (
+              <section className="detail-review">
+                <h2>Skills · MCP</h2>
+                <p>{current.Tools}</p>
+              </section>
+            )}
+            {!!current.Specs?.length && (
+              <p>
+                {t("Linked specs", "关联规格")} · {current.Specs.length}
+              </p>
+            )}
+            {current.Dependencies?.map((id) => (
+              <button
+                key={id}
+                disabled={editing || !byID.has(id)}
+                onClick={() => show(byID.get(id)!)}
+              >
+                {t("Depends on", "依赖")} · {byID.get(id)?.Title || id} ·{" "}
+                {labels[byID.get(id)?.State || ""]}
+              </button>
+            ))}
             {current.Progress && (
               <>
                 <h2>{t("Progress", "执行进度")}</h2>
@@ -1148,6 +1737,9 @@ export function OwnerBoard({
 }
 
 function EditTicket({
+  cards,
+  creating,
+  sessionID,
   card,
   project,
   csrf,
@@ -1155,11 +1747,46 @@ function EditTicket({
   saved,
 }: {
   card: Card;
+  cards: Card[];
+  creating: boolean;
+  sessionID: string;
   project: string;
   csrf: string;
   cancel: () => void;
   saved: (c: Card) => void;
 }) {
+  const [resources, setResources] = useState(card.Resources || ""),
+    [tools, setTools] = useState(card.Tools || "");
+  const [criteria, requireText] = useState(card.Criteria.join("\n")),
+    [prepared, prepare] = useState(!!card.Prepared),
+    [refs, link] = useState(card.Specs || []),
+    [deps, depend] = useState(card.Dependencies || []),
+    [specs, listSpecs] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    if (!creating && !card.Native) return;
+    const ctrl = new AbortController();
+    fetch(url + "/workspace/specs/" + project, {
+      cache: "no-store",
+      redirect: "error",
+      signal: ctrl.signal,
+    })
+      .then((r) => r.json())
+      .then((rows) =>
+        listSpecs(
+          rows.filter(
+            (x: { kind: string; published: number; archived: boolean }) =>
+              x.kind === "spec" && x.published && !x.archived,
+          ),
+        ),
+      )
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [project]);
+  const [archived, archive] = useState(card.Archived);
+  const [parent, reparent] = useState(card.Parent || ""),
+    [due, deadline] = useState(card.Due || ""),
+    [state, transition] = useState(card.Restorable ? "todo" : card.State),
+    [rank, order] = useState(card.Rank || 0);
   const [title, setTitle] = useState(card.Title),
     [description, setDescription] = useState(card.Description),
     [priority, setPriority] = useState(card.Priority),
@@ -1168,6 +1795,122 @@ function EditTicket({
     [message, notify] = useState(""),
     [pending, keep] = useState("");
   const locked = busy || !!pending;
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const saved = readSession("witchup-editor", sessionID);
+    if (saved?.project !== project || saved.id !== card.ID) return;
+    if (saved.version !== card.Version) {
+      notify(
+        t(
+          "A newer version exists. Your draft is available below.",
+          "已有更新版本，可在下方查看旧草稿。",
+        ),
+      );
+      return;
+    }
+    setTitle(saved.title);
+    setDescription(saved.description);
+    setTags(saved.tags);
+    archive(saved.archived ?? card.Archived);
+    setPriority(saved.priority);
+    deadline(saved.due);
+    order(saved.rank);
+    reparent(saved.parent);
+    transition(saved.state);
+    requireText(saved.criteria);
+    setResources(saved.resources || "");
+    setTools(saved.tools || "");
+    prepare(saved.prepared);
+    link(saved.refs);
+    depend(saved.deps);
+    keep(saved.pending);
+    notify(
+      t("Draft restored. Check before saving.", "已恢复草稿，请核对后保存。"),
+    );
+  }, []);
+  const [prior, showPrior] = useState(() =>
+    readSession("witchup-editor", sessionID),
+  );
+  function stash() {
+    try {
+      sessionStorage.setItem(
+        "witchup-editor",
+        JSON.stringify({
+          sessionID,
+          project,
+          id: card.ID,
+          version: card.Version,
+          archived,
+          title,
+          description,
+          priority,
+          tags,
+          parent,
+          state,
+          due,
+          rank,
+          criteria,
+          resources,
+          tools,
+          prepared,
+          refs,
+          deps,
+          pending,
+        }),
+      );
+    } catch {
+      notify(
+        t("Draft not stored. Keep this tab open.", "无法暂存，请勿关闭页面。"),
+      );
+    }
+  }
+  useEffect(() => {
+    if (creating) return;
+    if (prior?.id === card.ID && prior.version !== card.Version) return;
+    if (
+      archived !== card.Archived ||
+      title !== card.Title ||
+      description !== card.Description ||
+      priority !== card.Priority ||
+      tags !== card.Tags.join("\n") ||
+      pending ||
+      parent !== (card.Parent || "") ||
+      state !== card.State ||
+      due !== card.Due ||
+      rank !== card.Rank ||
+      criteria !== card.Criteria.join("\n") ||
+      resources !== (card.Resources || "") ||
+      tools !== (card.Tools || "") ||
+      prepared !== !!card.Prepared ||
+      refs.join() !== card.Specs?.join() ||
+      deps.join() !== card.Dependencies?.join()
+    )
+      stash();
+  }, [
+    archived,
+    title,
+    description,
+    priority,
+    tags,
+    parent,
+    state,
+    due,
+    rank,
+    criteria,
+    resources,
+    tools,
+    prepared,
+    refs,
+    deps,
+    pending,
+    prior,
+  ]);
+  function clearDraft() {
+    if (readSession("witchup-editor", sessionID)?.id === card.ID)
+      sessionStorage.removeItem("witchup-editor");
+  }
   useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -1182,6 +1925,29 @@ function EditTicket({
       pending ||
       JSON.stringify({
         ID: card.ID,
+        ...(creating || card.Native
+          ? {
+              Plan: {
+                Criteria: criteria
+                  .split("\n")
+                  .map((v) => v.trim())
+                  .filter(Boolean),
+                Resources: resources,
+                Tools: tools,
+                Prepared: prepared,
+                Specs: refs,
+                Dependencies: deps,
+              },
+            }
+          : {}),
+        Create: creating,
+        Archived: archived,
+        Due: due,
+        Rank: rank,
+        State: state,
+        ...(creating || parent !== (card.Parent || "")
+          ? { Move: true, Parent: parent || null }
+          : {}),
         Project: project,
         Request: crypto.randomUUID(),
         Version: card.Version,
@@ -1218,8 +1984,8 @@ function EditTicket({
         keep("");
         notify(
           t(
-            "Check title, description length and duplicate tags.",
-            "请检查标题、说明长度和重复标签。",
+            "Check fields, dependencies, published instructions and project type.",
+            "请检查字段、循环依赖、项目要求是否发布及项目类型。",
           ),
         );
         return;
@@ -1252,6 +2018,7 @@ function EditTicket({
         );
         return;
       }
+      clearDraft();
       saved(next);
     } catch {
       notify(
@@ -1314,6 +2081,182 @@ function EditTicket({
           onChange={(e) => setTags(e.target.value)}
         />
       </label>
+      {(creating || card.Native) && (
+        <>
+          <label>
+            {t("Requirements (one per line)", "验收条件（每行一条）")}
+            <textarea
+              disabled={locked}
+              rows={3}
+              value={criteria}
+              onChange={(e) => requireText(e.target.value)}
+            />
+          </label>
+          <label>
+            {t("References · URLs or file paths", "参考资料 · 链接或文件路径")}
+            <textarea
+              rows={2}
+              disabled={locked}
+              value={resources}
+              onChange={(e) => setResources(e.target.value)}
+            />
+          </label>
+          <label>
+            {t("Skills and MCP requirements", "Skills 和 MCP 要求")}
+            <textarea
+              rows={2}
+              disabled={locked}
+              value={tools}
+              onChange={(e) => setTools(e.target.value)}
+            />
+          </label>
+          <label>
+            {t("Linked specs", "关联规格")}
+            <select
+              multiple
+              disabled={locked}
+              value={refs}
+              onChange={(e) =>
+                link(Array.from(e.target.selectedOptions, (x) => x.value))
+              }
+            >
+              {specs.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("Dependencies", "前置任务")}
+            <select
+              multiple
+              disabled={locked}
+              value={deps}
+              onChange={(e) =>
+                depend(Array.from(e.target.selectedOptions, (x) => x.value))
+              }
+            >
+              {cards
+                .filter(
+                  (x) =>
+                    x.ID !== card.ID && x.State !== "cancelled" && !x.Archived,
+                )
+                .map((x) => (
+                  <option key={x.ID} value={x.ID}>
+                    {x.Key} · {x.Title}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={locked}
+              checked={prepared}
+              onChange={(e) => prepare(e.target.checked)}
+            />
+            {t(
+              "Prepare general task for agents · requires published instructions, description and requirements. Dependencies must finish before claim.",
+              "准备普通任务供 Agent 认领。需发布项目要求、填写描述与验收条件，依赖完成后才能认领。",
+            )}
+          </label>
+        </>
+      )}
+      <label>
+        {t("Parent", "父任务")}
+        <select
+          disabled={locked}
+          value={parent}
+          onChange={(e) => reparent(e.target.value)}
+        >
+          <option value="">{t("Project root", "项目顶层")}</option>
+          {cards
+            .filter(
+              (c) =>
+                c.ID !== card.ID &&
+                !c.Archived &&
+                ["todo", "backlog", "in_progress"].includes(c.State),
+            )
+            .map((c) => (
+              <option key={c.ID} value={c.ID}>
+                {c.Key} · {c.Title}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label>
+        {t("Due date", "截止日期")}
+        <input
+          type="date"
+          disabled={locked}
+          value={due}
+          onChange={(e) => deadline(e.target.value)}
+        />
+      </label>
+      {!creating && (
+        <label>
+          <input
+            type="checkbox"
+            checked={archived}
+            disabled={locked}
+            onChange={(e) => archive(e.target.checked)}
+          />
+          {t("Archived", "已归档")}
+        </label>
+      )}
+      <label>
+        {t("Order (lower first)", "排序（数值小的在前）")}
+        <input
+          type="number"
+          min="-999999"
+          max="999999"
+          disabled={locked}
+          value={rank}
+          onChange={(e) => order(Number(e.target.value))}
+        />
+      </label>
+      <label>
+        {t("Status", "状态")}
+        <select
+          disabled={locked || card.Restorable}
+          value={state}
+          onChange={(e) => transition(e.target.value)}
+        >
+          {(creating || card.Restorable
+            ? ["todo", "backlog"]
+            : ["todo", "backlog", "cancelled"]
+          ).map((v) => (
+            <option key={v} value={v}>
+              {labels[v]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {prior?.id === card.ID && prior.version !== card.Version && (
+        <details>
+          <summary>{t("Previous local draft", "旧版草稿")}</summary>
+          <pre>
+            {[
+              prior.title,
+              prior.description,
+              prior.priority,
+              prior.tags,
+              prior.criteria,
+              prior.due,
+            ].join("\n")}
+          </pre>
+          <button
+            type="button"
+            onClick={() => {
+              clearDraft();
+              showPrior(null);
+            }}
+          >
+            {t("Discard previous draft", "删除旧草稿")}
+          </button>
+        </details>
+      )}
       {message && <p role="alert">{message}</p>}
       <div>
         <button className="primary" disabled={busy || !title.trim()}>
@@ -1333,8 +2276,10 @@ function EditTicket({
                   "停止核对？修改可能已经保存。",
                 ),
               )
-            )
+            ) {
+              clearDraft();
               cancel();
+            }
           }}
         >
           {t("Cancel", "取消")}

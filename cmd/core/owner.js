@@ -61,6 +61,7 @@ async function load() {
       if (!result.ok && result.status !== 404) throw Error();
       if (current && data.calendar) {
         localStorage.removeItem('witchup-draft');
+        sessionStorage.removeItem('witchup-board-draft');sessionStorage.removeItem('witchup-editor');
         if ('caches' in window) await caches.delete('witchup-shell-v1');
         if ('BroadcastChannel' in window) new BroadcastChannel('witchup-session').postMessage('logout');
       }
@@ -313,6 +314,9 @@ function bindTrace(projects,csrf) {
   const rows = document.getElementById('trace-rows');
   project.replaceChildren(...Array.from(projects,([id,label]) => new Option(label,id)));
   const refresh = document.getElementById('trace-refresh');
+  const [pid,tid]=location.hash.slice(1).split('/');
+  let linked=tid && projects.has(pid) ? tid : '';
+  if(linked) project.value=pid;
   async function show(list) {
     const version = ++traceVersion;
     if (list) ticket.replaceChildren();
@@ -330,6 +334,11 @@ function bindTrace(projects,csrf) {
         if (version!==traceVersion) return;
         ticket.replaceChildren(...items.map(item => new Option(item.Label,item.ID)));
       }
+      if(linked) {
+        ticket.value=linked; linked='';
+        rows.closest('section').scrollIntoView();
+        if(!ticket.value){rows.textContent=t('Ticket unavailable','任务不可用');return}
+      }
       if (!ticket.value) { rows.textContent=t('No tickets yet','暂无任务'); return; }
       const data = await read({Project:project.value,Ticket:ticket.value});
       if (version===traceVersion) renderTrace(rows,data);
@@ -337,6 +346,7 @@ function bindTrace(projects,csrf) {
       if (version===traceVersion) rows.textContent=t('Evidence unavailable. Refresh to retry.','证据暂不可用，请刷新重试。');
     }
   }
+  if(linked) void show(true);
   project.onchange=()=>show(true);
   ticket.onchange=()=>show(false);
   refresh.onclick=()=>show(!ticket.value);

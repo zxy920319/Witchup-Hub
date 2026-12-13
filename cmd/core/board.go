@@ -21,6 +21,10 @@ type boardProject struct {
 	Name string
 }
 type boardCard struct {
+	Resources, Tools                       string
+	Native, Prepared                       bool
+	Specs, Dependencies                    []string
+	Activity                               []string
 	ID                                     uuid.UUID
 	Parent                                 *uuid.UUID
 	Key, Title, State, Description         string
@@ -30,11 +34,18 @@ type boardCard struct {
 	Reason, Commit, Progress               string
 	Version                                int64
 	Editable                               bool
+	Due                                    string
+	Rank                                   int64
+	Restorable                             bool
 }
 
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, workspace := r.Context(), s.store.Pool, s.store.Workspace
 	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Path == boardPath+"/workspace" || strings.HasPrefix(r.URL.Path, boardPath+"/workspace/") {
+		s.workspacePanel(w, r, owner)
+		return
+	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/edit" {
 		var e db.BoardEdit
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 262144))
@@ -46,6 +57,14 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		data, _ := json.Marshal(e)
 		cmd := db.Command{WorkspaceID: workspace, ProjectID: e.Project, ActorID: owner, Key: e.Request, Operation: "POST /app/board/edit/" + e.ID.String(), Payload: data}
 		_, _, err := db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+			if e.Create {
+				if e.Version != 1 {
+					return db.Reply{}, nil, db.ErrInvalidCommand
+				}
+				if err := q.CaptureBoardTask(ctx, workspace, owner, e); err != nil {
+					return db.Reply{}, nil, err
+				}
+			}
 			return q.ApplyBoardEdit(ctx, workspace, e)
 		})
 		switch {
@@ -138,7 +157,20 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		ticket = &id
 	}
 	// Read state from Core, using the immutable archive for source metadata only.
-	rows, err := pool.Query(ctx, `WITH edits AS (`+db.BoardEdits+`) SELECT w.id, l.parent_ticket_id,
+	rows, err := pool.Query(ctx, db.BoardView+` SELECT coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'definition'->>'board_tools',''),c.id IS NOT NULL,coalesce((ed.ticket->>'prepared')::boolean,false),
+ ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'spec_ids')::text,'null')::json,'[]'::json))),
+ ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json,'[]'::json))),
+ CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
+ SELECT line FROM (
+ SELECT ex.started_at AS at,concat_ws(' · ',ex.started_at,ai.provider,ex.state,ex.id) AS line FROM executions ex
+ JOIN collaboration_sessions cs ON (cs.workspace_id,cs.project_id,cs.id)=(ex.workspace_id,ex.project_id,ex.session_id)
+ LEFT JOIN agent_instances ai ON ai.workspace_id=cs.workspace_id AND ai.actor_id=cs.actor_id
+ WHERE (ex.workspace_id,ex.project_id,ex.ticket_id)=(w.workspace_id,w.project_id,w.id)
+ UNION ALL SELECT pr.recorded_at,concat_ws(' · ',pr.recorded_at,pr.summary) FROM remote_progress pr JOIN executions ex ON (ex.workspace_id,ex.project_id,ex.id)=(pr.workspace_id,pr.project_id,pr.execution_id)
+ WHERE (ex.workspace_id,ex.project_id,ex.ticket_id)=(w.workspace_id,w.project_id,w.id)
+ UNION ALL SELECT snap.created_at,concat_ws(' · ',snap.created_at,'v'||(snap.canonical_json::json->'ticket'->>'task_version'),snap.canonical_json::json->'ticket'->>'title') FROM context_snapshots snap JOIN command_receipts cr ON cr.workspace_id=snap.workspace_id AND cr.project_id=snap.project_id AND cr.etag=snap.id::text AND cr.operation='POST /app/board/edit/'||w.id::text
+ WHERE (snap.workspace_id,snap.project_id,snap.ticket_id)=(w.workspace_id,w.project_id,w.id)
+ ) events ORDER BY at DESC) END,w.id, l.parent_ticket_id,
  COALESCE(r.record->>'key', 'Inbox · '||left(w.id::text,8)),
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'description',r.record->'definition'->>'description',''),
@@ -148,7 +180,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
  coalesce(ed.ticket->>'priority',r.record->>'priority',''),
  coalesce(nullif(r.record->'attention'->>'kind','none'),''),
  coalesce(res.payload->>'summary',cl.record->>'summary',done.record->>'summary',''),
- ARRAY(SELECT criterion->>'text' FROM json_array_elements(coalesce(nullif((r.record->'definition'->'acceptance')::text,'null')::json,'[]'::json)) criterion WHERE criterion->>'text' IS NOT NULL),
+ ARRAY(SELECT criterion->>'text' FROM json_array_elements(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json,'[]'::json)) criterion WHERE criterion->>'text' IS NOT NULL),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif(coalesce(ed.ticket->'tags',r.record->'tags')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
  SELECT key||' · '||value FROM json_each_text(coalesce((pa.decision->'evidence')::json,res.payload->'evidence','{}'::json))
@@ -158,12 +190,12 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
  WHERE item->>'evidence' IS NOT NULL
  ) END,
  (w.session_id IS NULL OR w.state IN ('done','cancelled')) AND coalesce(r.record->'assignee'->>'kind','') IN ('agent','owner'),
- COALESCE((r.record->>'archived')::boolean,false),
+ COALESCE((r.record->>'archived')::boolean,false) OR coalesce(ed.ticket->>'board_archive'='true',false),
  coalesce(r.record->'attention'->>'summary',''),coalesce(done.record->'result'->>'result_commit',''),
  coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
  AND ex.state='active' ORDER BY pr.recorded_at DESC LIMIT 1),''),
- w.row_version, `+db.BoardEditable+`
+ w.row_version, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),coalesce((ed.ticket->>'board_rank')::bigint,0),coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false)
  FROM ticket_work w JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN edits ed ON ed.ticket_id=w.id
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
@@ -176,10 +208,10 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
  LEFT JOIN imported_parent_acceptances pa ON (pa.workspace_id,pa.project_id,pa.ticket_id,pa.previous_version)=(w.workspace_id,w.project_id,w.id,w.row_version-1)
  LEFT JOIN LATERAL (SELECT er.payload FROM executions e JOIN execution_results er ON (er.workspace_id,er.project_id,er.execution_id)=(e.workspace_id,e.project_id,e.id)
  WHERE (e.workspace_id,e.project_id,e.ticket_id)=(w.workspace_id,w.project_id,w.id) AND e.state='completed' ORDER BY er.recorded_at DESC LIMIT 1) res ON true
- LEFT JOIN legacy_ticket_links l ON l.workspace_id=w.workspace_id AND l.project_id=w.project_id AND l.ticket_id=w.id
+ LEFT JOIN board_links l ON l.workspace_id=w.workspace_id AND l.project_id=w.project_id AND l.ticket_id=w.id
  LEFT JOIN owner_captures c ON c.workspace_id=w.workspace_id AND c.project_id=w.project_id AND c.id=w.id
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND NOT p.archived AND ($3::uuid IS NULL OR w.id=$3)
- ORDER BY c.created_at DESC NULLS LAST,r.ordinal,w.id`, workspace, project, ticket)
+ ORDER BY coalesce((ed.ticket->>'board_rank')::bigint,0),c.created_at DESC NULLS LAST,r.ordinal,w.id`, workspace, project, ticket)
 	if err != nil {
 		w.WriteHeader(503)
 		return

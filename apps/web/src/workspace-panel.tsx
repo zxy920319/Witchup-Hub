@@ -1,0 +1,716 @@
+import { useEffect, useRef, useState } from "react";
+import { publicationDiff } from "./document-model.js";
+import { t } from "./pwa-language";
+const base = "/app/board/workspace";
+type Project = {
+  id: string;
+  name: string;
+  project_key: string;
+  description: string;
+  default_ticket_type: string;
+  archived: boolean;
+  row_version: number;
+};
+type Revision = {
+  revision: number;
+  body: string;
+  title: string;
+  at: string;
+  note: string;
+  sha256: string;
+};
+type Doc = {
+  id: string;
+  kind: string;
+  body: string;
+  title: string;
+  archived: boolean;
+  row_version: number;
+  published: number | null;
+  revisions: Revision[];
+};
+async function read<T>(path: string): Promise<T> {
+  const res = await fetch(base + path, {
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!res.ok) throw Error();
+  return res.json();
+}
+type Report = {
+  id: string;
+  title: string;
+  body: string;
+  at: string;
+  revision: number;
+};
+type Activity = {
+  sessions: {
+    provider: string;
+    profile: string;
+    started: string;
+    ended: string;
+    session: string;
+    path: string;
+    branch: string;
+    bound: boolean;
+    tickets: string[];
+  }[];
+  repos: { name: string; branch: string; method: string; revision: number }[];
+  reports: Report[];
+  feeds: { id: string; at: string }[];
+  files: { id: string; type: string; sha: string; size: number }[];
+  tools: unknown[];
+};
+export function WorkspacePanel({
+  project,
+  csrf,
+  close,
+}: {
+  project: string;
+  csrf: string;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [projects, list] = useState<Project[]>([]),
+    [p, select] = useState<Project>(),
+    [docs, show] = useState<Doc[]>([]),
+    [d, open] = useState<Doc>();
+  const [activity, observe] = useState<Activity>(),
+    [secret, expose] = useState("");
+  async function feed(revoke?: string) {
+    if (!p || busy) return;
+    wait(true);
+    expose("");
+    try {
+      const res = await fetch("/owner/feeds", {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify(revoke ? { Revoke: revoke } : { Project: p.id }),
+      });
+      if (!res.ok) throw Error();
+      if (!revoke) expose((await res.json()).token);
+      observe(await read<Activity>("/activity/" + p.id));
+    } catch {
+      warn(
+        t("Reopen to check subscription status.", "请重新打开核对订阅状态。"),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  const [error, warn] = useState(""),
+    [busy, wait] = useState(false),
+    [note, change] = useState(""),
+    [revision, compare] = useState(0),
+    [dirty, mark] = useState(false);
+  const discard = () =>
+    !dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+  const exit = () => {
+    if (!busy && discard()) close();
+  };
+  async function load(id: string, doc = "") {
+    wait(true);
+    warn("");
+    try {
+      expose("");
+      const rows = await read<Project[]>("");
+      const next = rows.find((x) => x.id === id) || rows[0];
+      const data = next ? await read<Doc[]>("/" + next.id) : [];
+      observe(next ? await read<Activity>("/activity/" + next.id) : undefined);
+      list(rows);
+      select(next);
+      show(data);
+      open(data.find((x) => x.id === doc));
+      mark(false);
+      change("");
+      compare(0);
+    } catch {
+      warn(
+        t(
+          "Read failed. Reopen to check before trying again.",
+          "读取失败，请重新打开核对后再试。",
+        ),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    ref.current?.showModal();
+    void load(project);
+  }, []);
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [dirty]);
+  function edit(next: Doc) {
+    open(next);
+    mark(true);
+  }
+  function choose(doc?: Doc) {
+    if (!discard()) return;
+    expose("");
+    open(doc);
+    change("");
+    compare(0);
+    mark(false);
+    warn("");
+  }
+  async function save(publish = false, archive = false) {
+    if (!p || busy) return;
+    const body = d
+      ? {
+          Action: d.kind === "retro" ? "retro" : "document",
+          Project: p.id,
+          ID: d.id,
+          Kind: d.kind,
+          Title: d.title,
+          Body: d.body,
+          Version: d.row_version,
+          Note: publish ? note.trim() : "",
+          Archived: archive ? !d.archived : d.archived,
+        }
+      : {
+          Action: "project",
+          Project: p.id,
+          Key: p.project_key,
+          Name: p.name,
+          Description: p.description,
+          Version: p.row_version,
+          Kind: p.default_ticket_type,
+          Archived: archive ? !p.archived : p.archived,
+        };
+    wait(true);
+    warn("");
+    try {
+      const res = await fetch(base, {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify(body),
+      });
+      if (res.status === 409) {
+        warn(
+          t(
+            "Check for a newer version, duplicate key, active work or a protected project.",
+            "请检查版本冲突、重复编号、执行中的任务或受保护的默认项目。",
+          ),
+        );
+        return;
+      }
+      if (res.status === 400) {
+        warn(
+          t("Check the fields and document size.", "请检查字段和文档大小。"),
+        );
+        return;
+      }
+      if (!res.ok) throw Error();
+      await load(p.id, d?.id);
+    } catch {
+      warn(
+        t(
+          "Save unconfirmed. Reopen to verify.",
+          "保存结果未确认，请重新打开核对。",
+        ),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  const old = d?.revisions[revision],
+    diff = old && d ? publicationDiff(old.body, d.body) : null;
+  return (
+    <dialog
+      ref={ref}
+      className="detail workspace-panel"
+      aria-label={t("Projects & documents", "项目与文档")}
+      onCancel={(e) => {
+        e.preventDefault();
+        exit();
+      }}
+    >
+      <div className="detail-header">
+        <strong>{t("Projects & documents", "项目与文档")}</strong>
+        <button disabled={busy} onClick={exit}>
+          {t("Close", "关闭")}
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <fieldset disabled={busy}>
+        <select
+          aria-label={t("Manage project", "管理项目")}
+          value={p?.id || ""}
+          onChange={(e) => {
+            if (discard()) void load(e.target.value);
+          }}
+        >
+          {!p?.row_version && (
+            <option value={p?.id}>{t("New project", "新建项目")}</option>
+          )}
+          {projects.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.archived ? "◌ " : ""}
+              {x.project_key} · {x.name}
+            </option>
+          ))}
+        </select>
+        <button
+          onClick={() => {
+            if (!discard()) return;
+            select({
+              id: crypto.randomUUID(),
+              name: "",
+              project_key: "",
+              default_ticket_type: "general",
+              description: "",
+              row_version: 0,
+              archived: false,
+            });
+            open(undefined);
+            show([]);
+            mark(false);
+          }}
+        >
+          ＋ {t("New project", "新建项目")}
+        </button>
+        {p &&
+          (!d ? (
+            <>
+              <label>
+                {t("Project key", "项目编号")}
+                <input
+                  disabled={!!p.row_version}
+                  maxLength={16}
+                  placeholder="HUB"
+                  value={p.project_key}
+                  onChange={(e) => {
+                    select({ ...p, project_key: e.target.value.toUpperCase() });
+                    mark(true);
+                  }}
+                />
+              </label>
+              <label>
+                {t("Project name", "项目名称")}
+                <input
+                  maxLength={200}
+                  value={p.name}
+                  onChange={(e) => {
+                    select({ ...p, name: e.target.value });
+                    mark(true);
+                  }}
+                />
+              </label>
+              <label>
+                {t("Description", "描述")}
+                <textarea
+                  value={p.description}
+                  onChange={(e) => {
+                    select({ ...p, description: e.target.value });
+                    mark(true);
+                  }}
+                />
+              </label>
+              <label>
+                {t("Default type", "默认类型")}
+                <select
+                  value={p.default_ticket_type}
+                  onChange={(e) => {
+                    select({ ...p, default_ticket_type: e.target.value });
+                    mark(true);
+                  }}
+                >
+                  <option value="general">{t("General", "普通")}</option>
+                  <option value="code">{t("Code", "代码")}</option>
+                </select>
+              </label>
+              <button
+                className="primary"
+                disabled={
+                  !dirty ||
+                  !p.name.trim() ||
+                  !/^[A-Z][A-Z0-9]{1,15}$/.test(p.project_key)
+                }
+                onClick={() => save()}
+              >
+                {t("Save project", "保存项目")}
+              </button>
+              {!!p.row_version && (
+                <>
+                  <button
+                    disabled={dirty}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          p.name +
+                            " · " +
+                            (p.archived
+                              ? t("Restore?", "恢复？")
+                              : t("Archive?", "归档？")),
+                        )
+                      )
+                        void save(false, true);
+                    }}
+                  >
+                    {p.archived
+                      ? t("Restore project", "恢复项目")
+                      : t("Archive project", "归档项目")}
+                  </button>
+                  {activity && (
+                    <>
+                      <details>
+                        <summary>
+                          {t("Agents & checkouts", "Agent 与工作区")} ·{" "}
+                          {activity.sessions.length}
+                        </summary>
+                        {activity.sessions.map((x) => (
+                          <article key={x.session}>
+                            <strong>
+                              {x.provider} · {x.profile}
+                            </strong>
+                            <p>
+                              {x.bound
+                                ? t("Bound", "已绑定")
+                                : t("Inactive", "已停用")}{" "}
+                              · {new Date(x.started).toLocaleString()}
+                            </p>
+                            <code>{x.session}</code>
+                            <p>
+                              {x.path} · {x.branch}
+                            </p>
+                            {x.tickets.map((id) => (
+                              <a
+                                key={id}
+                                href={
+                                  "/app/#board?project=" +
+                                  p.id +
+                                  "&ticket=" +
+                                  id
+                                }
+                                target="_blank"
+                                rel="noopener"
+                              >
+                                {id}
+                              </a>
+                            ))}
+                          </article>
+                        ))}
+                      </details>
+                      <details>
+                        <summary>
+                          {t("Repositories & tools", "仓库与工具")}
+                        </summary>
+                        {activity.repos.map((r) => (
+                          <p key={r.revision}>
+                            v{r.revision} · {r.name} · {r.branch} · {r.method}
+                          </p>
+                        ))}
+                        {!activity.repos.length && (
+                          <p>{t("No repository binding", "尚无仓库绑定")}</p>
+                        )}
+                        <pre>
+                          {JSON.stringify(
+                            activity.tools.filter(Boolean),
+                            null,
+                            2,
+                          )}
+                        </pre>
+                      </details>
+                      <details>
+                        <summary>
+                          {t("Imported files", "历史附件")} ·{" "}
+                          {activity.files.length}
+                        </summary>
+                        {activity.files.map((file) => (
+                          <p key={file.id}>
+                            <a
+                              href={base + "/file/" + p.id + "/" + file.id}
+                              download
+                            >
+                              {file.type} · {file.size} B
+                            </a>
+                            <small>{file.sha}</small>
+                          </p>
+                        ))}
+                      </details>
+                      <details>
+                        <summary>
+                          {t("Calendar subscriptions", "日历订阅")} ·{" "}
+                          {activity.feeds.length}
+                        </summary>
+                        <p>
+                          {location.origin}/feeds/calendar.ics ·{" "}
+                          {t("Basic username", "Basic 用户名")} witchup
+                        </p>
+                        <button
+                          disabled={p.archived || dirty}
+                          onClick={() => feed()}
+                        >
+                          {t(
+                            "Issue project calendar password",
+                            "生成项目日历订阅密码",
+                          )}
+                        </button>
+                        {secret && (
+                          <label>
+                            {t(
+                              "Copy now. Only shown once.",
+                              "仅显示一次，请立即复制。",
+                            )}
+                            <input
+                              type="password"
+                              readOnly
+                              value={secret}
+                              onFocus={(e) => e.target.select()}
+                            />
+                            <button
+                              onClick={() =>
+                                navigator.clipboard.writeText(secret).then(
+                                  () => expose(""),
+                                  () => warn(t("Copy manually", "请手动复制")),
+                                )
+                              }
+                            >
+                              {t("Copy and hide", "复制并隐藏")}
+                            </button>
+                          </label>
+                        )}
+                        {activity.feeds.map((x) => (
+                          <p key={x.id}>
+                            {new Date(x.at).toLocaleString()} ·{" "}
+                            {x.id.slice(0, 8)}{" "}
+                            <button
+                              onClick={() => {
+                                if (
+                                  confirm(
+                                    t("Revoke subscription?", "撤销订阅？"),
+                                  )
+                                )
+                                  void feed(x.id);
+                              }}
+                            >
+                              {t("Revoke", "撤销")}
+                            </button>
+                          </p>
+                        ))}
+                      </details>
+                      <details>
+                        <summary>
+                          {t("Retrospectives", "复盘")} ·{" "}
+                          {activity.reports.length}
+                        </summary>
+                        <button
+                          disabled={dirty || p.archived}
+                          onClick={() =>
+                            choose({
+                              id: crypto.randomUUID(),
+                              title: "",
+                              body: "",
+                              kind: "retro",
+                              row_version: 0,
+                              published: null,
+                              archived: false,
+                              revisions: [],
+                            })
+                          }
+                        >
+                          {t("New retrospective", "新建复盘")}
+                        </button>
+                        {activity.reports.map((r) => (
+                          <details key={r.id + r.revision}>
+                            <summary>
+                              {r.title} · v{r.revision} ·{" "}
+                              {new Date(r.at).toLocaleDateString()}
+                            </summary>
+                            <pre>{r.body}</pre>
+                            <button
+                              disabled={dirty || p.archived}
+                              onClick={() =>
+                                choose({
+                                  id: r.id,
+                                  title: r.title,
+                                  body: r.body,
+                                  kind: "retro",
+                                  row_version: r.revision,
+                                  published: null,
+                                  archived: false,
+                                  revisions: [],
+                                })
+                              }
+                            >
+                              {t("Revise", "修订")}
+                            </button>
+                          </details>
+                        ))}
+                      </details>
+                    </>
+                  )}
+                  <h3>Instructions · Specs</h3>
+                  {docs.map((doc) => (
+                    <button
+                      key={doc.id}
+                      disabled={dirty}
+                      onClick={() => choose(doc)}
+                    >
+                      {doc.archived ? "◌ " : ""}
+                      {doc.title || "Instructions"} ·{" "}
+                      {doc.published ? "v" + doc.published : t("Draft", "草稿")}
+                    </button>
+                  ))}
+                  {!p.archived &&
+                    ["instruction", "spec"]
+                      .filter(
+                        (k) => k === "spec" || !docs.some((x) => x.kind === k),
+                      )
+                      .map((k) => (
+                        <button
+                          key={k}
+                          disabled={dirty}
+                          onClick={() =>
+                            choose({
+                              id: crypto.randomUUID(),
+                              title: "",
+                              body: "",
+                              kind: k,
+                              row_version: 0,
+                              published: null,
+                              archived: false,
+                              revisions: [],
+                            })
+                          }
+                        >
+                          ＋ {k === "spec" ? "Spec" : "Instructions"}
+                        </button>
+                      ))}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <button onClick={() => choose()}>← {p.name}</button>
+              {d.kind !== "instruction" ? (
+                <label>
+                  {d.kind === "retro"
+                    ? t("Report title", "复盘标题")
+                    : t("Spec title", "规格标题")}
+                  <input
+                    maxLength={200}
+                    value={d.title}
+                    onChange={(e) => edit({ ...d, title: e.target.value })}
+                  />
+                </label>
+              ) : (
+                <strong>Instructions</strong>
+              )}
+              <label>
+                {t("Markdown source", "Markdown 正文")}
+                <textarea
+                  rows={12}
+                  value={d.body}
+                  onChange={(e) => edit({ ...d, body: e.target.value })}
+                />
+              </label>
+              <input
+                aria-label={t("Import Markdown", "导入 Markdown")}
+                type="file"
+                accept=".md,.txt"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  if (file.size > 1048576) {
+                    warn(t("Maximum 1 MiB", "最大 1 MiB"));
+                    return;
+                  }
+                  wait(true);
+                  try {
+                    edit({ ...d, body: await file.text() });
+                  } finally {
+                    wait(false);
+                  }
+                }}
+              />
+              <button
+                disabled={!dirty || p.archived || d.archived}
+                onClick={() => save()}
+              >
+                {d.kind === "retro"
+                  ? t("Record revision", "记录复盘版本")
+                  : t("Save draft", "保存草稿")}
+              </button>
+              {d.kind !== "retro" && (
+                <>
+                  <label>
+                    {t("Change note", "修改原因")}
+                    <input
+                      value={note}
+                      onChange={(e) => change(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    className="primary"
+                    disabled={
+                      p.archived || d.archived || !note.trim() || !d.body.trim()
+                    }
+                    onClick={() => save(true)}
+                  >
+                    {t("Publish version", "发布版本")}
+                  </button>
+                </>
+              )}
+              {d.kind === "spec" && !!d.row_version && (
+                <button
+                  disabled={dirty || p.archived}
+                  onClick={() => save(false, true)}
+                >
+                  {d.archived
+                    ? t("Restore spec", "恢复规格")
+                    : t("Archive spec", "归档规格")}
+                </button>
+              )}
+              {old && diff && (
+                <>
+                  <select
+                    aria-label={t("Revision", "版本")}
+                    value={revision}
+                    onChange={(e) => compare(Number(e.target.value))}
+                  >
+                    {d.revisions.map((v, i) => (
+                      <option key={i} value={i}>
+                        v{v.revision} · {new Date(v.at).toLocaleDateString()} ·{" "}
+                        {v.note}
+                      </option>
+                    ))}
+                  </select>
+                  <details>
+                    <summary>{t("Published text", "已发布正文")}</summary>
+                    <pre>{old.body}</pre>
+                    <small>{old.sha256}</small>
+                  </details>
+                  <button
+                    onClick={() =>
+                      edit({ ...d, body: old.body, title: old.title })
+                    }
+                  >
+                    {t("Use as draft", "恢复为草稿")}
+                  </button>
+                  <pre>
+                    <del>{diff.removed.join("\n")}</del>
+                    {"\n"}
+                    <ins>{diff.added.join("\n")}</ins>
+                  </pre>
+                </>
+              )}
+            </>
+          ))}
+      </fieldset>
+    </dialog>
+  );
+}

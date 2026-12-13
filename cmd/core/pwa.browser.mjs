@@ -26,6 +26,133 @@ export async function testApp(browser, origin, password) {
   }
   await page.getByText("Parent item", { exact: true }).waitFor();
   await responsiveBoard(page, app);
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByText("Projects & documents").click();
+  const panel = page.locator(".workspace-panel");
+  await panel.getByText("＋ New project").click();
+  await panel.getByLabel("Project key").fill("demo");
+  await panel.getByLabel("Project name").fill("Sample project");
+  await panel.getByText("Save project").click();
+  await panel.getByText("Archive project").waitFor();
+  page.once("dialog", (d) => d.accept());
+  await panel.getByText("Archive project").click();
+  await panel.getByText("Restore project").waitFor();
+  page.once("dialog", (d) => d.accept());
+  await panel.getByText("Restore project").click();
+  await panel.getByText("Archive project").waitFor();
+  await panel
+    .getByLabel("Manage project")
+    .selectOption({ label: "HOME · Home" });
+  await panel.getByText(/Retrospectives/).click();
+  await panel.getByText("New retrospective").click();
+  await panel.getByLabel("Report title").fill("Notes");
+  await panel.getByLabel("Markdown source").fill("Keep evidence");
+  await panel.getByText("Record revision").click();
+  await panel.getByText(/Retrospectives · 1/).waitFor();
+  await panel.getByText("＋ Instructions", { exact: true }).click();
+  await panel.getByLabel("Markdown source").fill("Read requirements");
+  await panel.getByLabel("Change note").fill("Initial");
+  await panel.getByText("Publish version").click();
+  await panel.getByText("Published text").waitFor();
+  await panel.getByText("← Home").click();
+  await panel.getByText("＋ Spec", { exact: true }).click();
+  await panel.getByLabel("Spec title").fill("Decision record");
+  await panel.getByLabel("Markdown source").fill("# First revision");
+  await panel.getByLabel("Change note").fill("Initial");
+  await panel.getByText("Publish version").click();
+  await panel.getByText("Published text").waitFor();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.getByText("Parent item", { exact: true }).click();
+  await page.getByText("Add subtask").click();
+  await page.getByLabel("Task title").fill("Nested capture");
+  await page.getByLabel(/Requirements \(one/).fill("Check visible output");
+  await page
+    .getByRole("textbox", { name: "Description", exact: true })
+    .fill("Do work");
+  await page.getByLabel(/References ·/).fill("docs/requirements.md");
+  await page.getByLabel(/Skills and MCP/).fill("Local editor");
+  await page.getByLabel(/Prepare general task/).check();
+  await page
+    .getByLabel("Linked specs")
+    .selectOption({ label: "Decision record" });
+  await page.getByLabel("Due date").fill("2026-12-15");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByText("Nested capture", { exact: true }).click();
+  await page.reload();
+  await page
+    .locator("dialog[open]")
+    .getByText("Nested capture", { exact: true })
+    .waitFor();
+  await page.getByRole("button", { name: "Edit task" }).click();
+  await page.getByLabel("Task title").fill("Reopen draft");
+  await page.reload();
+  await page.getByRole("button", { name: "Edit task" }).click();
+  await page.getByText(/Draft restored/).waitFor();
+  assert.equal(
+    await page.getByLabel("Task title").inputValue(),
+    "Reopen draft",
+  );
+  await page.getByLabel("Task title").fill("Nested capture");
+  await page
+    .getByRole("combobox", { name: "Parent", exact: true })
+    .selectOption("");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.locator("dialog[open]").waitFor({ state: "hidden" });
+  await page.getByText("Nested capture", { exact: true }).waitFor();
+  const statuses = await page.evaluate(async () => {
+    const { csrf } = await (await fetch("/owner/sessions")).json();
+    const [p, other] = await (await fetch("/app/board")).json();
+    const path = "/app/board/" + p.ID;
+    const cards = async () => await (await fetch(path)).json();
+    const current = async () =>
+      (await cards()).find((c) => c.Title === "Nested capture");
+    const mutate = async (change) => {
+      const c = await current();
+      return (
+        await fetch("/app/board/edit", {
+          method: "POST",
+          headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ID: c.ID,
+            Project: p.ID,
+            Request: crypto.randomUUID(),
+            Version: c.Version,
+            Title: c.Title,
+            Description: c.Description,
+            Priority: c.Priority,
+            Tags: c.Tags,
+            ...change,
+          }),
+        })
+      ).status;
+    };
+    const before = await current();
+    const invalid = await mutate({ Move: true, Parent: other.ID });
+    const self = await mutate({ Move: true, Parent: before.ID });
+    const results = [
+      invalid,
+      self,
+      await mutate({ Archived: true }),
+      (await current()).Archived,
+      await mutate({ Archived: false }),
+      await mutate({ State: "cancelled" }),
+      (await current()).Restorable,
+      await mutate({ State: "todo" }),
+      (await current()).State,
+    ];
+    return results;
+  });
+  assert.deepEqual(statuses, [
+    409,
+    400,
+    204,
+    true,
+    204,
+    204,
+    true,
+    204,
+    "todo",
+  ]);
   await page.getByText("Edit original", { exact: true }).click();
   await page.getByRole("button", { name: "Edit task" }).click();
   await page.getByLabel("Task title").fill("Revised ticket");

@@ -1,0 +1,179 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+type panelCommand struct {
+	Action, Name, Key, Description, Body, Title, Kind, Note string
+	Project, ID                                             uuid.UUID
+	Version                                                 int64
+	Archived                                                bool
+}
+
+func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
+	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
+	if r.Method == "GET" {
+		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
+		var result []byte
+		var err error
+		if strings.HasPrefix(path, "/specs/") {
+			id, parse := uuid.Parse(strings.TrimPrefix(path, "/specs/"))
+			if parse != nil {
+				w.WriteHeader(400)
+				return
+			}
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.title),'[]') FROM (SELECT d.id,d.kind,v.title,d.published,d.archived FROM documents d JOIN document_revisions v ON (v.workspace_id,v.project_id,v.document_id,v.revision)=(d.workspace_id,d.project_id,d.id,d.published) WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.kind='spec' AND NOT d.archived)t`, ws, id).Scan(&result)
+		} else if strings.HasPrefix(path, "/activity/") {
+			id, parse := uuid.Parse(strings.TrimPrefix(path, "/activity/"))
+			if parse != nil {
+				w.WriteHeader(400)
+				return
+			}
+			err = pool.QueryRow(ctx, `SELECT json_build_object(
+ 'sessions',coalesce((SELECT json_agg(json_build_object('provider',ai.provider,'profile',ai.profile_label,'session',cs.id,'started',cs.started_at,'ended',cs.ended_at,'branch',b.branch,'path',b.local_path,'bound',live.id IS NOT NULL,'tickets',ARRAY(SELECT id FROM ticket_work t WHERE (t.workspace_id,t.project_id,t.session_id)=(cs.workspace_id,cs.project_id,cs.id) AND state NOT IN ('done','cancelled'))) ORDER BY cs.started_at DESC)
+ FROM collaboration_sessions cs LEFT JOIN agent_instances ai ON ai.workspace_id=cs.workspace_id AND ai.actor_id=cs.actor_id
+ LEFT JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.id)=(cs.workspace_id,cs.project_id,cs.binding_id)
+ LEFT JOIN live_device_sessions live ON (live.workspace_id,live.project_id,live.id)=(cs.workspace_id,cs.project_id,cs.id)
+ WHERE cs.workspace_id=$1 AND cs.project_id=$2),'[]'),
+ 'repos',coalesce((SELECT json_agg(json_build_object('name',full_name,'branch',canonical_branch,'method',merge_method,'revision',revision) ORDER BY revision DESC) FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2),'[]'),
+ 'reports',coalesce((SELECT json_agg(json_build_object('id',id,'revision',revision,'title',report->>'title','body',report->>'body','at',recorded_at) ORDER BY recorded_at DESC) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2),'[]'),
+ 'feeds',coalesce((SELECT json_agg(json_build_object('id',id,'at',created_at) ORDER BY created_at DESC) FROM calendar_feeds WHERE workspace_id=$1 AND project_id=$2 AND owner_id=$3 AND revoked_at IS NULL),'[]'),
+ 'files',coalesce((SELECT json_agg(json_build_object('id',id,'type',media_type,'size',byte_length,'sha',sha256)) FROM legacy_attachments WHERE workspace_id=$1 AND project_id=$2),'[]'),
+ 'tools',coalesce((SELECT json_agg(record->'requirements') FROM legacy_records WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),'[]')
+ )`, ws, id, owner).Scan(&result)
+		} else if strings.HasPrefix(path, "/file/") {
+			parts := strings.Split(strings.TrimPrefix(path, "/file/"), "/")
+			if len(parts) != 2 {
+				w.WriteHeader(400)
+				return
+			}
+			p, e := uuid.Parse(parts[0])
+			id, e2 := uuid.Parse(parts[1])
+			if e != nil || e2 != nil {
+				w.WriteHeader(400)
+				return
+			}
+			if err = pool.QueryRow(ctx, "SELECT content FROM legacy_attachments WHERE workspace_id=$1 AND project_id=$2 AND id=$3", ws, p, id).Scan(&result); err != nil {
+				w.WriteHeader(404)
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", "attachment; filename="+id.String())
+		} else if path == "" {
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type FROM projects WHERE workspace_id=$1)t`, ws).Scan(&result)
+		} else {
+			id, parse := uuid.Parse(strings.TrimPrefix(path, "/"))
+			if parse != nil {
+				w.WriteHeader(400)
+				return
+			}
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.kind,t.title),'[]') FROM (SELECT d.id,d.title,d.kind,d.body,d.published,d.row_version,d.archived,
+ (SELECT coalesce(json_agg(json_build_object('revision',v.revision,'body',v.body,'title',v.title,'note',v.change_note,'at',v.published_at,'sha256',v.body_sha256) ORDER BY v.revision DESC),'[]') FROM document_revisions v WHERE (v.workspace_id,v.project_id,v.document_id)=(d.workspace_id,d.project_id,d.id)) revisions
+ FROM documents d WHERE d.workspace_id=$1 AND d.project_id=$2)t`, ws, id).Scan(&result)
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_, _ = w.Write(result)
+		return
+	}
+	var c panelCommand
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
+	dec.DisallowUnknownFields()
+	if !single(r, "Content-Type", "application/json") || dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF || c.Project == uuid.Nil || c.Version < 0 || len(c.Body) > 1<<20 || utf8.RuneCountInString(c.Name) > 200 || utf8.RuneCountInString(c.Title) > 200 || strings.ContainsRune(c.Title+c.Body+c.Name+c.Note+c.Description, 0) {
+		w.WriteHeader(400)
+		return
+	}
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		if c.Action == "retro" {
+			if c.ID == uuid.Nil || strings.TrimSpace(c.Title) == "" || strings.TrimSpace(c.Body) == "" {
+				return db.ErrInvalidCommand
+			}
+			var active bool
+			if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
+				return err
+			}
+			if !active {
+				return pgx.ErrNoRows
+			}
+			return tx.QueryRow(ctx, `INSERT INTO retrospectives(workspace_id,project_id,id,revision,actor_id,report)
+ SELECT $1,$2,$3,$4::bigint+1,$5,json_build_object('title',$6::text,'body',$7::text,'source','owner-board') WHERE $4=coalesce((SELECT max(revision) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND report->>'source'='owner-board'),0) RETURNING id`, ws, c.Project, c.ID, c.Version, owner, c.Title, c.Body).Scan(&c.ID)
+		}
+		if c.Action == "project" {
+			if strings.TrimSpace(c.Name) == "" || !regexp.MustCompile("^[A-Z][A-Z0-9]{1,15}$").MatchString(c.Key) || (c.Kind != "general" && c.Kind != "code") {
+				return db.ErrInvalidCommand
+			}
+			if c.Version == 0 {
+				_, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type) VALUES($1,$2,$3,$4,$5,$6)`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind)
+				return err
+			}
+			if c.Archived && c.Project == s.app.project {
+				return pgx.ErrNoRows
+			}
+			return tx.QueryRow(ctx, `UPDATE projects SET name=$4,description=$5,default_ticket_type=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived).Scan(&c.Project)
+		}
+		if c.ID == uuid.Nil || c.Action != "document" || (c.Kind != "instruction" && c.Kind != "spec") || (c.Kind == "instruction" && c.Title != "") || (c.Kind == "spec" && strings.TrimSpace(c.Title) == "") {
+			return db.ErrInvalidCommand
+		}
+		var active bool
+		if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return pgx.ErrNoRows
+		}
+		if c.Archived || c.Note != "" || c.Version > 0 {
+			var running bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM executions WHERE workspace_id=$1 AND project_id=$2 AND state='active') AND ($4 OR EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND archived))`, ws, c.Project, c.ID, c.Archived || c.Note != "").Scan(&running); err != nil {
+				return err
+			}
+			if running {
+				return pgx.ErrNoRows
+			}
+		}
+		if c.Version == 0 {
+			_, err := tx.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,$4,$5,$6)", ws, c.Project, c.ID, c.Kind, c.Title, c.Body)
+			if err != nil {
+				return err
+			}
+			c.Version = 1
+		} else {
+			err := tx.QueryRow(ctx, `UPDATE documents SET title=$5,body=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$4 AND kind=$8 AND (NOT $7 OR kind='spec') RETURNING row_version`, ws, c.Project, c.ID, c.Version, c.Title, c.Body, c.Archived, c.Kind).Scan(&c.Version)
+			if err != nil {
+				return err
+			}
+		}
+		if c.Note != "" {
+			if strings.TrimSpace(c.Note) == "" || strings.TrimSpace(c.Body) == "" {
+				return db.ErrInvalidCommand
+			}
+			_, err := q.Publish(ctx, db.PublishParams{WorkspaceID: ws, ProjectID: c.Project, ID: c.ID, RowVersion: c.Version, ActorID: owner, ChangeNote: c.Note})
+			return err
+		}
+		return nil
+	})
+	var pg *pgconn.PgError
+	switch {
+	case err == nil:
+		w.WriteHeader(204)
+	case errors.Is(err, pgx.ErrNoRows), errors.As(err, &pg) && pg.Code == "23505":
+		w.WriteHeader(409)
+	case errors.Is(err, db.ErrInvalidCommand):
+		w.WriteHeader(400)
+	default:
+		w.WriteHeader(503)
+	}
+}
