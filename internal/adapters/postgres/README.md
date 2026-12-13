@@ -78,3 +78,28 @@ For rollback after edits restore the pre-upgrade backup and matching binary.
 Down is for disposable databases only. It discards rule boundaries and flags,
 and supplies UTC midnight for old readers requiring a timestamp. This loses
 exception semantics and must not be used to schedule deliveries.
+
+## Calendar reminder worker (WU-050, CAL-04)
+
+ScheduleReminder stores one reminder and its outbox job in a single ExecuteOnce
+transaction. Use the same authorized queue project for personal items on every
+retry. A project-linked entry must match that project. Supply a resolved UTC
+due instant and a stable rule name per channel and occurrence. An identical
+retry returns the job. A different due time under the same key is a conflict.
+Use a new rule identity for a replacement after a schedule change.
+
+Poll DeliverReminder per authorized workspace and project with a provider
+timeout shorter than the lease. The generic Lease excludes calendar.reminder.
+Supply an adapter that passes the stable delivery key unchanged and returns
+only a non-secret receipt reference. The local tests use a fake sender.
+There is no installed worker or external integration in this change.
+
+Default grace is 24 hours and the attempt limit defaults to three. Only
+confirmed non-delivery or a provider with idempotent delivery permits retry.
+Check GetJob and calendar_delivery_attempts for status and per-attempt evidence.
+A stale target version or reminder is suppressed as obsolete. A crash during a
+lease leaves uncertain delivery for recovery. No sender completes a task.
+
+Stop consumers and back up before applying 00007. Drain or isolate calendar
+jobs before reverting the worker, since old workers do not filter the topic.
+Down discards attempt history. Restore a matching backup for real rollback.

@@ -225,6 +225,7 @@ const leaseJob = `-- name: leaseJob :one
 WITH candidate AS (
     SELECT j.id FROM outbox_jobs j
     WHERE j.workspace_id=$1 AND j.project_id=$2 AND j.state='pending'
+      AND (j.topic='calendar.reminder')=$4::boolean
       AND j.available_at<=statement_timestamp()
       AND (j.deadline IS NULL OR j.deadline>statement_timestamp())
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -236,13 +237,19 @@ FROM candidate WHERE j.id=candidate.id RETURNING j.id, j.workspace_id, j.project
 `
 
 type leaseJobParams struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	LeaseMs     int64
+	WorkspaceID  uuid.UUID
+	ProjectID    uuid.UUID
+	LeaseMs      int64
+	CalendarOnly bool
 }
 
 func (q *Queries) leaseJob(ctx context.Context, arg leaseJobParams) (OutboxJob, error) {
-	row := q.db.QueryRow(ctx, leaseJob, arg.WorkspaceID, arg.ProjectID, arg.LeaseMs)
+	row := q.db.QueryRow(ctx, leaseJob,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.LeaseMs,
+		arg.CalendarOnly,
+	)
 	var i OutboxJob
 	err := row.Scan(
 		&i.ID,

@@ -39,6 +39,7 @@ FROM due WHERE j.id=due.id;
 WITH candidate AS (
     SELECT j.id FROM outbox_jobs j
     WHERE j.workspace_id=$1 AND j.project_id=$2 AND j.state='pending'
+      AND (j.topic='calendar.reminder')=sqlc.arg(calendar_only)::boolean
       AND j.available_at<=statement_timestamp()
       AND (j.deadline IS NULL OR j.deadline>statement_timestamp())
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE SKIP LOCKED

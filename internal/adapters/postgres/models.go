@@ -48,6 +48,15 @@ type AuditHead struct {
 	Position    int64
 }
 
+type CalendarDeliveryAttempt struct {
+	JobID      uuid.UUID
+	Attempt    int32
+	StartedAt  pgtype.Timestamptz
+	FinishedAt pgtype.Timestamptz
+	Outcome    string
+	Receipt    string
+}
+
 type CalendarItem struct {
 	WorkspaceID uuid.UUID
 	OwnerID     uuid.UUID
