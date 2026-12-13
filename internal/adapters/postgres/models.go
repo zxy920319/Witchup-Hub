@@ -18,6 +18,16 @@ type Actor struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type AgentInstance struct {
+	WorkspaceID  uuid.UUID
+	DeviceID     uuid.UUID
+	ID           uuid.UUID
+	ActorID      uuid.UUID
+	ActorRole    string
+	Provider     string
+	ProfileLabel string
+}
+
 type Attachment struct {
 	WorkspaceID uuid.UUID
 	ProjectID   uuid.UUID
@@ -121,6 +131,7 @@ type CollaborationSession struct {
 	NativeID    string
 	StartedAt   pgtype.Timestamptz
 	EndedAt     pgtype.Timestamptz
+	BindingID   pgtype.UUID
 }
 
 type CommandReceipt struct {
@@ -187,6 +198,15 @@ type Execution struct {
 	State           string
 }
 
+type ExecutionDevice struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+	Label       string
+	PublicID    uuid.UUID
+	LastSeenAt  pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
+}
+
 type ExecutionResult struct {
 	WorkspaceID uuid.UUID
 	ProjectID   uuid.UUID
@@ -228,6 +248,17 @@ type LegacyTicketLink struct {
 	ProjectID      uuid.UUID
 	TicketID       uuid.UUID
 	ParentTicketID uuid.UUID
+}
+
+type LiveDeviceSession struct {
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	ID          uuid.UUID
+	ActorID     uuid.UUID
+	DeviceID    uuid.UUID
+	ProfileID   uuid.UUID
+	BindingID   pgtype.UUID
+	NativeID    string
 }
 
 type OutboxJob struct {
@@ -320,4 +351,14 @@ type TicketWork struct {
 type Workspace struct {
 	ID        uuid.UUID
 	CreatedAt pgtype.Timestamptz
+}
+
+type WorkspaceBinding struct {
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	DeviceID    uuid.UUID
+	ID          uuid.UUID
+	LocalPath   string
+	Branch      string
+	Worktree    bool
 }

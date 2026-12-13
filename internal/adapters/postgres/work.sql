@@ -1,6 +1,15 @@
 -- name: RegisterSession :one
-INSERT INTO collaboration_sessions(workspace_id,project_id,id,actor_id,device_id,profile_id,native_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *;
+INSERT INTO collaboration_sessions(workspace_id,project_id,id,actor_id,device_id,profile_id,native_id,binding_id)
+SELECT i.workspace_id,b.project_id,sqlc.arg(id)::uuid,i.actor_id,i.device_id,i.id,sqlc.arg(native_id)::text,b.id
+FROM agent_instances i
+JOIN actors a ON a.workspace_id=i.workspace_id AND a.id=i.actor_id
+JOIN execution_devices d ON d.workspace_id=i.workspace_id AND d.id=i.device_id
+JOIN workspace_bindings b ON b.workspace_id=i.workspace_id AND b.device_id=i.device_id
+WHERE i.workspace_id=sqlc.arg(workspace_id) AND b.project_id=sqlc.arg(project_id)
+  AND i.actor_id=sqlc.arg(actor_id) AND i.device_id=sqlc.arg(device_id)
+  AND i.id=sqlc.arg(profile_id) AND b.id=sqlc.arg(binding_id)
+  AND NOT a.disabled AND d.revoked_at IS NULL
+FOR SHARE OF a,d RETURNING *;
 
 -- name: GetSession :one
 SELECT * FROM collaboration_sessions WHERE workspace_id=$1 AND project_id=$2 AND id=$3;
@@ -26,11 +35,9 @@ SELECT * FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3;
 -- name: ClaimTicket :one
 UPDATE ticket_work AS t SET session_id=s.id, row_version=t.row_version+1, assignment_epoch=t.assignment_epoch+1
 FROM (
-    SELECT cs.workspace_id,cs.project_id,cs.id FROM collaboration_sessions cs
-    JOIN actors a ON a.workspace_id=cs.workspace_id AND a.id=cs.actor_id
+    SELECT cs.workspace_id,cs.project_id,cs.id FROM live_device_sessions cs
     WHERE cs.workspace_id=$1 AND cs.project_id=$2 AND cs.id=sqlc.arg(session_id)
-      AND cs.ended_at IS NULL AND NOT a.disabled
-    FOR SHARE OF cs,a
+    FOR SHARE
 ) s
 WHERE t.workspace_id=s.workspace_id AND t.project_id=s.project_id AND t.id=sqlc.arg(ticket_id)
   AND t.row_version=sqlc.arg(expected_version) AND t.session_id IS NULL AND t.state IN ('todo','in_progress')
@@ -43,9 +50,9 @@ WITH started AS (
       AND t.row_version=sqlc.arg(expected_version) AND t.state IN ('todo','in_progress')
       AND t.session_id=sqlc.arg(session_id)::uuid
       AND EXISTS (
-          SELECT 1 FROM collaboration_sessions s JOIN actors a ON a.workspace_id=s.workspace_id AND a.id=s.actor_id
-          WHERE NOT a.disabled AND s.workspace_id=t.workspace_id AND s.project_id=t.project_id
-            AND s.id=t.session_id AND s.ended_at IS NULL FOR SHARE
+          SELECT 1 FROM live_device_sessions s
+          WHERE s.workspace_id=t.workspace_id AND s.project_id=t.project_id
+            AND s.id=t.session_id FOR SHARE
       )
     RETURNING t.*
 )
@@ -57,10 +64,9 @@ FROM started RETURNING *;
 SELECT * FROM executions WHERE workspace_id=$1 AND project_id=$2 AND id=$3;
 
 -- name: lockLiveSession :one
-SELECT s.id FROM collaboration_sessions s
-JOIN actors a ON a.workspace_id=s.workspace_id AND a.id=s.actor_id
-WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.id=$3 AND s.ended_at IS NULL AND NOT a.disabled
-FOR SHARE OF s,a;
+SELECT s.id FROM live_device_sessions s
+WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.id=$3
+FOR SHARE;
 
 -- name: submitResult :one
 WITH finished AS (

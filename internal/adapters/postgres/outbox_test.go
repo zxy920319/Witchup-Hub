@@ -99,9 +99,11 @@ func testOutbox(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, own
 	agent := uuid.New()
 	_, err = q.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: agent, Role: "agent"})
 	check(t, err)
+	arg := deviceFixture(t, ctx, q, w, p, agent, uuid.New(), uuid.New(), "opaque")
 	for range 2 {
 		session := uuid.New()
-		_, err = q.RegisterSession(ctx, RegisterSessionParams{WorkspaceID: w, ProjectID: p, ID: session, ActorID: agent, DeviceID: uuid.New(), ProfileID: uuid.New(), NativeID: "scope"})
+		arg.ID, arg.NativeID = session, session.String()
+		_, err = q.RegisterSession(ctx, arg)
 		check(t, err)
 		request := cmd
 		request.ActorID = agent

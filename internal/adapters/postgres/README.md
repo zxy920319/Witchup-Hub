@@ -8,7 +8,7 @@ Use PostgreSQL 17.12 with UTF-8 and a disposable test database. Set `WITCHUP_TES
 
 The test sets a unique search path per pool, applies embedded Goose migrations, checks revision and isolation rules, rolls back the migration, reapplies it and drops only the test schema. Down removes all tables introduced by that migration. Use it only on disposable data.
 
-Regenerate the checked-in pgx/v5 queries with `sqlc generate` from the repository root using sqlc 1.29.0. Edit queries.sql, work.sql, outbox.sql, calendar.sql and the migration sources, then regenerate. Go module versions are pinned in go.mod.
+Regenerate the checked-in pgx/v5 queries with `sqlc generate` from the repository root using sqlc 1.29.0. Edit queries.sql, work.sql, devices.sql, outbox.sql, calendar.sql and the migration sources, then regenerate. Go module versions are pinned in go.mod.
 
 ## Boundaries
 
@@ -23,7 +23,7 @@ Regenerate the checked-in pgx/v5 queries with `sqlc generate` from the repositor
 Migration 00002 adds the ticket ownership and state fields used for execution. The caller supplies authorized identities, project and ticket IDs, validated snapshots, and results that have already met the domain acceptance and merge gates. This adapter does not expose an HTTP endpoint. It stores attachment metadata only. Keep blob content, credentials and private drafts out of these queries.
 
 - ClaimTicket compares the row version and requires an unclaimed ticket and active session. It changes ownership only. StartExecution checks the primary session and binds the snapshot to the same ticket and project. Additional collaborator registration remains in the domain layer.
-- EndSession takes a session lock in a transaction before stopping active runs and releasing unfinished work. A new claim needs the updated ticket version. SubmitResult first locks the live session and actor, then commits execution completion, ticket completion and the result in the same transaction. Both paths lock the session before the ticket. Ticket rows reject direct deletion even before the first execution. It does not update parents.
+- EndSession takes a session lock in a transaction before stopping active runs and releasing unfinished work. A new claim needs the updated ticket version. SubmitResult first locks the live session, actor and device, then commits execution completion, ticket completion and the result in the same transaction. Both paths lock the session before the ticket. Ticket rows reject direct deletion even before the first execution. It does not update parents.
 - Receipts belong to executions so integration evidence can precede a result. Retrospectives store each report revision including source references. Payloads use JSON to preserve escaped characters. Session and execution bindings cannot be rewritten. Results, receipts, reports, attachment metadata and audit events reject updates and deletes.
 - AuditAfter reads committed events by project position. Advance the cursor to the last row returned. Project-local counter updates serialize allocation through commit and roll back with failed writes. Audit records contain identifiers and actions, excluding report contents. External delivery is separate work in WU-019.
 
@@ -109,3 +109,11 @@ No sender completes a task.
 Stop consumers and back up before applying 00007. Drain or isolate calendar
 jobs before reverting the worker, since old workers do not filter the topic.
 Down discards attempt history. Restore a matching backup for real rollback.
+
+## Execution devices (WU-030)
+
+Migration 00010 adds device registration separately from browser login. A device has a public identity, last observation and optional revocation time. A trusted caller registers an agent actor per instance and supplies its provider key and display label. The session's existing profile_id identifies that instance within its device. Provider names, labels and public IDs confer no authority. Credential issuance and grant checks belong to WU-031.
+
+Register a checkout for the project and device before opening a session. Treat local_path as private opaque text. Only the owning device interprets it. Never normalize it, resolve it against the server filesystem or pass it to a server process. Use a new binding for changes to the checkout, branch or worktree flag. ResolveNativeSession takes the authenticated workspace, project, device, instance and actor along with the native ID. Registration and live work exclude revoked devices and disabled actors.
+
+Before upgrading, finish or end existing sessions to release their work. Older rows remain readable and endable. Without a binding they cannot resolve, claim, start or submit. Open fresh sessions after registration. Rolling back discards the device registry, instance and checkout metadata and removes the live device checks. Restore a backup for recovery.

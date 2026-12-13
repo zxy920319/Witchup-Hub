@@ -61,11 +61,9 @@ func (q *Queries) AuditAfter(ctx context.Context, arg AuditAfterParams) ([]Audit
 const claimTicket = `-- name: ClaimTicket :one
 UPDATE ticket_work AS t SET session_id=s.id, row_version=t.row_version+1, assignment_epoch=t.assignment_epoch+1
 FROM (
-    SELECT cs.workspace_id,cs.project_id,cs.id FROM collaboration_sessions cs
-    JOIN actors a ON a.workspace_id=cs.workspace_id AND a.id=cs.actor_id
+    SELECT cs.workspace_id,cs.project_id,cs.id FROM live_device_sessions cs
     WHERE cs.workspace_id=$1 AND cs.project_id=$2 AND cs.id=$5
-      AND cs.ended_at IS NULL AND NOT a.disabled
-    FOR SHARE OF cs,a
+    FOR SHARE
 ) s
 WHERE t.workspace_id=s.workspace_id AND t.project_id=s.project_id AND t.id=$3
   AND t.row_version=$4 AND t.session_id IS NULL AND t.state IN ('todo','in_progress')
@@ -214,7 +212,7 @@ func (q *Queries) GetRetrospective(ctx context.Context, arg GetRetrospectivePara
 }
 
 const getSession = `-- name: GetSession :one
-SELECT workspace_id, project_id, id, actor_id, device_id, profile_id, native_id, started_at, ended_at FROM collaboration_sessions WHERE workspace_id=$1 AND project_id=$2 AND id=$3
+SELECT workspace_id, project_id, id, actor_id, device_id, profile_id, native_id, started_at, ended_at, binding_id FROM collaboration_sessions WHERE workspace_id=$1 AND project_id=$2 AND id=$3
 `
 
 type GetSessionParams struct {
@@ -236,6 +234,7 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (Collabo
 		&i.NativeID,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.BindingID,
 	)
 	return i, err
 }
@@ -397,29 +396,40 @@ func (q *Queries) RecordRetrospective(ctx context.Context, arg RecordRetrospecti
 }
 
 const registerSession = `-- name: RegisterSession :one
-INSERT INTO collaboration_sessions(workspace_id,project_id,id,actor_id,device_id,profile_id,native_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING workspace_id, project_id, id, actor_id, device_id, profile_id, native_id, started_at, ended_at
+INSERT INTO collaboration_sessions(workspace_id,project_id,id,actor_id,device_id,profile_id,native_id,binding_id)
+SELECT i.workspace_id,b.project_id,$1::uuid,i.actor_id,i.device_id,i.id,$2::text,b.id
+FROM agent_instances i
+JOIN actors a ON a.workspace_id=i.workspace_id AND a.id=i.actor_id
+JOIN execution_devices d ON d.workspace_id=i.workspace_id AND d.id=i.device_id
+JOIN workspace_bindings b ON b.workspace_id=i.workspace_id AND b.device_id=i.device_id
+WHERE i.workspace_id=$3 AND b.project_id=$4
+  AND i.actor_id=$5 AND i.device_id=$6
+  AND i.id=$7 AND b.id=$8
+  AND NOT a.disabled AND d.revoked_at IS NULL
+FOR SHARE OF a,d RETURNING workspace_id, project_id, id, actor_id, device_id, profile_id, native_id, started_at, ended_at, binding_id
 `
 
 type RegisterSessionParams struct {
+	ID          uuid.UUID
+	NativeID    string
 	WorkspaceID uuid.UUID
 	ProjectID   uuid.UUID
-	ID          uuid.UUID
 	ActorID     uuid.UUID
 	DeviceID    uuid.UUID
 	ProfileID   uuid.UUID
-	NativeID    string
+	BindingID   uuid.UUID
 }
 
 func (q *Queries) RegisterSession(ctx context.Context, arg RegisterSessionParams) (CollaborationSession, error) {
 	row := q.db.QueryRow(ctx, registerSession,
+		arg.ID,
+		arg.NativeID,
 		arg.WorkspaceID,
 		arg.ProjectID,
-		arg.ID,
 		arg.ActorID,
 		arg.DeviceID,
 		arg.ProfileID,
-		arg.NativeID,
+		arg.BindingID,
 	)
 	var i CollaborationSession
 	err := row.Scan(
@@ -432,6 +442,7 @@ func (q *Queries) RegisterSession(ctx context.Context, arg RegisterSessionParams
 		&i.NativeID,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.BindingID,
 	)
 	return i, err
 }
@@ -458,9 +469,9 @@ WITH started AS (
       AND t.row_version=$7 AND t.state IN ('todo','in_progress')
       AND t.session_id=$8::uuid
       AND EXISTS (
-          SELECT 1 FROM collaboration_sessions s JOIN actors a ON a.workspace_id=s.workspace_id AND a.id=s.actor_id
-          WHERE NOT a.disabled AND s.workspace_id=t.workspace_id AND s.project_id=t.project_id
-            AND s.id=t.session_id AND s.ended_at IS NULL FOR SHARE
+          SELECT 1 FROM live_device_sessions s
+          WHERE s.workspace_id=t.workspace_id AND s.project_id=t.project_id
+            AND s.id=t.session_id FOR SHARE
       )
     RETURNING t.workspace_id, t.project_id, t.id, t.session_id, t.row_version, t.assignment_epoch, t.state, t.due_date
 )
@@ -510,7 +521,7 @@ func (q *Queries) StartExecution(ctx context.Context, arg StartExecutionParams) 
 
 const endSession = `-- name: endSession :one
 UPDATE collaboration_sessions SET ended_at=clock_timestamp()
-WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND ended_at IS NULL RETURNING workspace_id, project_id, id, actor_id, device_id, profile_id, native_id, started_at, ended_at
+WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND ended_at IS NULL RETURNING workspace_id, project_id, id, actor_id, device_id, profile_id, native_id, started_at, ended_at, binding_id
 `
 
 type endSessionParams struct {
@@ -532,15 +543,15 @@ func (q *Queries) endSession(ctx context.Context, arg endSessionParams) (Collabo
 		&i.NativeID,
 		&i.StartedAt,
 		&i.EndedAt,
+		&i.BindingID,
 	)
 	return i, err
 }
 
 const lockLiveSession = `-- name: lockLiveSession :one
-SELECT s.id FROM collaboration_sessions s
-JOIN actors a ON a.workspace_id=s.workspace_id AND a.id=s.actor_id
-WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.id=$3 AND s.ended_at IS NULL AND NOT a.disabled
-FOR SHARE OF s,a
+SELECT s.id FROM live_device_sessions s
+WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.id=$3
+FOR SHARE
 `
 
 type lockLiveSessionParams struct {

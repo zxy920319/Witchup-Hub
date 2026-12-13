@@ -26,7 +26,9 @@ func testWork(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner
 		_, err := q.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"})
 		check(t, err)
 		sessions[i] = uuid.New()
-		_, err = q.RegisterSession(ctx, RegisterSessionParams{WorkspaceID: w, ProjectID: p, ID: sessions[i], ActorID: actor, DeviceID: uuid.New(), ProfileID: uuid.New(), NativeID: "native"})
+		arg := deviceFixture(t, ctx, q, w, p, actor, uuid.New(), uuid.New(), "opaque")
+		arg.ID = sessions[i]
+		_, err = q.RegisterSession(ctx, arg)
 		check(t, err)
 	}
 	work := func() TicketWork {
@@ -206,7 +208,7 @@ func testWork(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner
 	if stored.Sha256 != file.Sha256 {
 		t.Fatal(stored)
 	}
-	testShutdownRace(t, ctx, pool, w, p, owner)
+	testShutdownRace(t, ctx, pool, w, p)
 	for _, table := range []string{"collaboration_sessions", "executions", "audit_events", "execution_results", "receipts", "retrospectives", "attachments"} {
 		for _, stmt := range []string{"UPDATE " + table + " SET id=id", "DELETE FROM " + table} {
 			_, err = pool.Exec(ctx, stmt)
@@ -214,12 +216,17 @@ func testWork(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner
 		}
 	}
 }
-func testShutdownRace(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, actor uuid.UUID) {
+func testShutdownRace(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p uuid.UUID) {
 	t.Helper()
 	q := New(pool)
 	ticket, session, snapshot, run := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	check(t, q.RegisterTicket(ctx, RegisterTicketParams{WorkspaceID: w, ProjectID: p, ID: ticket}))
-	_, err := q.RegisterSession(ctx, RegisterSessionParams{WorkspaceID: w, ProjectID: p, ID: session, ActorID: actor, DeviceID: uuid.New(), ProfileID: uuid.New(), NativeID: "shutdown"})
+	actor := uuid.New()
+	_, err := q.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"})
+	check(t, err)
+	arg := deviceFixture(t, ctx, q, w, p, actor, uuid.New(), uuid.New(), "opaque")
+	arg.ID, arg.NativeID = session, "shutdown"
+	_, err = q.RegisterSession(ctx, arg)
 	check(t, err)
 	raw := fmt.Sprintf(`{"ticket":{"id":"%s"}}`, ticket)
 	check(t, q.StoreSnapshot(ctx, StoreSnapshotParams{WorkspaceID: w, ProjectID: p, TicketID: ticket, ID: snapshot, CanonicalJson: raw, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(raw))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
