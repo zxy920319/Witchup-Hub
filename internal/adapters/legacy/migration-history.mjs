@@ -1,5 +1,37 @@
 export const offlineLimit = 64 * 1024 * 1024;
 
+// The old owner close path could leave an active pointer. Only tolerate
+// that exact history during offline validation. Never rewrite a source row.
+export function cancelledRuns(payload) {
+  const owners = new Set(payload.principals.filter(p => p.kind === 'owner').map(p => p.id));
+  const sessions = new Map(payload.sessions.map(s => [s.id, s]));
+  const tickets = new Map(payload.tickets.map(t => [t.id, t]));
+  const latest = new Map();
+  for (const event of payload.hierarchy_events) {
+    if (event.action === 'context.invalidated') continue;
+    const prev = latest.get(event.object_id);
+    if (!prev || prev.sequence < event.sequence) latest.set(event.object_id, event);
+  }
+  const allowed = new Set();
+  for (const run of payload.executions) {
+    const t = tickets.get(run.ticket_id);
+    if (run.state !== 'active' || run.ended_at != null || t?.state !== 'cancelled' ||
+        t.active_execution_id !== run.id || t.assignment_epoch !== run.assignment_epoch ||
+        t.assignee?.kind !== 'agent' || t.assignee.id !== run.actor_id) continue;
+    const s = sessions.get(t.session_id);
+    const event = latest.get(t.id);
+    if (!s || s.project_id !== t.project_id || s.agent_id !== run.actor_id ||
+        event?.action !== 'assessment.user_closed' || event.project_id !== t.project_id ||
+        !owners.has(event.actor_id)) continue;
+    const d = event.payload;
+    if (d.source === 'owner' && d.verification_source === 'owner_confirmed' &&
+        d.task_version === t.task_version && d.actor_id === event.actor_id &&
+        d.created_at === event.created_at && Date.parse(event.created_at) >= Date.parse(run.started_at) &&
+        typeof d.reason === 'string' && d.reason.trim()) allowed.add(run.id);
+  }
+  return allowed;
+}
+
 // Only the offline migration supplies this projection. Leave the source
 // event untouched. An explicit but unknown session must still fail closed.
 export function historicalClaims(payload) {

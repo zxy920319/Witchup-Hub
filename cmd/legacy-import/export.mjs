@@ -1,5 +1,5 @@
 // Input must be an offline SQLite backup, never the running service's database.
-import {historicalClaims,offlineLimit} from '../../internal/adapters/legacy/migration-history.mjs';
+import {cancelledRuns,historicalClaims,offlineLimit} from '../../internal/adapters/legacy/migration-history.mjs';
 import {containsCredential} from '../../internal/adapters/legacy/credential-scan.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
@@ -70,7 +70,7 @@ try {
   } else {
     if (containsCredential(payload)) throw new Error('credential');
     await validateExportImages(images);
-    validateImportGraph(payload,historicalClaims);
+    validateImportGraph(payload,historicalClaims,cancelledRuns(payload));
     process.stdout.write(JSON.stringify(exportBundle(payload,new Date().toISOString(),offlineLimit)));
   }
 } catch (error) {

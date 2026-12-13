@@ -1,7 +1,7 @@
 // Isolated M1 codec and schema bridge. No listener or production store.
 // Reserve exits 42/43 for confirmed input failures. Runtime errors propagate.
 import {containsCredential} from './credential-scan.mjs';
-import {historicalClaims,migrationSchemas,offlineLimit} from './migration-history.mjs';
+import {cancelledRuns,historicalClaims,migrationSchemas,offlineLimit} from './migration-history.mjs';
 import Fastify from 'fastify';
 import {readFileSync} from 'node:fs';
 import {CommandError} from '../../../apps/api/src/local/commands.ts';
@@ -29,7 +29,8 @@ if (mode === 'image') {
   });
   app.post('/', {schema:{body:{$ref:'ExportBundle#'}}}, (request,reply) => {
     if (mode === 'migration' && containsCredential(request.body)) return reply.code(422).send();
-    validateImportGraph(request.body.payload,mode === 'migration' ? historicalClaims : undefined);
+    validateImportGraph(request.body.payload,mode === 'migration' ? historicalClaims : undefined,
+      mode === 'migration' ? cancelledRuns(request.body.payload) : undefined);
     return mode === 'markdown' ? projectMarkdown(request.body.payload) : 'valid';
   });
   const result = await app.inject({method:'POST',url:'/',headers:{'content-type':'application/json'},payload:raw});
