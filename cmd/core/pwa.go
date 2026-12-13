@@ -1,0 +1,37 @@
+package main
+
+import (
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
+)
+
+type installedCalendar struct {
+	root    string
+	project uuid.UUID
+}
+
+var shellFiles = map[string]string{
+	"/app/": "index.html", "/app/calendar.js": "assets/calendar.js",
+	"/app/calendar.css": "calendar.css", "/app/manifest.webmanifest": "manifest.webmanifest",
+	"/app/192.png": "192.png", "/app/512.png": "512.png", "/app/sw.js": "sw.js",
+}
+
+func (s *ownerServer) shell(w http.ResponseWriter, r *http.Request) bool {
+	file, ok := shellFiles[r.URL.Path]
+	if !ok || s.app == nil || r.Method != "GET" {
+		return false
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+	if file == "manifest.webmanifest" {
+		w.Header().Set("Content-Type", "application/manifest+json")
+	}
+	http.ServeFile(w, r, filepath.Join(s.app.root, file))
+	return true
+}
+func (s *ownerServer) appData(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
+	v := calendarView{pool: s.store.Pool, workspace: s.store.Workspace, owner: owner, project: s.app.project}
+	v.authorized(w, r, strings.TrimPrefix(r.URL.Path, "/app/data/"))
+}

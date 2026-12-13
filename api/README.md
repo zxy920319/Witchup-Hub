@@ -509,3 +509,13 @@ The live test used the existing RP4 HA worker as the authenticated transport. No
 ### Home Assistant and MagicMirror (WU-054)
 
 The ICS route also accepts HTTP Basic with user witchup and a scoped feed token over HTTPS. This supports HA Remote Calendar's challenge flow. Agenda remains bearer-only. Both endpoints reject writes. See [consumer setup, rehearsal and rollback](../integrations/magicmirror/README.md).
+
+### Installed calendar (WU-058)
+
+Set WITCHUP_OWNER_PROJECT to an active project UUID to enable /app/ in the ARM64 package. Use a dedicated HTTPS origin. Sign in at /owner/, open Calendar, then use the browser install command or Add to Home Screen. Session discovery includes a calendar availability flag. The seven static shell routes in cmd/core/pwa.go are public on that origin. All business requests bypass Workbox.
+
+GET /app/data/YYYY-MM-DD returns the 42-day calendar for the active owner and configured project. POST /app/data takes the same Action and Row as the calendar preview, excluding test reminders. Both routes require the Owner session. Writes also require the exact Origin and X-CSRF-Token from /owner/sessions. A stale version returns 409. No preview token is accepted.
+
+Offline, an already opened calendar can keep one unsynced new entry or single-entry edit in localStorage on a trusted device. No password, cookie or CSRF token is stored there. The draft includes the original version and session identifier. Reloading offline shows the shell and waits for session verification before recovery. After reconnect, review and submit explicitly. Conflicts preserve the draft. Reopen the current entry and reconcile manually. Logout revokes the browser session and clears same-origin storage and caches. Pending drafts will be lost on logout.
+
+Build the web client before running TestOwnerSessions with WITCHUP_TEST_POSTGRES, WITCHUP_TEST_OWNER_BROWSER=1 and WITCHUP_TEST_CALENDAR_BROWSER=1. Use WITCHUP_TEST_INSTALL=1 only on a desktop test machine with Edge to install and uninstall in a disposable profile.

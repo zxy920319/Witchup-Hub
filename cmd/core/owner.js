@@ -57,6 +57,11 @@ async function load() {
       const result = await request('revoke', {id: session.id}, data.csrf);
       if (result.status === 401) return signedOut();
       if (!result.ok && result.status !== 404) throw Error();
+      if (current && data.calendar) {
+        localStorage.removeItem('witchup-draft');
+        if ('caches' in window) await caches.delete('witchup-shell-v1');
+        if ('BroadcastChannel' in window) new BroadcastChannel('witchup-session').postMessage('logout');
+      }
       await load();
     });
     info.append(time);
@@ -69,6 +74,12 @@ async function load() {
   renderDevices(await settings.json(),data.csrf);
   login.hidden = true;
   account.hidden = false;
+  if (data.calendar && !account.querySelector('a[href="/app/"]')) {
+    const link = document.createElement('a');
+    link.href = '/app/';
+    link.textContent = t('Open calendar', '打开日历');
+    account.prepend(link);
+  }
 }
 
 let busy = false;

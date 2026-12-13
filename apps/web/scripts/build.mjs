@@ -34,4 +34,5 @@ await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"p
  outDir:fileURLToPath(new URL('assets/',preview)),emptyOutDir:false,
  lib:{entry:fileURLToPath(new URL('calendar.tsx',source)),formats:['es'],fileName:()=> 'calendar.js'}
 }});
+await import('./pwa.mjs');
 console.log('Built production Projects UI with the approved visual system.');

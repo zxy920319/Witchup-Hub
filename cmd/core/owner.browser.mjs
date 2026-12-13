@@ -7,7 +7,7 @@ const url = process.env.OWNER_TEST_ORIGIN + '/owner/';
 const browsers = [];
 try {
   for (const width of [1440,390]) {
-    const browser = await chromium.launch({channel:'msedge',headless:true});
+    const browser = await chromium.launch({channel:'msedge',headless:true,args:['--ignore-certificate-errors-spki-list='+process.env.OWNER_TEST_SPKI]});
     browsers.push(browser);
     const page = await browser.newPage({locale:width===390?"zh-CN":"en-GB",ignoreHTTPSErrors:true,viewport:{width,height:820},hasTouch:width<600});
     page.setDefaultTimeout(6000);
@@ -87,6 +87,10 @@ try {
   await b.reload();
   await b.getByRole('button',{name:'退出登录'}).click();
   await b.getByLabel('所有者口令').waitFor();
+  if (process.env.WITCHUP_TEST_CALENDAR_BROWSER === '1') {
+    const {testApp} = await import('./pwa.browser.mjs');
+    await testApp(browsers[0], process.env.OWNER_TEST_ORIGIN, password);
+  }
 } finally {
   await Promise.all(browsers.map(browser=>browser.close()));
 }
