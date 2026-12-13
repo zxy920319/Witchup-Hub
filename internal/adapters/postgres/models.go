@@ -209,6 +209,23 @@ type DocumentRevision struct {
 	PublishedAt pgtype.Timestamptz
 }
 
+type EvidenceLedger struct {
+	WorkspaceID    uuid.UUID
+	ProjectID      uuid.UUID
+	TicketID       uuid.UUID
+	SnapshotID     uuid.UUID
+	EvidenceID     string
+	Dimension      string
+	SourceKind     string
+	SourceIdentity string
+	ExternalID     string
+	ObservedAt     pgtype.Timestamptz
+	RecordedAt     pgtype.Timestamptz
+	Digest         string
+	Outcome        string
+	Payload        []byte
+}
+
 type Execution struct {
 	WorkspaceID     uuid.UUID
 	ProjectID       uuid.UUID

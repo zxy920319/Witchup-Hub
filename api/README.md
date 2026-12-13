@@ -441,3 +441,9 @@ must still be obtained separately.
 The githubapp adapter accepts a protected RSA signer, installation ID and explicit stable repository IDs. Keep key material outside the checkout and task data. Each installation token is requested for one selected repository with read access to metadata, contents, pull requests, checks and statuses. Unexpected grants or repositories fail closed. Tokens are cached in memory until one minute before expiry and invalidated on HTTP 401. Only credential exchange uses POST. Redirects are disabled. The adapter returns bounded errors for access denial, rate limiting and unavailable responses. An unavailable read provides no integration evidence.
 
 The fixture suite uses an ephemeral signer and an in-memory HTTP transport. Live installation validation belongs to WU-046. Removing the adapter requires no data migration.
+
+### Evidence ledger (WU-038)
+
+Each observation pins the workspace, project, ticket and context snapshot. Code observations also bind the repository binding ID, configuration revision, full target ref and commit SHA. The authenticated server supplies the actor and subject. Reports accept agent_report and local_test_report only. Provider evidence comes through a server-bound verifier. A matching replay retains the first recording time. A changed payload under the same ID conflicts.
+
+Migration 00014 adds an append-only ledger. LegacyEvidence reads original import references and hashes as legacy_record with unknown outcome regardless of embedded claims. No import is rewritten. Back up the ledger before rolling back the migration, which drops new observations. Owner and runtime recording are separate authorized paths.
