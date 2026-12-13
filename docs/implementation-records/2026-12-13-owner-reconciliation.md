@@ -1,0 +1,9 @@
+# Imported parent decisions
+
+Use the local Core maintenance command only for an owner decision already made outside the service. There is no remote agent permission for this operation. Record a directive to end work as such. It does not establish that skipped tests passed.
+
+Take a verified backup and apply migration 18. Read each parent context and review the exact child results. Submit the approved JSON on standard input to `/core reconcile-parent-acceptances` using the deployment's configured workspace, project and PostgreSQL socket. Keep this input outside Git.
+
+The batch contains workspace and project UUIDs and a decisions array in child-first order. Each decision contains a stable UUID id, ticket UUID, version (row version), snapshot UUID, source, evidence keyed by every acceptance criterion and children keyed by every direct child UUID. Values are completion or closure UUIDs. A newly reconciled subgroup uses its submitted decision UUID. For an imported cancellation use `cancelled`. For a retained completion with a changed context use `context_changed:<completion UUID>`. Both require an explicit owner-approved explanation in exceptions keyed by child UUID. Never discard an unresolved child or silently reinterpret missing evidence.
+
+Only unassigned in-progress imported general groups using work_completed qualify. All decisions commit together. Check the exit status, read each context again and verify the immutable imported_parent_acceptances entries and audit events. A failed or uncertain run requires reconciliation before resubmitting the identical input. Changing the decision, version or snapshot is a new review. The command cannot change legacy history, create agent executions, grant privileges or process leaves. Migration 18 refuses downgrade once decisions exist.

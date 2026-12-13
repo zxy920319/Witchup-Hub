@@ -24,6 +24,12 @@ func main() {
 
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "reconcile-parent-acceptances":
+			if err := reconcileParents(ctx); err != nil {
+				slog.Error("parent acceptance reconciliation rejected")
+				os.Exit(1)
+			}
+			return
 		case "migrate":
 			if migrateOwner(ctx) != nil {
 				slog.Error("owner migration failed")
