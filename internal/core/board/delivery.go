@@ -236,6 +236,19 @@ func (p *Project) ConfirmDelivery(match TicketMatch, actor Actor, in DeliveryInp
 				}
 			}
 		}
+	case Runtime:
+		if in.CompletionID == "" || in.State != "observed_running" && in.State != "observed_stopped" && in.State != "revoked" {
+			return ErrInvalid
+		}
+	case Validity:
+		if in.CompletionID == "" || !hasText(in.Reason) {
+			return ErrInvalid
+		}
+		switch in.State {
+		case "unknown", "valid", "review_required", "reverted", "regressed", "superseded":
+		default:
+			return ErrInvalid
+		}
 	case Deployment:
 		if in.State != "confirmed_deployed" && in.State != "revoked" {
 			return ErrInvalid
@@ -275,6 +288,10 @@ func (p *Project) deliveryView(done Completion, target DeliveryTarget) DeliveryV
 		if r.Dimension == Integration && r.Target != target {
 			continue
 		}
+		if r.Dimension == Validity && (r.Source == "owner_confirmed" || r.Source == "reconciliation") {
+			v.Validity = r.State
+			continue
+		}
 		if r.Source == "owner_confirmed" {
 			confirmations[r.Dimension] = r
 			// A later manual confirmation cannot revive an invalidated Git receipt.
@@ -302,7 +319,7 @@ func (p *Project) deliveryView(done Completion, target DeliveryTarget) DeliveryV
 			},
 		}
 	}
-	if v.Review.State == "rejected" || confirmations[Integration].State == "revoked" {
+	if done.IntegrationVerified && target != (DeliveryTarget{}) && done.IntegrationTarget != target || v.Review.State == "rejected" || confirmations[Integration].State == "revoked" {
 		v.Validity = "review_required"
 	}
 	return v
