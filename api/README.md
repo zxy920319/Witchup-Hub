@@ -447,3 +447,9 @@ The fixture suite uses an ephemeral signer and an in-memory HTTP transport. Live
 Each observation pins the workspace, project, ticket and context snapshot. Code observations also bind the repository binding ID, configuration revision, full target ref and commit SHA. The authenticated server supplies the actor and subject. Reports accept agent_report and local_test_report only. Provider evidence comes through a server-bound verifier. A matching replay retains the first recording time. A changed payload under the same ID conflicts.
 
 Migration 00014 adds an append-only ledger. LegacyEvidence reads original import references and hashes as legacy_record with unknown outcome regardless of embedded claims. No import is rewritten. Back up the ledger before rolling back the migration, which drops new observations. Owner and runtime recording are separate authorized paths.
+
+### Remote integration (WU-039)
+
+Bind githubapp.Integration on the server to the ticket PR number, reviewed full SHA, resolved target and pre-merge target SHA. Verify the selected repository, merged PR, exact head and branch, returned commit and current target reachability. A merge requires both parents in order. Squash requires a new single-parent result on the pinned base. Rebase requires a linear comparison from that base containing the PR commit count. A single rewritten commit can have identical squash and rebase topology. The configured method identifies the rule applied, without attesting which UI button was pressed.
+
+An unavailable read produces unknown. Revalidate a moved base before retrying. No remote write or database migration is involved. Removing the verifier leaves existing observations intact.

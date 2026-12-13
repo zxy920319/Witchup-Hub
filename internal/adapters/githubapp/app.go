@@ -170,7 +170,7 @@ func (a *App) get(ctx context.Context, id int64, path string, out any) error {
 	if err != nil {
 		return ErrInvalid
 	}
-	req, err := client.NewRequest(ctx, http.MethodGet, "repositories/"+strconv.FormatInt(id, 10)+path, nil)
+	req, err := client.NewRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return ErrInvalid
 	}
@@ -187,7 +187,7 @@ func (a *App) get(ctx context.Context, id int64, path string, out any) error {
 
 func (a *App) Repository(ctx context.Context, id int64) (repository.Remote, error) {
 	var data github.Repository
-	if err := a.get(ctx, id, "", &data); err != nil {
+	if err := a.get(ctx, id, "repositories/"+strconv.FormatInt(id, 10), &data); err != nil {
 		return repository.Remote{}, err
 	}
 	r := repository.Remote{ID: data.GetID(), FullName: data.GetFullName()}
