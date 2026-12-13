@@ -89,6 +89,14 @@ func TestRemoteWindows(t *testing.T) {
 			t.Fatalf("%s expected %q got %s", args[0], want, b)
 		}
 		var res remote.Response
+		if args[0] == "doctor" {
+			var d diagnostics
+			must(json.Unmarshal(b, &d))
+			if d.Grant != "verified" {
+				t.Fatal("remote credential not verified")
+			}
+			return res
+		}
 		if args[0] != "config" && err == nil {
 			must(json.Unmarshal(b, &res))
 		}
@@ -96,6 +104,7 @@ func TestRemoteWindows(t *testing.T) {
 	}
 	call("", "", "config", origin, data.Project.String(), cert)
 	login := call(data.Token, "", "login")
+	call("", "", "doctor")
 	if call("", "", "status").Session != login.Session {
 		t.Fatal("session changed")
 	}

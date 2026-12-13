@@ -323,3 +323,19 @@ On Windows with Linux Docker containers and postgres:17-alpine available,
 set WITCHUP_TEST_REMOTE=1 and run `go test -count=1 -v ./cmd/witchup`.
 The harness uses an ephemeral Linux Core and socket-only PostgreSQL,
 exposes HTTPS only on a random loopback port and uses a temporary Windows profile.
+
+## On-demand Codex checks and managed Skill (WU-033)
+
+Run `witchup doctor` on Windows. The client calls the local codex.exe with
+fixed version and login status arguments. It never prints login output.
+The Witchup grant is independently checked with remote status when a profile
+exists. An unverified response can indicate either lost access or connectivity.
+No Core-side Codex executable, background task or model credential is needed.
+
+Use `witchup skill install` for a new client and `witchup skill update` for a
+known prior revision. Only the local user's .agents/skills/witchup-remote/SKILL.md
+is managed. Existing witchup-codex installations remain separate. Modified
+or unfamiliar files are preserved. Compare and merge them manually before
+requesting another update. A successful replacement leaves a previous-*.bak
+copy beside the Skill. Restore that copy after checking local edits if rolling
+back. No Skill is installed by login, diagnostics, server startup or tests.

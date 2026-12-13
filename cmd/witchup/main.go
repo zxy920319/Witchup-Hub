@@ -117,11 +117,24 @@ func load(path string) (profile, error) {
 	}
 	return p, nil
 }
+func profilePath(dir, native string) string {
+	return filepath.Join(dir, "Witchup", fmt.Sprintf("remote-%x.dpapi", sha256.Sum256([]byte(native))))
+}
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) == 1 && args[0] == "doctor" {
+		return doctor(dir, native, stdout)
+	}
+	if len(args) == 2 && args[0] == "skill" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		return manageSkill(home, args[1], stdout)
+	}
 	if len(args) == 0 || dir == "" || native == "" {
 		return errors.New("set CODEX_THREAD_ID and supply a command")
 	}
-	path := filepath.Join(dir, "Witchup", fmt.Sprintf("remote-%x.dpapi", sha256.Sum256([]byte(native))))
+	path := profilePath(dir, native)
 	action := args[0]
 	if action == "config" {
 		if len(args) != 3 && len(args) != 4 || !validOrigin(args[1]) {
