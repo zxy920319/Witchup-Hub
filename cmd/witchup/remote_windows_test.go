@@ -1,0 +1,155 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/zxy920319/witchup/internal/remote"
+)
+
+func TestRemoteWindows(t *testing.T) {
+	if os.Getenv("WITCHUP_TEST_REMOTE") != "1" {
+		t.Skip("requires Docker Linux containers")
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer stop()
+	dir := t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	docker := func(args ...string) string {
+		t.Helper()
+		b, err := exec.CommandContext(ctx, "docker", args...).Output()
+		if err != nil {
+			t.Fatal("docker", args[0], err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	exe := filepath.Join(dir, "witchup.exe")
+	fixture := filepath.Join(dir, "fixture")
+	build := exec.CommandContext(ctx, "go", "test", "-c", "-o", fixture, "../core")
+	build.Env = append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0", "GOARCH=amd64")
+	build.Stderr = os.Stderr
+	must(build.Run())
+	must(exec.CommandContext(ctx, "go", "build", "-o", exe, ".").Run())
+	container := docker("run", "--rm", "-d", "-p", "127.0.0.1::8443", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "postgres:17-alpine", "-c", "listen_addresses=")
+	defer func() { must(exec.Command("docker", "stop", "-t", "2", container).Run()) }()
+	docker("cp", fixture, container+":/tmp/fixture")
+	docker("exec", container, "chmod", "755", "/tmp/fixture")
+	origin := "https://" + docker("port", container, "8443/tcp")
+	for i := 0; i < 60; i++ {
+		if exec.CommandContext(ctx, "docker", "exec", container, "sh", "-c", "test -f /var/lib/postgresql/data/postmaster.pid && test $(head -1 /var/lib/postgresql/data/postmaster.pid) = 1 && pg_isready -U postgres").Run() == nil {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	server := exec.CommandContext(ctx, "docker", "exec", "-i", "-u", "postgres", "-e", "WITCHUP_TEST_REMOTE_ORIGIN="+origin, container, "/tmp/fixture", "-test.run=^TestRemoteFixture$", "-test.timeout=90s")
+	stdin, err := server.StdinPipe()
+	must(err)
+	defer stdin.Close()
+	stdout, err := server.StdoutPipe()
+	must(err)
+	must(server.Start())
+	reader := bufio.NewReader(stdout)
+	line, err := reader.ReadBytes('\n')
+	must(err)
+	var data struct {
+		Project, Ticket uuid.UUID
+		Token           string
+		Cert            []byte
+	}
+	if json.Unmarshal(line, &data) != nil || data.Token == "" {
+		t.Fatal("fixture setup failed", strings.HasPrefix(string(line), "--- FAIL"))
+	}
+	cert := filepath.Join(dir, "test.pem")
+	must(os.WriteFile(cert, data.Cert, 0600))
+	call := func(input string, want string, args ...string) remote.Response {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, exe, args...)
+		cmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID=native")
+		cmd.Stdin = strings.NewReader(input)
+		b, err := cmd.CombinedOutput()
+		if bytes.Contains(b, []byte(data.Token)) {
+			t.Fatal("credential printed")
+		}
+		if (err == nil) != (want == "") || !strings.Contains(string(b), want) {
+			t.Fatalf("%s expected %q got %s", args[0], want, b)
+		}
+		var res remote.Response
+		if args[0] != "config" && err == nil {
+			must(json.Unmarshal(b, &res))
+		}
+		return res
+	}
+	call("", "", "config", origin, data.Project.String(), cert)
+	login := call(data.Token, "", "login")
+	if call("", "", "status").Session != login.Session {
+		t.Fatal("session changed")
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "Witchup", "*.dpapi"))
+	must(err)
+	if len(files) != 1 {
+		t.Fatal("unexpected profile files")
+	}
+	sealed, err := os.ReadFile(files[0])
+	must(err)
+	if bytes.Contains(sealed, []byte(data.Token)) {
+		t.Fatal("plaintext token")
+	}
+	input := map[string]any{"ticket_id": data.Ticket}
+	invoke := func(action, want string) remote.Response {
+		t.Helper()
+		b, err := json.Marshal(input)
+		must(err)
+		return call(string(b), want, action)
+	}
+	ticket := invoke("context", "")
+	if ticket.Version != 1 || ticket.Snapshot == nil || len(ticket.Context) == 0 {
+		t.Fatal("context missing")
+	}
+	input["row_version"], input["snapshot_id"], input["request_id"] = ticket.Version, ticket.Snapshot, uuid.New()
+	claim := invoke("claim", "")
+	if claim.Version != 2 || invoke("claim", "").Version != 2 {
+		t.Fatal("claim replay")
+	}
+	input["request_id"] = uuid.New()
+	invoke("claim", "409")
+	input["workspace_report"] = map[string]string{"mode": "isolated"}
+	input["row_version"] = claim.Version
+	start := invoke("start", "")
+	if start.Execution == nil || start.State != "in_progress" {
+		t.Fatal("no execution")
+	}
+	delete(input, "workspace_report")
+	input["execution_id"], input["row_version"], input["request_id"], input["summary"] = start.Execution, start.Version, uuid.New(), "test progress"
+	invoke("report", "")
+	invoke("report", "")
+	input["summary"] = "different"
+	invoke("report", "409")
+	_, err = fmt.Fprintln(stdin, "revoke")
+	must(err)
+	reply, err := reader.ReadString('\n')
+	must(err)
+	if strings.TrimSpace(reply) != "revoked" {
+		t.Fatal("failed revocation or duplicate report")
+	}
+	call("", "401", "status")
+	input["summary"] = "test progress"
+	invoke("report", "401")
+	_, err = fmt.Fprintln(stdin, "done")
+	must(err)
+	must(server.Wait())
+}

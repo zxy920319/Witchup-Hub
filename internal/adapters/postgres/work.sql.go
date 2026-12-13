@@ -333,6 +333,48 @@ func (q *Queries) RecordAttachment(ctx context.Context, arg RecordAttachmentPara
 	return err
 }
 
+const recordProgress = `-- name: RecordProgress :one
+INSERT INTO remote_progress(workspace_id,project_id,execution_id,request_id,summary)
+SELECT e.workspace_id,e.project_id,e.id,$1::uuid,$2::text
+FROM executions e JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(e.workspace_id,e.project_id,e.ticket_id)
+JOIN live_device_sessions s ON (s.workspace_id,s.project_id,s.id)=(e.workspace_id,e.project_id,e.session_id)
+WHERE e.workspace_id=$3 AND e.project_id=$4
+ AND e.id=$5 AND e.session_id=$6
+ AND e.snapshot_id=$7 AND e.ticket_id=$8 AND e.state='active' AND t.state='in_progress'
+ AND t.assignment_epoch=e.assignment_epoch AND t.session_id=e.session_id
+ AND t.row_version=$9
+FOR SHARE RETURNING execution_id
+`
+
+type RecordProgressParams struct {
+	RequestID       uuid.UUID
+	Summary         string
+	WorkspaceID     uuid.UUID
+	ProjectID       uuid.UUID
+	ExecutionID     uuid.UUID
+	SessionID       uuid.UUID
+	SnapshotID      uuid.UUID
+	TicketID        uuid.UUID
+	ExpectedVersion int64
+}
+
+func (q *Queries) RecordProgress(ctx context.Context, arg RecordProgressParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, recordProgress,
+		arg.RequestID,
+		arg.Summary,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.ExecutionID,
+		arg.SessionID,
+		arg.SnapshotID,
+		arg.TicketID,
+		arg.ExpectedVersion,
+	)
+	var execution_id uuid.UUID
+	err := row.Scan(&execution_id)
+	return execution_id, err
+}
+
 const recordReceipt = `-- name: RecordReceipt :one
 INSERT INTO receipts(workspace_id,project_id,id,execution_id,kind,evidence)
 VALUES ($1,$2,$3,$4,$5,$6) RETURNING workspace_id, project_id, id, execution_id, kind, evidence, recorded_at
@@ -460,6 +502,38 @@ type RegisterTicketParams struct {
 func (q *Queries) RegisterTicket(ctx context.Context, arg RegisterTicketParams) error {
 	_, err := q.db.Exec(ctx, registerTicket, arg.WorkspaceID, arg.ProjectID, arg.ID)
 	return err
+}
+
+const remoteContext = `-- name: RemoteContext :one
+SELECT t.state,t.row_version,c.id AS snapshot_id,c.canonical_json
+FROM ticket_work t JOIN context_snapshots c ON (c.workspace_id,c.project_id,c.ticket_id)=(t.workspace_id,t.project_id,t.id)
+WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3
+ORDER BY c.created_at DESC,c.id DESC LIMIT 1
+`
+
+type RemoteContextParams struct {
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	ID          uuid.UUID
+}
+
+type RemoteContextRow struct {
+	State         string
+	RowVersion    int64
+	SnapshotID    uuid.UUID
+	CanonicalJson string
+}
+
+func (q *Queries) RemoteContext(ctx context.Context, arg RemoteContextParams) (RemoteContextRow, error) {
+	row := q.db.QueryRow(ctx, remoteContext, arg.WorkspaceID, arg.ProjectID, arg.ID)
+	var i RemoteContextRow
+	err := row.Scan(
+		&i.State,
+		&i.RowVersion,
+		&i.SnapshotID,
+		&i.CanonicalJson,
+	)
+	return i, err
 }
 
 const startExecution = `-- name: StartExecution :one

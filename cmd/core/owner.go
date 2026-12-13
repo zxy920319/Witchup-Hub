@@ -26,6 +26,7 @@ import (
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"github.com/zxy920319/witchup/internal/core"
 	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/witchup/internal/remote"
 )
 
 const ownerCookie = "__Host-witchup-owner"
@@ -206,6 +207,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !s.trusted(r) || len(r.Header.Values("Authorization")) != 0 && r.URL.Path == "/owner/login" {
 		w.WriteHeader(403)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, remote.Prefix) {
+		s.remote(w, r)
 		return
 	}
 	route := r.Method + " " + r.URL.Path

@@ -112,3 +112,21 @@ SELECT * FROM attachments WHERE workspace_id=$1 AND project_id=$2 AND id=$3;
 
 -- name: AuditAfter :many
 SELECT * FROM audit_events WHERE workspace_id=$1 AND project_id=$2 AND position>$3 ORDER BY position LIMIT $4;
+
+-- name: RemoteContext :one
+SELECT t.state,t.row_version,c.id AS snapshot_id,c.canonical_json
+FROM ticket_work t JOIN context_snapshots c ON (c.workspace_id,c.project_id,c.ticket_id)=(t.workspace_id,t.project_id,t.id)
+WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3
+ORDER BY c.created_at DESC,c.id DESC LIMIT 1;
+
+-- name: RecordProgress :one
+INSERT INTO remote_progress(workspace_id,project_id,execution_id,request_id,summary)
+SELECT e.workspace_id,e.project_id,e.id,sqlc.arg(request_id)::uuid,sqlc.arg(summary)::text
+FROM executions e JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(e.workspace_id,e.project_id,e.ticket_id)
+JOIN live_device_sessions s ON (s.workspace_id,s.project_id,s.id)=(e.workspace_id,e.project_id,e.session_id)
+WHERE e.workspace_id=sqlc.arg(workspace_id) AND e.project_id=sqlc.arg(project_id)
+ AND e.id=sqlc.arg(execution_id) AND e.session_id=sqlc.arg(session_id)
+ AND e.snapshot_id=sqlc.arg(snapshot_id) AND e.ticket_id=sqlc.arg(ticket_id) AND e.state='active' AND t.state='in_progress'
+ AND t.assignment_epoch=e.assignment_epoch AND t.session_id=e.session_id
+ AND t.row_version=sqlc.arg(expected_version)
+FOR SHARE RETURNING execution_id;

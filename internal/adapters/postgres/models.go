@@ -352,6 +352,15 @@ type Receipt struct {
 	RecordedAt  pgtype.Timestamptz
 }
 
+type RemoteProgress struct {
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	ExecutionID uuid.UUID
+	RequestID   uuid.UUID
+	Summary     string
+	RecordedAt  pgtype.Timestamptz
+}
+
 type Retrospective struct {
 	WorkspaceID uuid.UUID
 	ProjectID   uuid.UUID
