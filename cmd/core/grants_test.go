@@ -143,6 +143,10 @@ func testGrants(t *testing.T, ctx context.Context, h *ownerServer, cookie *http.
 
 func registerTestSession(t *testing.T, ctx context.Context, q *db.Queries, w, p uuid.UUID) (uuid.UUID, uuid.UUID) {
 	t.Helper()
+	return registerBoundSession(t, ctx, q, w, p, "native", "opaque")
+}
+func registerBoundSession(t *testing.T, ctx context.Context, q *db.Queries, w, p uuid.UUID, native, path string) (uuid.UUID, uuid.UUID) {
+	t.Helper()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -156,9 +160,9 @@ func registerTestSession(t *testing.T, ctx context.Context, q *db.Queries, w, p 
 	must(err)
 	_, err = q.RegisterAgentInstance(ctx, db.RegisterAgentInstanceParams{WorkspaceID: w, DeviceID: device, ID: profile, ActorID: actor, Provider: "codex", ProfileLabel: "default"})
 	must(err)
-	_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ID: binding, LocalPath: "opaque", Branch: "main"})
+	_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ID: binding, LocalPath: path, Branch: "main"})
 	must(err)
-	_, err = q.RegisterSession(ctx, db.RegisterSessionParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ProfileID: profile, BindingID: binding, ID: id, ActorID: actor, NativeID: "native"})
+	_, err = q.RegisterSession(ctx, db.RegisterSessionParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ProfileID: profile, BindingID: binding, ID: id, ActorID: actor, NativeID: native})
 	must(err)
 	return id, device
 }

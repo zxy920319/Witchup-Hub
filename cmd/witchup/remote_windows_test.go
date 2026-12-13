@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +57,8 @@ func TestRemoteWindows(t *testing.T) {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	server := exec.CommandContext(ctx, "docker", "exec", "-i", "-u", "postgres", "-e", "WITCHUP_TEST_REMOTE_ORIGIN="+origin, container, "/tmp/fixture", "-test.run=^TestRemoteFixture$", "-test.timeout=90s")
+	native := uuid.NewString()
+	server := exec.CommandContext(ctx, "docker", "exec", "-i", "-u", "postgres", "-e", "WITCHUP_TEST_REMOTE_ORIGIN="+origin, "-e", "TEST_NATIVE="+native, "-e", "TEST_DIR="+dir, container, "/tmp/fixture", "-test.run=^TestRemoteFixture$", "-test.timeout=90s")
 	stdin, err := server.StdinPipe()
 	must(err)
 	defer stdin.Close()
@@ -79,7 +81,7 @@ func TestRemoteWindows(t *testing.T) {
 	call := func(input string, want string, args ...string) remote.Response {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, exe, args...)
-		cmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID=native")
+		cmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID="+native)
 		cmd.Stdin = strings.NewReader(input)
 		b, err := cmd.CombinedOutput()
 		if bytes.Contains(b, []byte(data.Token)) {
@@ -104,7 +106,14 @@ func TestRemoteWindows(t *testing.T) {
 	}
 	call("", "", "config", origin, data.Project.String(), cert)
 	login := call(data.Token, "", "login")
+	session := profile{Origin: origin, Native: native, Roots: data.Cert, Token: data.Token, Project: data.Project}
+	binding, err := session.call("resume-check", remote.Request{})
+	must(err)
+	if binding.Busy || binding.Session != login.Session || binding.Device != login.Device || binding.LocalPath != dir || binding.Provider != "codex" {
+		t.Fatal("wrong resume binding")
+	}
 	call("", "", "doctor")
+	testLauncher(t, ctx, dir, exe, native)
 	if call("", "", "status").Session != login.Session {
 		t.Fatal("session changed")
 	}
@@ -142,6 +151,11 @@ func TestRemoteWindows(t *testing.T) {
 	if start.Execution == nil || start.State != "in_progress" {
 		t.Fatal("no execution")
 	}
+	binding, err = session.call("resume-check", remote.Request{})
+	must(err)
+	if !binding.Busy {
+		t.Fatal("active writer not detected")
+	}
 	delete(input, "workspace_report")
 	input["execution_id"], input["row_version"], input["request_id"], input["summary"] = start.Execution, start.Version, uuid.New(), "test progress"
 	invoke("report", "")
@@ -161,4 +175,42 @@ func TestRemoteWindows(t *testing.T) {
 	_, err = fmt.Fprintln(stdin, "done")
 	must(err)
 	must(server.Wait())
+}
+
+// Exercise the actual Windows launcher without opening a user's real session.
+func testLauncher(t *testing.T, ctx context.Context, dir, exe, native string) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(exec.CommandContext(ctx, "go", "build", "-o", filepath.Join(dir, "codex.exe"), "./testdata/recorder").Run())
+	meta, err := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]string{"id": native, "cwd": dir}})
+	must(err)
+	must(os.Mkdir(filepath.Join(dir, "sessions"), 0700))
+	must(os.WriteFile(filepath.Join(dir, "sessions", "rollout-test-"+native+".jsonl"), meta, 0600))
+	launch := func(args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, exe, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "LOCALAPPDATA="+dir, "APPDATA="+dir, "CODEX_HOME="+dir, "CODEX_THREAD_ID=", "PATH="+dir)
+		return cmd.Output()
+	}
+	link, err := launch("resume-link", native)
+	must(err)
+	uri := strings.TrimSpace(string(link))
+	if !strings.HasPrefix(uri, uriPrefix) || strings.Contains(uri, native) {
+		t.Fatal("nonopaque URI")
+	}
+	recorded, err := launch("open-uri", uri)
+	must(err)
+	var args []string
+	must(json.Unmarshal(recorded, &args))
+	if !slices.Equal(args, []string{dir, "--no-daemon", "resume", "--cd", dir, native}) {
+		t.Fatal("unexpected working directory or arguments")
+	}
+	if _, err = launch("open-uri", uri); err == nil {
+		t.Fatal("replayed link")
+	}
 }
