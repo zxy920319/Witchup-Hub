@@ -100,6 +100,30 @@ func testCalendar(t *testing.T, ctx context.Context, q *Queries, w, p, owner, ot
 	write.ID = uuid.New()
 	write.Entry.Kind = calendar.RecurringTask
 	write.Entry.Recurrence = "FREQ=WEEKLY"
+	t.Run("stored Dublin rule", func(t *testing.T) {
+		input := write
+		input.ID = uuid.New()
+		input.Entry.Zone = "Europe/Dublin"
+		input.Entry.Start = day.Add(90 * time.Minute)
+		input.Entry.Recurrence = "FREQ=YEARLY"
+		if _, err := q.AddEntry(ctx, input); err == nil {
+			t.Fatal("stored unsupported rule")
+		}
+		input.Entry.Recurrence = "FREQ=DAILY;COUNT=2"
+		created, err := q.AddEntry(ctx, input)
+		check(t, err)
+		input.Entry.Recurrence = "FREQ=DAILY;BYHOUR=10"
+		if _, err := q.ChangeEntry(ctx, input, created.RowVersion); err == nil {
+			t.Fatal("accepted unsupported edit")
+		}
+		stored, err := q.GetCalendarItem(ctx, GetCalendarItemParams{WorkspaceID: w, OwnerID: owner, ID: input.ID})
+		check(t, err)
+		slots, err := stored.Expand(day, calendar.DefaultHorizonDays)
+		check(t, err)
+		if stored.RowVersion != created.RowVersion || len(slots) != 2 || slots[0].ResolvedLocal != day.Add(150*time.Minute) || slots[1].UTC != day.Add(24*time.Hour+30*time.Minute) {
+			t.Fatal(stored, slots)
+		}
+	})
 	series, err := q.AddEntry(ctx, write)
 	check(t, err)
 	occ := CreateCalendarOccurrenceParams{WorkspaceID: w, OwnerID: owner, SeriesID: task.ID, ID: uuid.New(), RecurrenceKey: "2026-03-29", ScheduledLocal: series.LocalStart, ScheduledAt: stamp}
