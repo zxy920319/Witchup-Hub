@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Witchup · Owner</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f5;color:#183633;font:16px/1.5 system-ui,sans-serif}
+main{width:min(94%,560px);margin:10vh auto;padding:clamp(16px,5vw,36px);background:white;border:1px solid #d5e0dc;border-radius:20px}
+h1{font-size:1.75rem;margin:.5rem 0 1.25rem}
+p{color:#42645e}strong{color:#086956}
+button,input{font:inherit;border:1px solid #b5cbc3;border-radius:10px;padding:10px 14px;min-height:44px}
+input{width:100%;margin:6px 0 18px}
+button{color:white;background:#086956;cursor:pointer}
+button:disabled{opacity:.55}
+article{border-top:1px solid #dde7e3;padding:16px 0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+article button{background:white;color:#87382e}
+small{display:block;color:#506960}
+:focus-visible{outline:3px solid #246ba2;outline-offset:3px}
+</style>
+<script src="/owner/app.js" defer></script>
+</head>
+<body><main>
+<strong>Witchup</strong>
+<form hidden id="login" method="post">
+<h1>Owner sign in</h1>
+<label><span>Owner password</span><input id="password" type="password" autocomplete="current-password" required></label>
+<button>Sign in</button>
+</form>
+<section hidden id="account">
+<h1>Browser sessions</h1>
+<p>Sign out a browser to end its access. Other browsers stay signed in.</p>
+<div id="sessions"></div>
+<button id="refresh">Refresh sessions</button>
+</section>
+<p id="message" role="status">Checking session…</p>
+</main></body></html>

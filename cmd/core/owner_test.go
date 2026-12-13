@@ -1,0 +1,248 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/migrations"
+)
+
+func TestOwnerBoundary(t *testing.T) {
+	const origin = "https://core.test"
+	for _, invalid := range []string{"", "http://core.test", "https://core.test/path", "https://user@core.test", "https://core.test?x", "https://core.test:", "https://core.test:443", "https://core.test:65536", "https://*.test"} {
+		if _, err := ownerHandler(db.Owners{}, invalid, ""); err == nil {
+			t.Fatal(invalid)
+		}
+	}
+	for _, tc := range []struct {
+		name, proxy, peer, host, method, origin, proto, forwardHost string
+		tls                                                         bool
+		want                                                        int
+	}{
+		{"localhost is anonymous", "", "127.0.0.1:1234", "core.test", "GET", "", "", "", true, 401},
+		{"cleartext", "", "127.0.0.1:1234", "core.test", "GET", "", "", "", false, 403},
+		{"foreign host", "", "127.0.0.1:1234", "other.test", "GET", "", "", "", true, 403},
+		{"foreign origin", "", "127.0.0.1:1234", "core.test", "POST", "https://other.test", "", "", true, 403},
+		{"missing origin", "", "127.0.0.1:1234", "core.test", "POST", "", "", "", true, 403},
+		{"forwarded in direct mode", "", "127.0.0.1:1234", "core.test", "GET", "", "https", "core.test", true, 403},
+		{"untrusted peer", "127.0.0.2", "127.0.0.1:1234", "core.test", "GET", "", "https", "core.test", false, 403},
+		{"wrong proxy host", "127.0.0.2", "127.0.0.2:1234", "core.test", "GET", "", "https", "other.test", false, 403},
+		{"wrong scheme", "127.0.0.2", "127.0.0.2:1234", "core.test", "GET", "", "http", "core.test", false, 403},
+		{"trusted proxy is anonymous", "127.0.0.2", "127.0.0.2:1234", "core.test", "GET", "", "https", "core.test", false, 401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, err := ownerHandler(db.Owners{}, origin, tc.proxy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(tc.method, "/owner/sessions", nil)
+			if tc.method == "POST" {
+				r.URL.Path = "/owner/login"
+			}
+			r.Host = tc.host
+			r.RemoteAddr = tc.peer
+			if tc.tls {
+				r.TLS = &tls.ConnectionState{}
+			}
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			if tc.proto != "" {
+				r.Header.Set("X-Forwarded-Proto", tc.proto)
+				r.Header.Set("X-Forwarded-Host", tc.forwardHost)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatal(w.Code)
+			}
+		})
+	}
+}
+
+func TestOwnerSessions(t *testing.T) {
+	dsn := os.Getenv("WITCHUP_TEST_POSTGRES")
+	if dsn == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 90*time.Second)
+	defer stop()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid test configuration")
+	}
+	schema := "owner_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	must(err)
+	defer pool.Close()
+	_, err = pool.Exec(ctx, "CREATE SCHEMA "+schema)
+	must(err)
+	defer func() { _, err := pool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); must(err) }()
+	sql := stdlib.OpenDBFromPool(pool)
+	defer sql.Close()
+	provider, err := migrations.Provider(sql)
+	must(err)
+	_, err = provider.Up(ctx)
+	must(err)
+	store := db.Owners{Pool: pool, Workspace: uuid.New()}
+	password := uuid.NewString()
+	if store.Bootstrap(ctx, "short") == nil {
+		t.Fatal("short bootstrap password")
+	}
+	must(store.Bootstrap(ctx, password))
+	if store.Bootstrap(ctx, uuid.NewString()) == nil {
+		t.Fatal("replaced existing owner")
+	}
+	const origin = "https://core.test"
+	h, err := ownerHandler(store, origin, "")
+	must(err)
+	call := func(path string, cookie *http.Cookie, body, csrf, auth string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		r := httptest.NewRequest(method, "/owner/"+path, strings.NewReader(body))
+		r.Host = "core.test"
+		r.TLS = &tls.ConnectionState{}
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		if csrf != "" {
+			r.Header.Set("X-CSRF-Token", csrf)
+		}
+		if auth != "" {
+			r.Header.Set("Authorization", auth)
+		}
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s got %d want %d", path, w.Code, want)
+		}
+		if strings.Contains(w.Body.String(), password) || cookie != nil && strings.Contains(w.Body.String(), cookie.Value) {
+			t.Fatal("credential in response")
+		}
+		return w
+	}
+	call("bootstrap", nil, "{}", "", "", 404)
+	for _, path := range []string{"/api/v1/health/live", "/api/v1/health/ready", "/calendar/data"} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "core.test"
+		r.TLS = &tls.ConnectionState{}
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, r)
+		want := 200
+		if path == "/calendar/data" {
+			want = 404
+		}
+		if response.Code != want {
+			t.Fatalf("%s: %d", path, response.Code)
+		}
+	}
+	call("login", nil, "{}", "", "Bearer fixture", 403)
+	call("login", nil, `{"password":"wrong password here"}`, "", "", 401)
+	call("sessions", nil, "", "", "Bearer "+uuid.NewString(), 401)
+	login := func() *http.Cookie {
+		b, _ := json.Marshal(map[string]string{"password": password})
+		w := call("login", nil, string(b), "", "", 204)
+		cookies := w.Result().Cookies()
+		if len(cookies) != 1 {
+			t.Fatal("missing session cookie")
+		}
+		c := cookies[0]
+		if c.Name != ownerCookie || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.Domain != "" {
+			t.Fatal("unsafe cookie attributes")
+		}
+		return c
+	}
+	a, b := login(), login()
+	if a.Value == b.Value {
+		t.Fatal("shared cookie")
+	}
+	// Recreate the handler with a fresh pool to prove persistence.
+	restarted, err := pgxpool.NewWithConfig(ctx, cfg)
+	must(err)
+	defer restarted.Close()
+	h, err = ownerHandler(db.Owners{Pool: restarted, Workspace: store.Workspace}, origin, "")
+	must(err)
+	type listing struct {
+		Current, CSRF string
+		Sessions      []db.BrowserSession
+	}
+	list := func(c *http.Cookie) listing {
+		w := call("sessions", c, "", "", "", 200)
+		var data listing
+		must(json.Unmarshal(w.Body.Bytes(), &data))
+		return data
+	}
+	first, second := list(a), list(b)
+	call("sessions", b, "", "", "Bearer fixture", 401)
+	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
+	other := db.Owners{Pool: pool, Workspace: uuid.New()}
+	if _, err := other.Resolve(ctx, b.Value); err == nil {
+		t.Fatal("cross-workspace session")
+	}
+
+	if first.Current == second.Current || first.CSRF == second.CSRF || len(second.Sessions) != 2 {
+		t.Fatal("not independent")
+	}
+	target := `{"id":"` + first.Current + `"}`
+	call("revoke", b, target, "", "", 403)
+	call("revoke", b, target, first.CSRF, "", 403)
+	call("revoke", b, target, second.CSRF, "", 204)
+	call("sessions", a, "", "", "", 401)
+	if len(list(b).Sessions) != 1 {
+		t.Fatal("wrong session revoked")
+	}
+	_, err = pool.Exec(ctx, "UPDATE owner_sessions SET created_at=now()-interval '2 days', expires_at=now()-interval '1 day' WHERE id=$1", second.Current)
+	must(err)
+	call("sessions", b, "", "", "", 401)
+
+	if os.Getenv("WITCHUP_TEST_OWNER_BROWSER") == "1" {
+		t.Run("independent browsers", func(t *testing.T) {
+			server := httptest.NewUnstartedServer(nil)
+			origin := "https://" + server.Listener.Addr().String()
+			handler, err := ownerHandler(store, origin, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			server.Config.Handler = handler
+			server.StartTLS()
+			defer server.Close()
+			cmd := exec.CommandContext(ctx, "node", "owner.browser.mjs")
+			cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin}
+			for _, name := range []string{"PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
+				if value, ok := os.LookupEnv(name); ok {
+					cmd.Env = append(cmd.Env, name+"="+value)
+				}
+			}
+			cmd.Stdin = strings.NewReader(password)
+			if err := cmd.Run(); err != nil {
+				t.Fatal("browser verification failed", err)
+			}
+		})
+	}
+	_, err = provider.DownTo(ctx, 0)
+	must(err)
+}

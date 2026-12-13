@@ -47,7 +47,7 @@ jobs:
       - name: Exercise migrations and repository constraints
         env:
           WITCHUP_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
-        run: go test -count=1 -v ./internal/adapters/postgres
+        run: go test -count=1 -v ./internal/adapters/postgres ./cmd/core
 
       - uses: actions/setup-node@v4
         with:

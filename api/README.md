@@ -169,3 +169,78 @@ separate from invalid input. The bridge limits output and environment access.
 Production persistence, HTTP wiring,
 real device recovery and cutover remain outside this check. No WU-015
 acceptance criteria were waived. Revert this change to remove the contracts.
+
+## Owner browser sessions (WU-029, ID-01 and OPS-03)
+
+This opt-in Core mode serves a private browser interface at `/owner/` and
+the existing v1 health endpoints. It never mounts the calendar fixture or
+agent preview. The installed compatibility application and its credentials
+remain separate. Device grants and remote CLI belong to later M4 tickets.
+
+### Provisioning
+
+1. Stop writers, back up PostgreSQL and apply migrations through 00009. Use
+   a restricted database role and protected connection configuration. Set
+   WITCHUP_OWNER_DATABASE to a PostgreSQL connection descriptor, preferably
+   using a protected passfile or peer authentication. Set WITCHUP_OWNER_WORKSPACE
+   to the intended workspace UUID. Confirm the workspace before enrollment.
+2. Run `core bootstrap-owner` offline with a new owner passphrase on redirected
+   standard input from a protected source. Interactive terminal input is refused.
+   Never put a password in arguments, environment variables, URLs or shell
+   history. Use one UTF-8 line, at least 15 characters and at most 1024 bytes.
+   Enrollment creates a missing workspace and owner, or enrolls the existing
+   owner. It fails on repeat and never promotes an agent. The database holds
+   a 32-byte random salt and a PBKDF2-HMAC-SHA256 verifier (600000 iterations).
+3. Configure WITCHUP_OWNER_ORIGIN as one canonical HTTPS origin without a
+   trailing slash or default port. WITCHUP_CORE_ADDR remains a loopback
+   listener. For direct TLS supply WITCHUP_OWNER_CERT and WITCHUP_OWNER_KEY
+   as paths to protected certificate and key files. Alternatively specify
+   WITCHUP_OWNER_PROXY as the exact loopback peer IP of a local TLS terminator.
+   In proxy mode isolate the listener from other clients. The proxy must
+   preserve the public Host, strip inbound forwarding headers and set
+   X-Forwarded-Proto to https and X-Forwarded-Host to the public host including
+   its nondefault port. X-Forwarded-For is ignored. Never use a proxy's network
+   identity to log in. Do not expose this service publicly.
+4. Start Core with no arguments, open the configured origin at `/owner/` and
+   sign in separately in each browser. Keep the fixture token and calendar
+   database settings unset. Health readiness checks database connectivity.
+   The owner interface has no automatic local login or web enrollment route.
+
+### Private browser protocol
+
+Responses use no-store. Only same-origin requests are supported. Mutations
+require an exact Origin and application/json. Authorization headers cannot
+substitute for cookies. A browser session lasts up to 12 hours. The opaque
+cookie is host-only, Secure, HttpOnly and SameSite=Strict with path /.
+Only its SHA-256 digest is persisted. Each access checks current owner role,
+expiry and revocation. The process allows six failed login attempts in a
+one-minute window and limits concurrent password work to one.
+
+| Method and path | Request | Success |
+| --- | --- | --- |
+| POST /owner/login | JSON password | 204 with a fresh session cookie |
+| GET /owner/sessions | Session cookie | 200 with current session ID, active sessions (id, created, expires) and a session-bound csrf value |
+| POST /owner/revoke | Session cookie, X-CSRF-Token and JSON id | 204, invalidating the selected session and clearing the cookie on self-revocation |
+
+Invalid or expired credentials return 401. Origin, proxy or CSRF failures
+return 403. An unavailable revocation target returns 404. Login throttling
+returns 429. Database failures return 503. Session IDs are display handles.
+Keep request bodies, cookies and CSRF values out of logs. Revocation records
+the acting session and time in PostgreSQL.
+
+### Verification and rollback
+
+Run `go test -count=1 -v ./cmd/core` with WITCHUP_TEST_POSTGRES set to a
+disposable PostgreSQL 17 database with schema creation permissions. For two
+separate Edge processes, install the locked Node dependencies and set
+WITCHUP_TEST_OWNER_BROWSER to 1. The test trusts only its ephemeral test
+setup by using isolated contexts with certificate checks disabled for the
+loopback test server. It checks en-GB desktop and zh-CN mobile dimensions,
+independent revocation and logout. This does not certify physical devices,
+Tailscale Serve or a deployed certificate.
+
+For rollback stop the service, remove remote routing and restore the matching
+pre-upgrade database and binary. Migration 00009 Down deletes credentials and
+session history while preserving workspace and actor records. Revoke restored
+sessions before reopening access after a database restore. Do not direct
+remote traffic to a preview server.

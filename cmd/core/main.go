@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net"
@@ -19,6 +20,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || os.Args[1] != "bootstrap-owner" {
+			slog.Error("unknown command")
+			os.Exit(1)
+		}
+		if err := bootstrapOwner(ctx); err != nil {
+			slog.Error("Owner bootstrap failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	addr, err := core.Address(os.Getenv("WITCHUP_CORE_ADDR"))
 	if err == nil {
 		err = run(ctx, addr)
@@ -29,6 +41,15 @@ func main() {
 	}
 }
 
+func ownerMode() bool {
+	for _, key := range []string{"DATABASE", "ORIGIN", "WORKSPACE", "PROXY", "CERT", "KEY"} {
+		if os.Getenv("WITCHUP_OWNER_"+key) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func run(ctx context.Context, addr string) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -36,6 +57,32 @@ func run(ctx context.Context, addr string) error {
 	}
 	defer listener.Close()
 
+	if ownerMode() {
+		if os.Getenv("WITCHUP_CORE_FIXTURE_TOKEN") != "" || os.Getenv("WITCHUP_CALENDAR_DATABASE") != "" {
+			return errors.New("owner mode cannot serve preview fixtures")
+		}
+		store, err := ownerStore(ctx)
+		if err != nil {
+			return err
+		}
+		defer store.Pool.Close()
+		proxy := os.Getenv("WITCHUP_OWNER_PROXY")
+		owner, err := ownerHandler(store, os.Getenv("WITCHUP_OWNER_ORIGIN"), proxy)
+		if err != nil {
+			return err
+		}
+		cert, key := os.Getenv("WITCHUP_OWNER_CERT"), os.Getenv("WITCHUP_OWNER_KEY")
+		if proxy == "" {
+			pair, err := tls.LoadX509KeyPair(cert, key)
+			if err != nil {
+				return errors.New("owner TLS certificate and key required")
+			}
+			listener = tls.NewListener(listener, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}})
+		} else if cert != "" || key != "" {
+			return errors.New("choose direct TLS or one trusted proxy")
+		}
+		return serve(ctx, listener, owner)
+	}
 	storage := &memory.Storage{}
 	defer storage.Close()
 	handler, err := previewHandler(storage, os.Getenv("WITCHUP_CORE_FIXTURE_TOKEN"))
@@ -47,6 +94,9 @@ func run(ctx context.Context, addr string) error {
 		return err
 	}
 	defer cleanup()
+	return serve(ctx, listener, handler)
+}
+func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,

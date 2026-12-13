@@ -250,6 +250,23 @@ type OutboxJob struct {
 	DispatchStarted    bool
 }
 
+type OwnerCredential struct {
+	WorkspaceID  uuid.UUID
+	ActorID      uuid.UUID
+	Salt         []byte
+	PasswordHash []byte
+}
+
+type OwnerSession struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+	Verifier    []byte
+	CreatedAt   pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
+	RevokedBy   pgtype.UUID
+}
+
 type Project struct {
 	ID                uuid.UUID
 	WorkspaceID       uuid.UUID
