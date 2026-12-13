@@ -1,0 +1,286 @@
+package main
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core"
+	"github.com/zxy920319/witchup/internal/core/authority"
+)
+
+const ownerCookie = "__Host-witchup-owner"
+
+//go:embed owner.html
+var ownerHTML []byte
+
+//go:embed owner.js
+var ownerJS []byte
+
+type ownerServer struct {
+	store        db.Owners
+	origin, host string
+	proxy        netip.Addr
+	loginMu      sync.Mutex
+	attempts     int
+	reset        time.Time
+}
+
+func ownerStore(ctx context.Context) (db.Owners, error) {
+	w, err := uuid.Parse(os.Getenv("WITCHUP_OWNER_WORKSPACE"))
+	dsn := os.Getenv("WITCHUP_OWNER_DATABASE")
+	if err != nil || w == uuid.Nil || dsn == "" {
+		return db.Owners{}, errors.New("invalid owner workspace configuration")
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return db.Owners{}, errors.New("invalid owner database configuration")
+	}
+	return db.Owners{Pool: pool, Workspace: w}, nil
+}
+
+func bootstrapOwner(ctx context.Context) error {
+	store, err := ownerStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer store.Pool.Close()
+	info, err := os.Stdin.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice != 0 {
+		return errors.New("provide the initial owner password through redirected standard input")
+	}
+	input, err := io.ReadAll(io.LimitReader(os.Stdin, 1027))
+	if err != nil || len(input) > 1026 {
+		return errors.New("invalid owner password input")
+	}
+	pass := strings.TrimSuffix(strings.TrimSuffix(string(input), "\n"), "\r")
+	if strings.ContainsAny(pass, "\r\n") || store.Bootstrap(ctx, pass) != nil {
+		return errors.New("owner initialization failed, check database, enrollment and password requirements")
+	}
+	return nil
+}
+
+func ownerHandler(store db.Owners, origin, proxy string) (http.Handler, error) {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host || strings.ContainsAny(u.Host, "%, \t") {
+		return nil, errors.New("explicit HTTPS owner origin required")
+	}
+	if strings.HasSuffix(u.Host, ":") || strings.Contains(u.Host, "*") {
+		return nil, errors.New("invalid owner origin")
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 || n == 443 || port != strconv.Itoa(int(n)) {
+			return nil, errors.New("use a canonical HTTPS origin")
+		}
+	}
+	s := &ownerServer{store: store, origin: origin, host: u.Host}
+	if proxy != "" {
+		s.proxy, err = netip.ParseAddr(proxy)
+		if err != nil || s.proxy.Zone() != "" || !s.proxy.IsLoopback() {
+			return nil, errors.New("configure one loopback proxy address")
+		}
+	}
+	return s, nil
+}
+
+func single(r *http.Request, name, want string) bool {
+	values := r.Header.Values(name)
+	return len(values) == 1 && values[0] == want
+}
+
+func (s *ownerServer) trusted(r *http.Request) bool {
+	if r.Host != s.host || r.URL.IsAbs() || r.URL.RawQuery != "" {
+		return false
+	}
+	if len(r.Header.Values("Origin")) != 0 || r.Method != "GET" {
+		if !single(r, "Origin", s.origin) {
+			return false
+		}
+	}
+	for k := range r.Header {
+		if k == "Forwarded" || strings.HasPrefix(k, "X-Forwarded-") && (!s.proxy.IsValid() || (k != "X-Forwarded-Proto" && k != "X-Forwarded-Host" && k != "X-Forwarded-For")) {
+			return false
+		}
+	}
+	if !s.proxy.IsValid() {
+		return r.TLS != nil
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	return err == nil && peer.Addr() == s.proxy && single(r, "X-Forwarded-Proto", "https") && single(r, "X-Forwarded-Host", s.host)
+}
+
+func csrf(token string) string {
+	h := hmac.New(sha256.New, []byte(token))
+	h.Write([]byte("witchup/owner/csrf/v1"))
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
+
+func setOwnerCookie(w http.ResponseWriter, token string) {
+	c := &http.Cookie{Name: ownerCookie, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
+	if token == "" {
+		c.MaxAge = -1
+	}
+	http.SetCookie(w, c)
+}
+
+func readBody(w http.ResponseWriter, r *http.Request, value any) bool {
+	if !single(r, "Content-Type", "application/json") {
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	return dec.Decode(value) == nil && dec.Decode(new(any)) == io.EOF
+}
+
+// A single owner has a single login budget. Never use forwarded client IPs
+// to partition it. This also bounds simultaneous password derivations.
+func (s *ownerServer) login(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Password string `json:"password"`
+	}
+	if !readBody(w, r, &body) {
+		w.WriteHeader(400)
+		return
+	}
+	if !s.loginMu.TryLock() {
+		w.WriteHeader(429)
+		return
+	}
+	defer s.loginMu.Unlock()
+	now := time.Now()
+	if !now.Before(s.reset) {
+		s.attempts = 0
+		s.reset = now.Add(time.Minute)
+	}
+	if s.attempts >= 6 {
+		w.WriteHeader(429)
+		return
+	}
+	s.attempts++
+	token, err := s.store.Login(r.Context(), body.Password)
+	if errors.Is(err, authority.ErrUnknownCredential) {
+		w.WriteHeader(401)
+		return
+	}
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	s.attempts = 0
+	setOwnerCookie(w, token)
+	w.WriteHeader(204)
+}
+
+type ownerAudit struct{}
+
+func (ownerAudit) Record(_ context.Context, e authority.AuditEvent) error {
+	slog.Info("owner authorization", "workspace", e.WorkspaceID, "decision", e.Decision)
+	return nil
+}
+
+func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if !s.trusted(r) || len(r.Header.Values("Authorization")) != 0 && r.URL.Path == "/owner/login" {
+		w.WriteHeader(403)
+		return
+	}
+	route := r.Method + " " + r.URL.Path
+	switch route {
+	case "GET /api/v1/health/live", "GET /api/v1/health/ready":
+		core.Handler(s.store.Pool).ServeHTTP(w, r)
+		return
+	case "GET /owner/":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(ownerHTML)
+		return
+	case "GET /owner/app.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(ownerJS)
+		return
+	case "POST /owner/login":
+		s.login(w, r)
+		return
+	case "GET /owner/sessions", "POST /owner/revoke":
+	default:
+		w.WriteHeader(404)
+		return
+	}
+	cookies := r.CookiesNamed(ownerCookie)
+	if len(cookies) != 1 || len(r.Header.Values("Authorization")) != 0 {
+		w.WriteHeader(401)
+		return
+	}
+	token := cookies[0].Value
+	ctx := r.Context()
+	event, err := authority.CheckEvent(ctx, s.store, ownerAudit{}, token, authority.Operation{WorkspaceID: s.store.Workspace.String(), Scope: authority.OwnerOnly}, time.Now())
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	if event.Decision != authority.Allowed {
+		w.WriteHeader(401)
+		return
+	}
+	if r.Method == "GET" {
+		sessions, err := s.store.Sessions(ctx)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"current": event.SessionID, "sessions": sessions, "csrf": csrf(token)})
+		return
+	}
+	if len(r.Header.Values("X-CSRF-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(csrf(token))) != 1 {
+		w.WriteHeader(403)
+		return
+	}
+	var input struct {
+		ID uuid.UUID `json:"id"`
+	}
+	if !readBody(w, r, &input) || input.ID == uuid.Nil {
+		w.WriteHeader(400)
+		return
+	}
+	current, err := uuid.Parse(event.SessionID)
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	err = s.store.Revoke(ctx, current, input.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		w.WriteHeader(404)
+		return
+	}
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	if input.ID == current {
+		setOwnerCookie(w, "")
+	}
+	w.WriteHeader(204)
+}

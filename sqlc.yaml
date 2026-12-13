@@ -7,6 +7,7 @@ sql:
       - internal/adapters/postgres/work.sql
       - internal/adapters/postgres/outbox.sql
       - internal/adapters/postgres/calendar.sql
+      - internal/adapters/postgres/owner.sql
     gen:
       go:
         package: postgres
