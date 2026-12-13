@@ -22,7 +22,7 @@ type ReportSource string
 
 const (
 	AgentReport       ReportSource = "agent_report"
-	LocalTest         ReportSource = "local_test"
+	LocalTest         ReportSource = "local_test_report"
 	OwnerConfirmation ReportSource = "owner_confirmation"
 	LegacyRecord      ReportSource = "legacy_record"
 )
@@ -44,11 +44,12 @@ type Subject struct {
 }
 
 type Observation struct {
-	Dimension  Dimension
-	Subject    Subject
-	ObservedAt time.Time
-	Digest     string
-	Outcome    Outcome
+	Dimension                 Dimension
+	Subject                   Subject
+	ObservedAt                time.Time
+	Digest                    string
+	ArtifactRef, SupersedesID string
+	Outcome                   Outcome
 }
 
 type Report struct {
