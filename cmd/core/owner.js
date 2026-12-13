@@ -19,6 +19,7 @@ if (zh) {
 }
 
 function signedOut() {
+  resetTrace();
   dismiss();
   devices.replaceChildren();
   sessions.replaceChildren();
@@ -229,6 +230,7 @@ function openSettings(action, heading, description, button, csrf, target) {
 
 function renderDevices(data,csrf) {
   const projects = new Map(data.projects.map(p => [p.id,p.key + ' · ' + p.name]));
+  bindTrace(projects,csrf);
   form.elements.project_id.replaceChildren(...Array.from(projects,([id,name])=>new Option(name,id)));
   add.hidden = !projects.size;
   add.onclick = () => openSettings('devices', t('Add a Codex device','添加 Codex 设备'),
@@ -271,3 +273,98 @@ function renderDevices(data,csrf) {
   }
 }
 run(load);
+
+let traceVersion = 0;
+function resetTrace() {
+  traceVersion++;
+  for (const id of ['trace-project','trace-ticket','trace-rows']) document.getElementById(id).replaceChildren();
+}
+function bindTrace(projects,csrf) {
+  resetTrace();
+  const project = document.getElementById('trace-project');
+  const ticket = document.getElementById('trace-ticket');
+  const rows = document.getElementById('trace-rows');
+  project.replaceChildren(...Array.from(projects,([id,label]) => new Option(label,id)));
+  const refresh = document.getElementById('trace-refresh');
+  async function show(list) {
+    const version = ++traceVersion;
+    if (list) ticket.replaceChildren();
+    rows.textContent = t('Loading evidence…','正在读取证据…');
+    if (!project.value) { rows.textContent = t('No project available','暂无项目'); return; }
+    const read = async body => {
+      const result = await request('evidence',body,csrf);
+      if (result.status===401 && version===traceVersion) signedOut();
+      if (!result.ok) throw Error();
+      return result.json();
+    };
+    try {
+      if (list) {
+        const items = await read({Project:project.value});
+        if (version!==traceVersion) return;
+        ticket.replaceChildren(...items.map(item => new Option(item.Label,item.ID)));
+      }
+      if (!ticket.value) { rows.textContent=t('No tickets yet','暂无任务'); return; }
+      const data = await read({Project:project.value,Ticket:ticket.value});
+      if (version===traceVersion) renderTrace(rows,data);
+    } catch {
+      if (version===traceVersion) rows.textContent=t('Evidence unavailable. Refresh to retry.','证据暂不可用，请刷新重试。');
+    }
+  }
+  project.onchange=()=>show(true);
+  ticket.onchange=()=>show(false);
+  refresh.onclick=()=>show(!ticket.value);
+}
+
+function renderTrace(rows,data) {
+  const missing=t('Missing','缺少记录');
+  rows.replaceChildren(element('small',t('Ticket ','任务 ')+data.Ticket));
+  const observations=data.Observations||[];
+  const steps=[...(data.Steps||[])];
+  for (const entry of observations) {
+    const s=entry.Observation.Subject;
+    if (!steps.some(x=>x.Snapshot===s.SnapshotID && x.Execution===s.ExecutionID))
+      steps.push({Snapshot:s.SnapshotID,Execution:s.ExecutionID,Digest:s.SnapshotSHA256});
+  }
+  if (!steps.length) steps.push({});
+  for (const step of steps) {
+    const panel=element('section',null,'trace-panel');
+    panel.append(element('strong',t('Snapshot','快照')),element('code',step.Snapshot||missing));
+    if (step.Digest) panel.append(element('small','SHA256 · '+step.Digest));
+    panel.append(element('strong',t('Execution','执行记录')),element('code',step.Execution||missing));
+    const entries=observations.filter(({Observation:{Subject:s}})=>s.SnapshotID===step.Snapshot && s.ExecutionID===step.Execution);
+    const commits=new Set(entries.map(e=>e.Observation.Subject.Commit));
+    if (!commits.size) commits.add('');
+    for (const sha of commits) {
+      const group=entries.filter(e=>e.Observation.Subject.Commit===sha);
+      if (sha) panel.append(element('code',group[0].Observation.Subject.Ref+' · '+sha,'trace-sha'));
+      for (const [dimension,name] of [['integration',t('Pull request','合并请求')],['checks','CI'],['acceptance',t('Acceptance','验收')],['deployment',t('Deployment','部署')],['runtime',t('Runtime','运行')]]) {
+        const line=element('div',null,'trace-line');
+        line.append(element('b',name));
+        const values=element('div');
+        const records=group.filter(e=>e.Observation.Dimension===dimension).reverse();
+        if (!records.length) values.append(element('span',missing,'trace-missing'));
+        for (const entry of records) {
+          const o=entry.Observation;
+          const detail=element('details');
+          const labels={unknown:t('Unknown','未知'),pass:t('Passed','通过'),fail:t('Failed','失败')};
+          detail.append(element('summary',(labels[o.Outcome]||labels.unknown)+' · '+entry.Source,'trace-'+o.Outcome));
+          detail.append(element('small',entry.ActorID+' · '+new Date(o.ObservedAt).toLocaleString()),
+            element('code',entry.ID+' · '+o.Digest));
+          if (o.PolicyRevision) detail.append(element('small',t('Policy revision ','规则版本 ')+o.PolicyRevision));
+          if (entry.Source==='provider_verified' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(pull|commit)\//.test(entry.ExternalID)) {
+            const link=element('a',entry.ExternalID.split('#')[0]);
+            link.href=link.textContent;
+            link.target='_blank';
+            link.rel='noopener noreferrer';
+            detail.append(link);
+          }
+          values.append(detail);
+        }
+        line.append(values);
+        panel.append(line);
+      }
+    }
+    rows.append(panel);
+  }
+  for(const old of data.Legacy||[]) rows.append(element('div',t('Legacy · Unverified','历史记录 · 未验证')+' · '+old.Collection+' #'+old.Ordinal+' · '+old.Digest,'trace-old'));
+}

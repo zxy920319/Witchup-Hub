@@ -41,6 +41,18 @@ select{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid 
 #settings-error{color:#982e2e}
 #issued{font:14px monospace}
 [hidden]{display:none!important}
+#trace-rows{overflow-wrap:anywhere}
+.trace-panel{background:#f8fbfa;border:1px solid #d5e0dc;border-radius:14px;padding:16px;margin-top:12px}
+.trace-panel code{display:block;font:13px/1.6 ui-monospace,monospace;margin:4px 0 8px}
+.trace-sha{padding:10px;background:#e6f1ec;border-radius:8px}
+.trace-line{border-top:1px solid #d5e0dc;display:grid;grid-template-columns:30% minmax(0,1fr);gap:10px;padding:10px 0;font-size:.92rem}
+.trace-line summary{cursor:pointer;min-height:32px}
+.trace-missing{color:#5d6e69;font-style:italic}
+.trace-pass,.trace-line a{color:#086956}
+.trace-fail{color:#942e25}
+.trace-unknown{color:#86510a}
+.trace-old{padding:12px;margin:12px 0;background:#fcf2db;color:#69490d;border-radius:10px;font-size:.9rem}
+@media(max-width:520px){.trace-line{grid-template-columns:1fr;gap:4px}}
 </style>
 <script src="/owner/app.js" defer></script>
 </head>
@@ -61,6 +73,14 @@ select{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid 
 <button id="add" data-zh="添加设备">Add device</button></header>
 <p data-zh="单独管理每台设备的 Codex 访问权限。退出浏览器不会撤销设备授权。">Manage Codex access separately for each device. Signing out of a browser keeps device access active.</p>
 <div id="devices"></div>
+</section>
+<section class="devices" aria-labelledby="trace-title">
+<header><h2 id="trace-title" data-zh="任务证据">Ticket evidence</h2>
+<button class="secondary" id="trace-refresh" data-zh="查看证据">View evidence</button></header>
+<p data-zh="按快照、执行记录和提交查看证据。展开状态可查看来源和时间。">Follow a snapshot through execution and delivery. Expand each status for its source and time.</p>
+<label><span data-zh="证据项目">Evidence project</span><select id="trace-project"></select></label>
+<label><span data-zh="任务">Ticket</span><select id="trace-ticket"></select></label>
+<div id="trace-rows" aria-live="polite"></div>
 </section>
 <dialog id="settings-modal" aria-labelledby="dialog-title">
 <h2 id="dialog-title"></h2>

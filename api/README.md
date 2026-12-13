@@ -483,3 +483,9 @@ GitHub integration observations retain the provider merge SHA for matching rewri
 Compare a verified canonical mirror tip against the previous successful checkpoint with App.Changes. StageChanges records first-parent commits by project, binding revision and SHA. Advance the checkpoint only after staging succeeds. If the provider truncates a comparison, use smaller verified intervals. A history rewrite requires review. Changes matches trusted integration evidence on branch, revision, SHA and PR when available. Owner decisions take precedence. Owners.Triage requires an active session and reason to link a ticket or dismiss a change. Neither path edits specifications.
 
 Migration 00015 appends detections and decisions separately. Export both tables before rolling back. Repeated polls retain prior decisions.
+
+### Ticket evidence (WU-045)
+
+On the signed-in Owner page, choose a project under Ticket evidence and select View evidence. Choose a ticket to inspect snapshots, execution IDs and commit-specific PR, CI, acceptance, deployment and runtime records. Expand a status for its source and digest. Missing indicates no matching observation. Unknown is a recorded inconclusive result. Imported references remain unverified.
+
+POST /owner/evidence requires the existing session and CSRF header. Send Project and optionally Ticket UUIDs to list choices or retrieve the trace. The Windows CLI command witchup evidence accepts the same ticket_id JSON input as context over POST /remote/v1/evidence with project read scope and native session binding. The response includes provenance, evidence.Steps, Observations, Missing and Legacy. A progress report returns agent_report and cannot create verified checks. No schema changes. Roll back the client and endpoint together.

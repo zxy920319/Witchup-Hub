@@ -20,7 +20,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
-	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "status": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport}[action]
+	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport}[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -91,6 +91,28 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Ticket = &in.Ticket
 	target := db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}
+	if action == "evidence" {
+		trace, err := q.Trace(ctx, workspace, in.Project, in.Ticket)
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Evidence, err = json.Marshal(trace)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Provenance = "ledger"
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	if action == "report" {
+		out.Provenance = "agent_report"
+	}
 	if action == "context" {
 		current, err := q.RemoteContext(ctx, target)
 		if errors.Is(err, pgx.ErrNoRows) {

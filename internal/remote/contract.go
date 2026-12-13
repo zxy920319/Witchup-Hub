@@ -22,15 +22,17 @@ type Request struct {
 }
 
 type Response struct {
-	LocalPath string          `json:"local_path,omitempty"`
-	Provider  string          `json:"provider,omitempty"`
-	Busy      bool            `json:"busy,omitempty"`
-	Session   uuid.UUID       `json:"session_id"`
-	Device    uuid.UUID       `json:"device_id"`
-	Ticket    *uuid.UUID      `json:"ticket_id,omitempty"`
-	State     string          `json:"state,omitempty"`
-	Version   int64           `json:"row_version,omitempty"`
-	Snapshot  *uuid.UUID      `json:"snapshot_id,omitempty"`
-	Context   json.RawMessage `json:"context,omitempty"`
-	Execution *uuid.UUID      `json:"execution_id,omitempty"`
+	Evidence   json.RawMessage `json:"evidence,omitempty"`
+	Provenance string          `json:"provenance,omitempty"`
+	LocalPath  string          `json:"local_path,omitempty"`
+	Provider   string          `json:"provider,omitempty"`
+	Busy       bool            `json:"busy,omitempty"`
+	Session    uuid.UUID       `json:"session_id"`
+	Device     uuid.UUID       `json:"device_id"`
+	Ticket     *uuid.UUID      `json:"ticket_id,omitempty"`
+	State      string          `json:"state,omitempty"`
+	Version    int64           `json:"row_version,omitempty"`
+	Snapshot   *uuid.UUID      `json:"snapshot_id,omitempty"`
+	Context    json.RawMessage `json:"context,omitempty"`
+	Execution  *uuid.UUID      `json:"execution_id,omitempty"`
 }
