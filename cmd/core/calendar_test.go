@@ -68,6 +68,7 @@ func TestCalendarBrowser(t *testing.T) {
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: v.workspace, ID: v.project, ProjectKey: "DEMO", Name: "Calendar", DefaultTicketType: "general"})
 	must(err)
+	t.Run("feeds", func(t *testing.T) { testFeed(t, ctx, v) })
 	id := uuid.New()
 	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: v.workspace, ProjectID: v.project, ID: id}))
 	for _, name := range []string{"calendar.html", "calendar.css", "assets/calendar.js"} {

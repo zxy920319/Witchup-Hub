@@ -87,6 +87,9 @@ func rowFor(i db.CalendarItem) calendarRow {
 }
 
 func (v calendarView) list(ctx context.Context, from time.Time, days int) ([]calendarRow, error) {
+	return v.scopedList(ctx, from, days, nil)
+}
+func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, allow func(uuid.UUID, bool) bool) ([]calendarRow, error) {
 	q := db.New(v.pool)
 	end := from.AddDate(0, 0, days)
 	start, stop := pgtype.Timestamp{Time: from, Valid: true}, pgtype.Timestamp{Time: end, Valid: true}
@@ -97,6 +100,9 @@ func (v calendarView) list(ctx context.Context, from time.Time, days int) ([]cal
 	}
 	rows := make([]calendarRow, 0, len(singles))
 	for _, item := range singles {
+		if allow != nil && !allow(item.ID, item.ProjectID.Valid) {
+			continue
+		}
 		rows = append(rows, rowFor(item))
 	}
 	series, err := q.CalendarSeries(ctx, db.CalendarSeriesParams{WorkspaceID: v.workspace, OwnerID: v.owner, ProjectID: project, WindowEnd: stop, WindowStart: start})
@@ -104,6 +110,9 @@ func (v calendarView) list(ctx context.Context, from time.Time, days int) ([]cal
 		return nil, err
 	}
 	for _, item := range series {
+		if allow != nil && !allow(item.ID, item.ProjectID.Valid) {
+			continue
+		}
 		scope := db.SeriesScope{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: item.ID}
 		slots, err := scope.Agenda(ctx, v.pool, from, days)
 		if err != nil {
@@ -144,6 +153,9 @@ func (v calendarView) list(ctx context.Context, from time.Time, days int) ([]cal
 			row.Status = slot.Status
 			rows = append(rows, row)
 		}
+	}
+	if allow != nil {
+		return rows, nil
 	}
 	tickets, err := v.pool.Query(ctx, `SELECT id,row_version,due_date,state FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND state<>'cancelled' AND (due_date IS NULL OR (due_date >= $3 AND due_date < $4)) ORDER BY id`, v.workspace, v.project, from, end)
 	if err != nil {

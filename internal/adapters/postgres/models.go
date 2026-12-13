@@ -92,6 +92,17 @@ type CalendarDeliveryAttempt struct {
 	Receipt    string
 }
 
+type CalendarFeed struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	ID          uuid.UUID
+	ProjectID   pgtype.UUID
+	ItemID      pgtype.UUID
+	Verifier    []byte
+	CreatedAt   pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
+}
+
 type CalendarItem struct {
 	WorkspaceID uuid.UUID
 	OwnerID     uuid.UUID
