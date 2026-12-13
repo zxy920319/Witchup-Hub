@@ -58,6 +58,21 @@ func testFeed(t *testing.T, ctx context.Context, v calendarView) {
 		t.Fatal(err)
 	}
 	read("invalid", "calendar.ics", 401)
+	for _, code := range []int{401, 200, 403} {
+		req := httptest.NewRequest("GET", "https://core.test/feeds/calendar.ics", nil)
+		req.URL.Scheme, req.URL.Host = "", ""
+		if code != 401 {
+			req.SetBasicAuth("witchup", grant.Token)
+		}
+		if code == 403 {
+			req.Method = "POST"
+		}
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, req)
+		if w.Code != code || code == 401 && !strings.Contains(w.Header().Get("WWW-Authenticate"), "Basic") {
+			t.Fatal(w.Code)
+		}
+	}
 	before := read(grant.Token, "calendar.ics", 200)
 	if strings.Contains(before, "private") || strings.Count(before, "BEGIN:VEVENT") != 2 {
 		t.Fatal("scope")
