@@ -453,3 +453,9 @@ Migration 00014 adds an append-only ledger. LegacyEvidence reads original import
 Bind githubapp.Integration on the server to the ticket PR number, reviewed full SHA, resolved target and pre-merge target SHA. Verify the selected repository, merged PR, exact head and branch, returned commit and current target reachability. A merge requires both parents in order. Squash requires a new single-parent result on the pinned base. Rebase requires a linear comparison from that base containing the PR commit count. A single rewritten commit can have identical squash and rebase topology. The configured method identifies the rule applied, without attesting which UI button was pressed.
 
 An unavailable read produces unknown. Revalidate a moved base before retrying. No remote write or database migration is involved. Removing the verifier leaves existing observations intact.
+
+### CI evidence (WU-040)
+
+GitHub Checks requires a server-pinned head and policy revision. Bind required run names to App IDs and commit status contexts to creator IDs. Only completed success on the exact commit satisfies a run. The newest status per context wins. Missing, ambiguous, pending, skipped, incomplete or unavailable results cannot satisfy a policy. The first 100 status records are inspected. Older contexts outside that window remain unknown. Evidence stores the policy revision, commit link and digest. Local reports and manual confirmations cannot become provider results.
+
+No migration is required. Removing the verifier leaves existing observations readable.

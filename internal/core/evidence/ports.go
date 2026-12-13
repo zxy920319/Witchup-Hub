@@ -49,6 +49,7 @@ type Observation struct {
 	ObservedAt                time.Time
 	Digest                    string
 	ArtifactRef, SupersedesID string
+	PolicyRevision            uint64 `json:",omitempty"`
 	Outcome                   Outcome
 }
 
