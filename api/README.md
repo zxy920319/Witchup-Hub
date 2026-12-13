@@ -489,3 +489,11 @@ Migration 00015 appends detections and decisions separately. Export both tables 
 On the signed-in Owner page, choose a project under Ticket evidence and select View evidence. Choose a ticket to inspect snapshots, execution IDs and commit-specific PR, CI, acceptance, deployment and runtime records. Expand a status for its source and digest. Missing indicates no matching observation. Unknown is a recorded inconclusive result. Imported references remain unverified.
 
 POST /owner/evidence requires the existing session and CSRF header. Send Project and optionally Ticket UUIDs to list choices or retrieve the trace. The Windows CLI command witchup evidence accepts the same ticket_id JSON input as context over POST /remote/v1/evidence with project read scope and native session binding. The response includes provenance, evidence.Steps, Observations, Missing and Legacy. A progress report returns agent_report and cannot create verified checks. No schema changes. Roll back the client and endpoint together.
+
+### Read-only calendar subscriptions (WU-052)
+
+Migration 00016 adds hashed subscription credentials to Owner mode. An authenticated Owner sends POST /owner/feeds with the session CSRF header and one UUID field, Project for its linked entries or Item for one personal item or series. Store the returned token immediately in the consumer's protected configuration. Revoke with the Revoke field containing the grant ID. The raw token is returned only at issuance. Use a separate grant per consumer.
+
+GET /feeds/calendar.ics and GET /feeds/agenda require HTTPS with the calendar bearer credential in the Authorization header. Cookies and query strings are rejected. Never put tokens in URLs or access logs. The feed covers seven past and 91 upcoming civil dates relative to UTC midnight. It excludes ticket metadata and unrelated personal entries. Recurrences expand to separate events identified by series and original recurrence date. Changes increment SEQUENCE. Completed and skipped slots are cancelled. UTC instants follow the local DST rules and all-day ends are exclusive. Agenda generated_at is the generation time. Consumer refresh latency is measured separately in WU-054.
+
+Disable subscriptions before downgrading. Dropping the migration removes grants and requires reissuing them. No existing delivery path is switched.
