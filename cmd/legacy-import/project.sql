@@ -46,7 +46,8 @@ WITH RECURSIVE cards AS (
 )
 INSERT INTO ticket_work (workspace_id,project_id,id,row_version,assignment_epoch,state)
 SELECT workspace_id,project_id,id,version,epoch,
-       CASE WHEN active IS NOT NULL THEN 'blocked'
+       CASE WHEN state='cancelled' THEN 'cancelled'
+            WHEN active IS NOT NULL THEN 'blocked'
             WHEN effective AND state IN ('todo','backlog') AND s.id IS NOT NULL THEN 'in_progress'
             ELSE state END
 FROM cards LEFT JOIN started s USING(workspace_id,project_id,id);

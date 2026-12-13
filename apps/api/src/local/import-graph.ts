@@ -10,8 +10,8 @@ export type ImportGraph={projects:Map<string,RecordValue>;tickets:Map<string,Rec
 const invalid=(field:string):never=>{throw new CommandError(422,'VALIDATION_FAILED',{field:field.slice(0,200)});};
 const mismatch=(field:string):never=>{throw new CommandError(422,'CHECKSUM_MISMATCH',{field:field.slice(0,200)});};
 /** Validate persisted facts and historical versions; never mistake today's scope for an old snapshot's scope. */
-export function validateImportGraph(p:ExportPayload,resolveClaim?:import("./export-derived.ts").ClaimResolver):ImportGraph{
- validateImportStructure(p);
+export function validateImportGraph(p:ExportPayload,resolveClaim?:import("./export-derived.ts").ClaimResolver,cancelledRuns?:ReadonlySet<string>):ImportGraph{
+ validateImportStructure(p,cancelledRuns);
  function index(collection:string,key='id',aliases=false){const map=new Map<string,RecordValue>();for(const row of p[collection]!){const id=String(row[key]);if(map.has(id)){if(aliases&&contentHash(map.get(id))===contentHash(row))continue;invalid(collection+'.'+key);}map.set(id,row);}return map;}
  const projects=index('projects'),nodes=index('nodes'),tickets=index('tickets'),specs=index('specs'),instructions=index('instructions','project_id'),agents=index('agents'),sessions=index('sessions'),principals=index('principals'),workspaces=index('workspaces'),attachments=index('attachments'),retros=index('retrospectives'),candidates=index('knowledge_candidates'),snapshots=index('contexts'),executions=index('executions'),completions=index('completions'),closures=index('closures'),confirmations=index('confirmations'),decisions=index('decisions'),sources=index('spec_import_sources'),requests=index('provider_requests'),effects=index('provider_effects'),deliveries=index('deliveries');
  const primaryMaps=[projects,nodes,tickets,specs,agents,sessions,attachments,retros,candidates,snapshots,executions,completions,closures,confirmations,decisions,sources,requests,effects],global=new Set<string>();
