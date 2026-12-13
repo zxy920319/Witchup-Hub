@@ -11,6 +11,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/zxy920319/witchup/internal/core/executioncontext"
+	"github.com/zxy920319/witchup/internal/core/repository"
 )
 
 var (
@@ -67,6 +68,7 @@ type Classification struct {
 }
 
 type Ticket struct {
+	WorkBranch                   string
 	ID, Key, Title, Description  string
 	ParentID, ClassificationID   string
 	Kind                         Kind
@@ -244,7 +246,7 @@ func (p *Project) addTicket(input Ticket) (Ticket, error) {
 	if p.details.Archived {
 		return Ticket{}, ErrArchived
 	}
-	if input.ID == "" || !validName(input.Title) {
+	if input.ID == "" || !validName(input.Title) || (input.WorkBranch != "" && !repository.ValidBranch(input.WorkBranch)) {
 		return Ticket{}, ErrInvalid
 	}
 	if _, found := p.tickets[input.ID]; found {

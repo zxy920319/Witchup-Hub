@@ -412,3 +412,26 @@ and second client read the same snapshot, race the same claim, verify a
 single version change and replay the winning request. A stale write fails.
 The second agent retains access after the Windows device is revoked. This
 test does not exercise production routing or deploy Core to the peer.
+
+## GitHub repository identity (WU-036, SOT-01/02)
+
+Migration 00013 stores immutable project binding revisions. No local checkout,
+Git config or import alias creates a remote binding. An absent row means
+REPOSITORY_UNBOUND. Only an authorized server-side configuration change can
+call BindRepository, using trusted GitHub metadata obtained before entering
+the transaction. Validate the HTTPS URL against that observation and compare
+the expected revision (zero for first registration). An identical retry at
+the current revision is a no-op. A rename retains both the internal binding
+ID and numeric GitHub ID. A different GitHub ID is rejected even if the name
+matches. Wrong project, branch, method or revision cannot satisfy a pinned
+target. Down drops binding history. Restore a verified backup before relying
+on any previously recorded evidence.
+
+RepositoryTarget resolves the nearest ancestor work branch, falling back to
+the project's canonical branch. A ticket's own work branch only affects its
+descendants. The snapshot pins the branch and revision and includes github_id
+as a decimal string for new bindings. Older snapshots omit that optional field
+and retain their original serialized form. Re-resolve and compare before
+acceptance. A moved target invalidates pending checks without editing history.
+Witchup owns the intended configuration. GitHub observations and CI results
+must still be obtained separately.

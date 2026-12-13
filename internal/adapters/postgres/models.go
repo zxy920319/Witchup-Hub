@@ -361,6 +361,18 @@ type RemoteProgress struct {
 	RecordedAt  pgtype.Timestamptz
 }
 
+type RepositoryBinding struct {
+	WorkspaceID     uuid.UUID
+	ProjectID       uuid.UUID
+	BindingID       uuid.UUID
+	Revision        int64
+	GithubID        int64
+	FullName        string
+	CanonicalBranch string
+	MergeMethod     string
+	RecordedAt      pgtype.Timestamptz
+}
+
 type Retrospective struct {
 	WorkspaceID uuid.UUID
 	ProjectID   uuid.UUID
