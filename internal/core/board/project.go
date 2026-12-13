@@ -95,6 +95,7 @@ type Event struct {
 }
 
 type Project struct {
+	policies        map[Preset]Policy
 	details         Details
 	classifications map[string]Classification
 	tickets         map[string]Ticket
