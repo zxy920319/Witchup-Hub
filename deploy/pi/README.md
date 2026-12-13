@@ -6,19 +6,21 @@ From the repository root on a build machine with Go 1.26.8, Node 24, npm and Doc
 
 Use Linux and Compose v2. The current Pi 4 uses microSD by Owner decision. Check `findmnt -T "$PI_ROOT"` and the underlying device before startup. Keep PostgreSQL durability enabled and verify [daily encrypted backups](RECOVERY.md). If moving data to an external drive, require its mount before Docker starts. Never create an empty replacement when an expected volume is missing. Use a new directory outside the checkout for each environment. Use the root compose.yaml only for development. Do not mount its data, secrets or .env into this stack.
 
-Set IMAGE, PI_ROOT (absolute), PI_WORKSPACE (UUID matching the intended workspace) PI_PROJECT (active project UUID in that workspace) and PI_ORIGIN (for example https://device.example.ts.net:9443). Keep the environment file outside Git. Set up these paths under PI_ROOT with restricted parent traversal.
+Set IMAGE, PI_ROOT (absolute), PI_WORKSPACE (UUID matching the intended workspace) PI_PROJECT (active project UUID in that workspace), PI_ORIGIN (for example https://device.example.ts.net:9443) and PI_TAILSCALE_USER_ID (the verified decimal UserID from the owner device in tailscale status --json). Keep the environment file outside Git. Set up these paths under PI_ROOT with restricted parent traversal.
 
 * postgres/ is an empty data directory owned by uid 70, mode 0700. Existing databases require a verified restore or migration plan.
 * admin is a random database admin password file readable only by uid 70. The app gets no admin secret. PostgreSQL uses peer authentication over a private socket volume, accepts no TCP, and maps uid 65534 to the non-superuser nobody. Never share the socket volume or Docker access with other services.
 * secrets/device/ must be a dedicated 0700 directory owned by uid 65534 with exactly two independent random 32-byte binary files, verifier.key and signing.key (0400, uid 65534). Preserve them across restarts. Never mount the recovery key or import a Windows verifier. Reissue project-scoped grants in the owner UI.
 * tls/cert.pem and tls/key.pem are a matching certificate chain and private key for the Tailscale DNS name, readable by Core uid 65534. Restrict key access and renew the certificate before expiry, then restart Core.
 
-From this directory, with those five non-secret variables exported, use:
+From this directory, with those six non-secret variables exported, use:
 
 ```sh
 docker compose config -q
 docker compose up -d --wait db
 docker compose run --rm --no-deps core migrate
+# Only for an unenrolled owner after verifying the workspace and import
+docker compose run --rm --no-deps core bootstrap-owner </dev/null
 docker compose up -d --wait core
 docker compose exec -T core /core healthcheck
 ```
@@ -31,7 +33,7 @@ POST /remote/v1/complete (CLI complete) requires execution:complete, ticket_id, 
 
 ### Owner board and installation
 
-After login at `/owner/`, choose Open board (`/app/#board`), Open calendar or Install Witchup (`/app/#install`). Use the install button in a supported browser. Safari users can use Share → Add to Home Screen. The existing app identity, calendar launch URL and offline calendar drafts are preserved. The board requires network access. Only the public shell is cached.
+After automatic Tailscale sign-in at `/owner/`, choose Open board (`/app/#board`), Open calendar or Install Witchup (`/app/#install`). Use the install button in a supported browser. Safari users can use Share → Add to Home Screen. The existing app identity, calendar launch URL and offline calendar drafts are preserved. The board requires network access. Only the public shell is cached.
 
 With PI_PROJECT configured, the owner can browse active projects in the authorized workspace, search tickets, inspect parent and child relationships and add a title to the selected project's To do column. Imported metadata is read from the immutable archive and state from ticket_work. Captures are new work with a UUID, without an assigned agent or historical ticket number. This interface does not expose agent actions or acceptance decisions.
 
@@ -41,6 +43,12 @@ Migrations run explicitly against the selected database. Before upgrades take a 
 
 ## Tailnet only
 
-Check `tailscale serve status` and `tailscale funnel status`. Choose an unused tailnet-only port permitted by the ACL. Do not replace an existing route. After approval, for port 9443 run `tailscale serve --bg --tcp=9443 tcp://127.0.0.1:29457`. Use raw TCP so Core handles TLS, Host and origin checks. Confirm the new port is tailnet-only, test /api/v1/health/ready and /owner/ over HTTPS from an allowed peer, and check that no public route points to this listener. Never use Funnel for Core.
+The Pi profile requires a single numeric Tailscale user ID. On a new deployment bootstrap-owner creates the required database binding with a discarded random secret. On upgrades retain the existing row. Its old password cannot be used in this mode. Check the owner ID on a trusted device before changing it. Keep the unprivileged container user, read-only socket directory and host networking. Do not grant the service account Tailscale operator rights.
 
-Remove only this new mapping with `tailscale serve --tcp=9443 off`. Stop this stack with `docker compose down`, retaining the SSD and volumes. Before new writes, revert to the verified previous image and matching backup if needed. After new writes freeze both sides and reconcile the delta before any rollback. Never enable two production writers.
+Core terminates HTTPS on the origin port bound to Linux tailscale0. Reserve that port in the tailnet policy. Remove only the previous Witchup TCP forwarding rule after checking its target, for example `tailscale serve --tcp=9443 off` for the old 127.0.0.1:29457 target. Never enable Funnel for Witchup. The loopback health listener cannot serve the owner UI. Keep certificate renewal in place.
+
+Core uses the local tailscaled WhoIs API on each browser request. Only an untagged node with the configured owner ID and matching peer address can sign in. Browser requests need the same identity even with a valid cookie. Opening the app renews the browser session automatically. Ending a session clears it but cannot revoke a device. Remove a lost device in Tailscale. CLI grants and feed credentials remain independent.
+
+Verify `ss -ltn` shows the private port on %tailscale0. From the owner device open /app/#board and /owner/ in a clean browser and reload. Check the password endpoint is unavailable and that a different identity cannot use the owner UI. Check CLI status separately. If identity validation fails check tailscaled, the local socket, the configured ID, device tags and certificate. Keep the listener private during recovery.
+
+Stop this stack with `docker compose down`, retaining the SSD and volumes. Before new writes, revert to the verified previous image and matching backup if needed. After new writes freeze both sides and reconcile the delta before any rollback. Never enable two production writers.

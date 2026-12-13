@@ -300,6 +300,7 @@ func TestOwnerSessions(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Tailscale owner", func(t *testing.T) { testTailnetSession(t, h) })
 	_, err = provider.DownTo(ctx, 0)
 	must(err)
 }

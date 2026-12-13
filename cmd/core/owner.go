@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
@@ -38,6 +39,7 @@ var ownerHTML []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	tailnet      *tailnetOwner
 	app          *installedCalendar
 	keys         db.DeviceKeys
 	store        db.Owners
@@ -67,6 +69,13 @@ func bootstrapOwner(ctx context.Context) error {
 		return err
 	}
 	defer store.Pool.Close()
+	if raw, ok := os.LookupEnv("WITCHUP_OWNER_TAILSCALE_ID"); ok {
+		if _, err := newTailnetOwner(raw); err != nil {
+			return err
+		}
+		// Existing schema requires a verifier row. Never accept or retain an input password.
+		return store.Bootstrap(ctx, rand.Text())
+	}
 	info, err := os.Stdin.Stat()
 	if err != nil || info.Mode()&os.ModeCharDevice != 0 {
 		return errors.New("provide the initial owner password through redirected standard input")
@@ -218,6 +227,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.remote(w, r)
 		return
 	}
+	if s.tailnet != nil && !s.tailnet.allows(r) {
+		w.WriteHeader(403)
+		return
+	}
 	if s.shell(w, r) {
 		return
 	}
@@ -232,6 +245,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "GET /owner/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if s.tailnet != nil {
+			_, _ = w.Write(s.tailnetPage())
+			return
+		}
 		_, _ = w.Write(ownerHTML)
 		return
 	case "GET /owner/app.js":
@@ -239,6 +256,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(ownerJS)
 		return
 	case "POST /owner/login":
+		if s.tailnet != nil {
+			w.WriteHeader(404)
+			return
+		}
 		s.login(w, r)
 		return
 	case "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
@@ -249,16 +270,33 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cookies := r.CookiesNamed(ownerCookie)
-	if len(cookies) != 1 || len(r.Header.Values("Authorization")) != 0 {
+	auto := s.tailnet != nil && route == "GET /owner/sessions" && single(r, "Sec-Fetch-Site", "same-origin") && single(r, "Sec-Fetch-Dest", "empty")
+	if len(cookies) > 1 || len(cookies) == 0 && !auto || len(r.Header.Values("Authorization")) != 0 {
 		w.WriteHeader(401)
 		return
 	}
-	token := cookies[0].Value
+	var token string
+	if len(cookies) == 1 {
+		token = cookies[0].Value
+	}
 	ctx := r.Context()
 	event, err := authority.CheckEvent(ctx, s.store, ownerAudit{}, token, authority.Operation{WorkspaceID: s.store.Workspace.String(), Scope: authority.OwnerOnly}, time.Now())
 	if err != nil {
 		w.WriteHeader(503)
 		return
+	}
+	if auto && event.Decision != authority.Allowed {
+		token, err = s.store.OpenBrowserSession(ctx)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		event, err = authority.CheckEvent(ctx, s.store, ownerAudit{}, token, authority.Operation{WorkspaceID: s.store.Workspace.String(), Scope: authority.OwnerOnly}, time.Now())
+		if err != nil || event.Decision != authority.Allowed {
+			w.WriteHeader(503)
+			return
+		}
+		setOwnerCookie(w, token)
 	}
 	if event.Decision != authority.Allowed {
 		w.WriteHeader(401)

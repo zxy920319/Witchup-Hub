@@ -52,10 +52,16 @@ services:
       WITCHUP_OWNER_WORKSPACE: ${PI_WORKSPACE:?explicit workspace UUID}
       WITCHUP_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
       WITCHUP_OWNER_CERT: /tls/cert.pem
+      WITCHUP_OWNER_TAILSCALE_ID: ${PI_TAILSCALE_USER_ID:?verified numeric owner ID}
       WITCHUP_OWNER_KEY: /tls/key.pem
       WITCHUP_DEVICE_KEYS: /device-keys
     volumes:
       - socket:/var/run/postgresql:ro
+      - type: bind
+        source: /var/run/tailscale
+        target: /var/run/tailscale
+        read_only: true
+        bind: {create_host_path: false}
       - type: bind
         source: ${PI_ROOT}/secrets/device
         target: /device-keys

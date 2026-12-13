@@ -79,10 +79,16 @@ func (s Owners) Login(ctx context.Context, password string) (string, error) {
 	if err != nil || !hmac.Equal(derived, c.PasswordHash) {
 		return "", authority.ErrUnknownCredential
 	}
+	return s.OpenBrowserSession(ctx)
+}
+
+// OpenBrowserSession requires the caller to have verified the owner identity.
+func (s Owners) OpenBrowserSession(ctx context.Context) (string, error) {
+	q := New(s.Pool)
 	b := make([]byte, 32)
 	rand.Read(b)
 	token := base64.RawURLEncoding.EncodeToString(b)
-	_, err = q.openOwnerSession(ctx, openOwnerSessionParams{WorkspaceID: s.Workspace, ID: uuid.New(), Verifier: sessionDigest(token)})
+	_, err := q.openOwnerSession(ctx, openOwnerSessionParams{WorkspaceID: s.Workspace, ID: uuid.New(), Verifier: sessionDigest(token)})
 	if err != nil {
 		return "", err
 	}
