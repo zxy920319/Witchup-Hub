@@ -22,6 +22,14 @@ docker compose up -d --wait core
 docker compose exec -T core /core healthcheck
 ```
 
+### Owner board and installation
+
+After login at `/owner/`, choose Open board (`/app/#board`), Open calendar or Install Witchup (`/app/#install`). Use the install button in a supported browser. Safari users can use Share → Add to Home Screen. The existing app identity, calendar launch URL and offline calendar drafts are preserved. The board requires network access. Only the public shell is cached.
+
+With PI_PROJECT configured, the owner can browse active projects in the authorized workspace, search tickets, inspect parent and child relationships and add a title to the selected project's To do column. Imported metadata is read from the immutable archive and state from ticket_work. Captures are new work with a UUID, without an assigned agent or historical ticket number. This interface does not expose agent actions or acceptance decisions.
+
+The private owner session API returns JSON arrays from GET /app/board (ID, Name) and GET /app/board/{project UUID} (ID, Parent, Key, Title, State, Description). POST /app/board requires the same origin, session cookie, X-CSRF-Token and application/json with ID (fresh UUID), Project (UUID), Title (1–200 characters). Retry uncertain saves with the same body. Matching retries return 204. Conflicting reuse returns 409. Never enable writes during read-only rehearsal. Migration 00017 refuses downgrade with captures present. Retain the schema when rolling back the binary and reconcile all new writes before restoring any older backup.
+
 Migrations run explicitly against the selected database. Before upgrades take a verified backup and stop writers. Import or provision the authorized workspace and owner separately before enrollment. Do not run bootstrap against an unverified target. A healthy endpoint checks connectivity, not completed data import.
 
 ## Tailnet only
