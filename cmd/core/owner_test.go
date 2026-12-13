@@ -222,23 +222,29 @@ func TestOwnerSessions(t *testing.T) {
 
 	if os.Getenv("WITCHUP_TEST_OWNER_BROWSER") == "1" {
 		t.Run("independent browsers", func(t *testing.T) {
+			_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: uuid.New(), ProjectKey: "HOME", Name: "Home", DefaultTicketType: "general"})
+			if err != nil {
+				t.Fatal(err)
+			}
 			server := httptest.NewUnstartedServer(nil)
 			origin := "https://" + server.Listener.Addr().String()
 			handler, err := ownerHandler(store, origin, "")
 			if err != nil {
 				t.Fatal(err)
 			}
+			handler.keys = testKeys{}
 			server.Config.Handler = handler
 			server.StartTLS()
 			defer server.Close()
 			cmd := exec.CommandContext(ctx, "node", "owner.browser.mjs")
 			cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin}
-			for _, name := range []string{"PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
+			for _, name := range []string{"WITCHUP_TEST_SETTINGS_SHOTS", "PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
 				if value, ok := os.LookupEnv(name); ok {
 					cmd.Env = append(cmd.Env, name+"="+value)
 				}
 			}
 			cmd.Stdin = strings.NewReader(password)
+			cmd.Stderr = os.Stderr
 			if err := cmd.Run(); err != nil {
 				t.Fatal("browser verification failed", err)
 			}

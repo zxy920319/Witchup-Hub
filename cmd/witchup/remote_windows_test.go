@@ -72,9 +72,10 @@ func TestRemoteWindows(t *testing.T) {
 	line, err := reader.ReadBytes('\n')
 	must(err)
 	var data struct {
-		Project, Ticket uuid.UUID
-		Token           string
-		Cert            []byte
+		Project, Ticket, Race uuid.UUID
+		Peer                  string
+		Token                 string
+		Cert                  []byte
 	}
 	if json.Unmarshal(line, &data) != nil || data.Token == "" {
 		t.Fatal("fixture setup failed", strings.HasPrefix(string(line), "--- FAIL"))
@@ -110,6 +111,10 @@ func TestRemoteWindows(t *testing.T) {
 	call("", "", "config", origin, data.Project.String(), cert)
 	login := call(data.Token, "", "login")
 	session := profile{Origin: origin, Native: native, Roots: data.Cert, Token: data.Token, Project: data.Project}
+	other := session
+	other.Token = data.Peer
+	peer := secondClient(t, ctx, other)
+	raceClaims(t, session.call, peer, data.Race)
 	binding, err := session.call("resume-check", remote.Request{})
 	must(err)
 	if binding.Busy || binding.Session != login.Session || binding.Device != login.Device || binding.LocalPath != dir || binding.Provider != "codex" {
@@ -173,6 +178,12 @@ func TestRemoteWindows(t *testing.T) {
 		t.Fatal("failed revocation or duplicate report")
 	}
 	call("", "401", "status")
+	alive, err := peer("status", remote.Request{})
+	must(err)
+	if alive.Device == login.Device || alive.Device == uuid.Nil {
+		t.Fatal("peer lost after targeted revocation")
+	}
+	t.Log("Independent peer remained authorized after Windows revocation")
 	input["summary"] = "test progress"
 	invoke("report", "401")
 	_, err = fmt.Fprintln(stdin, "done")

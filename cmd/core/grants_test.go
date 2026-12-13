@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -32,6 +33,13 @@ func testGrants(t *testing.T, ctx context.Context, h *ownerServer, cookie *http.
 	q := db.New(h.store.Pool)
 	_, err := q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "TEST", Name: "Test", DefaultTicketType: "general"})
 	must(err)
+	call("devices", nil, "", "", "", 401)
+	call("devices", cookie, "", "", "Bearer fixture", 401)
+	call("devices", cookie, "{}", "", "", 403)
+	call("devices", cookie, "{}", csrf, "", 400)
+	unknown, err := json.Marshal(db.Enrollment{Project: uuid.New(), Label: "Other", Profile: "default", Native: uuid.NewString(), Path: "opaque", Branch: "main"})
+	must(err)
+	call("devices", cookie, string(unknown), csrf, "", 404)
 	s, d := registerTestSession(t, ctx, q, w, p)
 	peer, _ := registerTestSession(t, ctx, q, w, p)
 	call("grants", cookie, "{}", csrf, "", 503)
@@ -66,6 +74,15 @@ func testGrants(t *testing.T, ctx context.Context, h *ownerServer, cookie *http.
 	issue(uuid.New(), read, expiry, 404)
 	base := issue(s, read, expiry, 201)
 	other := issue(peer, read, expiry, 201)
+	listing := call("devices", cookie, "", "", "", 200).Body.Bytes()
+	if bytes.Contains(listing, []byte(base.Token)) || bytes.Contains(listing, []byte("verifier")) {
+		t.Fatal("sensitive settings response")
+	}
+	var settings db.DeviceSettings
+	must(json.Unmarshal(listing, &settings))
+	if len(settings.Devices) != 2 || len(settings.Grants) != 2 || len(settings.Projects) != 1 {
+		t.Fatal("invalid active registration list")
+	}
 	check := func(token string, op authority.Operation, want authority.Decision) {
 		t.Helper()
 		id, got, err := g.Authorize(ctx, token, op)

@@ -229,7 +229,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /owner/login":
 		s.login(w, r)
 		return
-	case "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
+	case "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		w.WriteHeader(404)
 		return
@@ -251,6 +251,16 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
+		if r.URL.Path == "/owner/devices" {
+			settings, err := (db.Grants{Owners: s.store, Keys: s.keys}).Settings(ctx)
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(settings)
+			return
+		}
 		sessions, err := s.store.Sessions(ctx)
 		if err != nil {
 			w.WriteHeader(503)
@@ -298,7 +308,21 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *ownerServer) changeGrant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	var err error
-	if r.URL.Path == "/owner/grants" {
+	if r.URL.Path == "/owner/devices" {
+		var in db.Enrollment
+		if !readBody(w, r, &in) {
+			w.WriteHeader(400)
+			return
+		}
+		var device uuid.UUID
+		device, err = g.EnrollCodex(r.Context(), owner, in)
+		if err == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(201)
+			_ = json.NewEncoder(w).Encode(map[string]uuid.UUID{"id": device})
+			return
+		}
+	} else if r.URL.Path == "/owner/grants" {
 		if s.keys == nil {
 			w.WriteHeader(503)
 			return
