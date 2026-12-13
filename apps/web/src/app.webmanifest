@@ -2,11 +2,11 @@
   "id": "/app/",
   "name": "Witchup Hub",
   "short_name": "Witchup",
-  "start_url": "/app/",
+  "start_url": "/app/#board",
   "scope": "/app/",
   "display": "standalone",
-  "background_color": "#f6f8f6",
-  "theme_color": "#086956",
+  "background_color": "#f7f6fa",
+  "theme_color": "#6142b8",
   "icons": [
     { "src": "192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "512.png", "sizes": "512x512", "type": "image/png" }

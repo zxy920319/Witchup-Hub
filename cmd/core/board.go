@@ -17,9 +17,13 @@ type boardProject struct {
 	Name string
 }
 type boardCard struct {
-	ID                             uuid.UUID
-	Parent                         *uuid.UUID
-	Key, Title, State, Description string
+	ID                                     uuid.UUID
+	Parent                                 *uuid.UUID
+	Key, Title, State, Description         string
+	Assignee, Priority, Attention, Summary string
+	Criteria, Tags, Evidence               []string
+	Historical, Archived                   bool
+	Reason, Commit, Progress               string
 }
 
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
@@ -86,23 +90,63 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		_ = json.NewEncoder(w).Encode(projects)
 		return
 	}
-	project, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, boardPath+"/"))
+	projectPath, ticketPath, detail := strings.Cut(strings.TrimPrefix(r.URL.Path, boardPath+"/"), "/")
+	project, err := uuid.Parse(projectPath)
 	if err != nil {
 		w.WriteHeader(400)
 		return
+	}
+	// Only fetch the full recorded evidence on explicit drill-down.
+	var ticket *uuid.UUID
+	if detail {
+		id, err := uuid.Parse(ticketPath)
+		if err != nil || id == uuid.Nil {
+			w.WriteHeader(400)
+			return
+		}
+		ticket = &id
 	}
 	// Read state from Core, using the immutable archive for source metadata only.
 	rows, err := pool.Query(ctx, `SELECT w.id, l.parent_ticket_id,
  COALESCE(r.record->>'key', 'Inbox · '||left(w.id::text,8)),
  COALESCE(c.title,r.record->>'title',w.id::text),w.state,
- COALESCE(r.record->'definition'->>'description','')
+ COALESCE(r.record->'definition'->>'description',''),
+ CASE WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
+ WHEN r.record->'assignee'->>'kind'='agent' THEN coalesce(ag.record->>'name','Agent')
+ WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,
+ coalesce(r.record->>'priority',''),
+ coalesce(nullif(r.record->'attention'->>'kind','none'),''),
+ coalesce(res.payload->>'summary',cl.record->>'summary',done.record->>'summary',''),
+ ARRAY(SELECT criterion->>'text' FROM json_array_elements(coalesce(nullif((r.record->'definition'->'acceptance')::text,'null')::json,'[]'::json)) criterion WHERE criterion->>'text' IS NOT NULL),
+ ARRAY(SELECT json_array_elements_text(coalesce(nullif((r.record->'tags')::text,'null')::json,'[]'::json))),
+ CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
+ SELECT key||' · '||value FROM json_each_text(coalesce((pa.decision->'evidence')::json,res.payload->'evidence','{}'::json))
+ UNION ALL
+ SELECT concat_ws(' · ',item->>'id',item->>'status',item->>'evidence') FROM
+ json_array_elements(coalesce(nullif((coalesce(cl.record,done.record)->'acceptance_results')::text,'null')::json,'[]'::json)) item
+ WHERE item->>'evidence' IS NOT NULL
+ ) END,
+ (w.session_id IS NULL OR w.state IN ('done','cancelled')) AND coalesce(r.record->'assignee'->>'kind','') IN ('agent','owner'),
+ COALESCE((r.record->>'archived')::boolean,false),
+ coalesce(r.record->'attention'->>'summary',''),coalesce(done.record->'result'->>'result_commit',''),
+ coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
+ WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
+ AND ex.state='active' ORDER BY pr.recorded_at DESC LIMIT 1),'')
  FROM ticket_work w JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
  AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(w.workspace_id,w.project_id,w.session_id)
+ LEFT JOIN agent_instances ai ON ai.workspace_id=w.workspace_id AND ai.actor_id=s.actor_id
+ LEFT JOIN legacy_records ag ON ag.workspace_id=w.workspace_id AND ag.collection='agents' AND ag.source_id=r.record->'assignee'->>'id'
+ LEFT JOIN legacy_records done ON done.workspace_id=w.workspace_id AND done.collection='completions' AND done.source_id=r.record->>'current_completion_id' AND done.record->>'ticket_id'=w.id::text
+ LEFT JOIN legacy_records cl ON cl.workspace_id=w.workspace_id AND cl.collection='closures' AND cl.source_id=r.record->>'current_closure_id' AND cl.record->>'ticket_id'=w.id::text
+ LEFT JOIN imported_parent_acceptances pa ON (pa.workspace_id,pa.project_id,pa.ticket_id,pa.previous_version)=(w.workspace_id,w.project_id,w.id,w.row_version-1)
+ LEFT JOIN LATERAL (SELECT er.payload FROM executions e JOIN execution_results er ON (er.workspace_id,er.project_id,er.execution_id)=(e.workspace_id,e.project_id,e.id)
+ WHERE (e.workspace_id,e.project_id,e.ticket_id)=(w.workspace_id,w.project_id,w.id) AND e.state='completed' ORDER BY er.recorded_at DESC LIMIT 1) res ON true
  LEFT JOIN legacy_ticket_links l ON l.workspace_id=w.workspace_id AND l.project_id=w.project_id AND l.ticket_id=w.id
  LEFT JOIN owner_captures c ON c.workspace_id=w.workspace_id AND c.project_id=w.project_id AND c.id=w.id
- WHERE w.workspace_id=$1 AND w.project_id=$2 AND NOT p.archived AND NOT COALESCE((r.record->>'archived')::boolean,false)
- ORDER BY c.created_at DESC NULLS LAST,r.ordinal,w.id`, workspace, project)
+ WHERE w.workspace_id=$1 AND w.project_id=$2 AND NOT p.archived AND ($3::uuid IS NULL OR w.id=$3)
+ ORDER BY c.created_at DESC NULLS LAST,r.ordinal,w.id`, workspace, project, ticket)
 	if err != nil {
 		w.WriteHeader(503)
 		return

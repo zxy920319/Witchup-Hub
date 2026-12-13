@@ -453,7 +453,7 @@ function Calendar() {
     "日历加载失败，请重试。",
   );
   useEffect(() => {
-    if (installed ? !session || offline : !token) return;
+    if (installed ? !session || offline || route === '#board' || !route : !token) return;
     const ctrl = new AbortController();
     setLoaded("");
     show([]);
@@ -480,7 +480,7 @@ function Calendar() {
         if (!ctrl.signal.aborted) setLoaded(requestKey);
       });
     return () => ctrl.abort();
-  }, [first, token, reload, session, offline]);
+  }, [first, token, reload, session, offline, route]);
   async function save(Action: string, Row: Entry) {
     if (busy) return;
     if (installed && session && (offline || !navigator.onLine)) {
@@ -575,7 +575,7 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
-  if (installed && session && route === "#board")
+  if (installed && session && (route === "#board" || !route))
     return <OwnerBoard key={session.current} csrf={session.csrf} offline={offline} logout={endSession} />;
   if (!installed && !token)
     return (

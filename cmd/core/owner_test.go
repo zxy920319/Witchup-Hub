@@ -252,7 +252,7 @@ func TestOwnerSessions(t *testing.T) {
 				t.Fatal(err)
 			}
 			for n, id := range []uuid.UUID{ticketID, child} {
-				meta := `{"project_id":"` + projectID.String() + `","title":"` + []string{"Parent item", "Child item"}[n] + `","definition":{"description":"Imported details"}}`
+				meta := `{"project_id":"` + projectID.String() + `","title":"` + []string{"Parent item", "Child item"}[n] + `","tags":["Design","UI"],"definition":{"description":"Imported details","acceptance":[{"id":"AC-1","text":"Show detail"}]}}`
 				_, err = pool.Exec(ctx, `INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, store.Workspace, n, id.String(), meta)
 				if err != nil {
 					t.Fatal(err)
@@ -278,7 +278,7 @@ func TestOwnerSessions(t *testing.T) {
 			cmd := exec.CommandContext(ctx, "node", "owner.browser.mjs")
 			spki := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
 			cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin, "OWNER_TEST_SPKI=" + base64.StdEncoding.EncodeToString(spki[:])}
-			for _, name := range []string{"WITCHUP_TEST_INSTALL", "WITCHUP_TEST_CALENDAR_BROWSER", "WITCHUP_TEST_SETTINGS_SHOTS", "PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
+			for _, name := range []string{"WITCHUP_BOARD_SHOTS", "WITCHUP_TEST_INSTALL", "WITCHUP_TEST_CALENDAR_BROWSER", "WITCHUP_TEST_SETTINGS_SHOTS", "PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
 				if value, ok := os.LookupEnv(name); ok {
 					cmd.Env = append(cmd.Env, name+"="+value)
 				}

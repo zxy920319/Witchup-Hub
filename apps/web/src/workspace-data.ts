@@ -1,7 +1,8 @@
 import type {components} from '../dist/contracts';
 import {boardScope} from './board-scope.js';
 
-export const stages = ['todo','in_progress','done'] as const;
+import {stages} from './board-model';
+export {stages};
 export type Stage = typeof stages[number];
 export type Category = components['schemas']['Node'];
 type Ticket = components['schemas']['Ticket'];

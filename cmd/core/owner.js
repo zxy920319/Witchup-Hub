@@ -81,9 +81,9 @@ async function load() {
   renderDevices(await settings.json(),data.csrf);
   if (login) login.hidden = true;
   account.hidden = false;
-  if (data.calendar && !account.querySelector('a[href="/app/"]')) {
+  if (data.calendar && !account.querySelector('a[href="/app/#calendar"]')) {
     const link = document.createElement('a');
-    link.href = '/app/';
+    link.href = '/app/#calendar';
     link.textContent = t('Open calendar', '打开日历');
     const board = document.createElement('a');
     board.href = '/app/#board';
