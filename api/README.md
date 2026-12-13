@@ -435,3 +435,9 @@ and retain their original serialized form. Re-resolve and compare before
 acceptance. A moved target invalidates pending checks without editing history.
 Witchup owns the intended configuration. GitHub observations and CI results
 must still be obtained separately.
+
+### Read-only GitHub App (WU-037)
+
+The githubapp adapter accepts a protected RSA signer, installation ID and explicit stable repository IDs. Keep key material outside the checkout and task data. Each installation token is requested for one selected repository with read access to metadata, contents, pull requests, checks and statuses. Unexpected grants or repositories fail closed. Tokens are cached in memory until one minute before expiry and invalidated on HTTP 401. Only credential exchange uses POST. Redirects are disabled. The adapter returns bounded errors for access denial, rate limiting and unavailable responses. An unavailable read provides no integration evidence.
+
+The fixture suite uses an ephemeral signer and an in-memory HTTP transport. Live installation validation belongs to WU-046. Removing the adapter requires no data migration.
