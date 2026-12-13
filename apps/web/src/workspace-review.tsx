@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {unfinishedParents} from './board-model';
 import {flushSync} from 'react-dom';
 import {readBoard,type Board,type Card,type Operation,type Transport} from './workspace-data';
 import type {components} from '../dist/contracts';
@@ -54,7 +55,7 @@ function reason(card:Card,a:Assessment){
   }else if(a.criteria.some(c=>c.status==='awaiting_human'))return 'human';
 }
 async function queue(api:Transport,board:Board,cancelled:()=>boolean){
-  const unfinished=new Set(board.cards.filter(c=>!['done','cancelled'].includes(c.state)).map(c=>c.parent_ticket_id));
+  const unfinished=unfinishedParents(board.cards, c=>c.state, c=>c.parent_ticket_id);
   const candidates=board.cards.filter(c=>!c.archived&&['todo','in_progress'].includes(c.state)&&
     (!c.has_children||!unfinished.has(c.id)));
   let incomplete=false;

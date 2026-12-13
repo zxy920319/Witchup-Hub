@@ -1,3 +1,7 @@
+/// <reference types="vite/client" />
+import mark from "./assets/witchup.svg?raw";
+import { stages, unfinishedParents } from "./board-model";
+import { boardScope } from "./board-scope.js";
 import { useEffect, useRef, useState } from "react";
 
 const t = (en: string, cn: string) =>
@@ -11,6 +15,18 @@ type Card = {
   Title: string;
   Description: string;
   State: string;
+  Assignee: string;
+  Historical: boolean;
+  Archived: boolean;
+  Tags: string[];
+  Evidence: string[];
+  Priority: string;
+  Attention: string;
+  Reason: string;
+  Summary: string;
+  Criteria: string[];
+  Commit: string;
+  Progress: string;
 };
 type Prompt = Event & { prompt(): Promise<void> };
 let promptEvent: Prompt | undefined;
@@ -21,7 +37,7 @@ if (location.pathname === "/app/") {
   });
 }
 
-export function Install() {
+export function Install({ onPrompt }: { onPrompt?: () => void } = {}) {
   const [open, show] = useState(location.hash === "#install");
   const [done, finish] = useState(false);
   useEffect(() => {
@@ -51,6 +67,7 @@ export function Install() {
             promptEvent = undefined;
             try {
               await event.prompt();
+              onPrompt?.();
               return;
             } catch {
               show(true);
@@ -104,12 +121,14 @@ export function OwnerBoard({
 }) {
   const [projects, list] = useState<Project[]>([]);
   const [project, select] = useState("");
+  const [requested, choose] = useState("");
   const [cards, display] = useState<Card[]>([]);
   const [query, search] = useState("");
   const [focus, inspect] = useState("");
   const [title, edit] = useState("");
   const [busy, lock] = useState(false);
   const [loading, wait] = useState(true);
+  const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
   const [revision, reload] = useState(0);
   const pending = useRef<{ ID: string; Project: string; Title: string } | null>(
@@ -126,34 +145,46 @@ export function OwnerBoard({
         redirect: "error",
         signal: controller.signal,
       });
-      if (res.status === 401) logout();
-      if (!res.ok) throw Error();
+      if (res.status === 401 && !input.current?.value) logout();
+      if (!res.ok) throw Error(String(res.status));
       return await res.json();
     }
     wait(true);
-    warn("");
+    readWarn("");
     (async () => {
       const rows: Project[] = await read("");
-      const id = rows.find((p) => p.ID === project)?.ID ?? rows[0]?.ID ?? "";
+      if (requested && !rows.some((p) => p.ID === requested))
+        throw Error("403");
+      const id = requested || rows[0]?.ID || "";
       const items: Card[] = id ? await read("/" + id) : [];
       if (controller.signal.aborted) return;
       list(rows);
       display(items);
       select(id);
     })()
-      .catch(() => {
+      .catch((e) => {
         if (!controller.signal.aborted)
-          warn(
-            t("Unable to load board. Try refresh.", "看板加载失败，请刷新。"),
+          readWarn(
+            e.message === "401"
+              ? t(
+                  "Session expired. Copy your draft before signing in again.",
+                  "登录已过期，请复制草稿后重新登录。",
+                )
+              : e.message === "403"
+                ? t("Access denied", "无权读取项目")
+                : t(
+                    "Unable to load board. Try refresh.",
+                    "看板加载失败，请刷新。",
+                  ),
           );
       })
       .finally(() => {
         if (!controller.signal.aborted) wait(false);
       });
     return () => controller.abort();
-  }, [project, offline, revision, csrf]);
+  }, [requested, offline, revision, csrf]);
   async function save() {
-    if (!project || busy || !title.trim()) return;
+    if (!ready || busy || !title.trim()) return;
     const data = pending.current ?? {
       ID: crypto.randomUUID(),
       Project: project,
@@ -163,6 +194,25 @@ export function OwnerBoard({
     lock(true);
     warn("");
     try {
+      async function reconcile() {
+        const response = await fetch(url + "/" + data.Project, {
+          cache: "no-store",
+          redirect: "error",
+        });
+        if (response.status === 401 || response.status === 403)
+          throw Error("denied");
+        if (!response.ok) throw Error();
+        const rows: Card[] = await response.json();
+        if (!rows.some((c) => c.ID === data.ID && c.Title === data.Title))
+          return false;
+        display(rows);
+        pending.current = null;
+        uncertain(false);
+        edit("");
+        capture();
+        return true;
+      }
+      if (retry && (await reconcile())) return;
       const res = await fetch(url, {
         method: "POST",
         cache: "no-store",
@@ -170,7 +220,16 @@ export function OwnerBoard({
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
         body: JSON.stringify(data),
       });
-      if (res.status === 401) return logout();
+      if (res.status === 401 || res.status === 403) {
+        if (!retry) pending.current = null;
+        warn(
+          t(
+            "Access denied. Copy your title before signing in again.",
+            "授权失效或权限不足，请复制标题后重新登录。",
+          ),
+        );
+        return;
+      }
       if (res.status === 400 || res.status === 409) {
         pending.current = null;
         uncertain(false);
@@ -182,14 +241,18 @@ export function OwnerBoard({
         );
         return;
       }
-      if (res.status !== 204) throw Error();
-      pending.current = null;
-      uncertain(false);
-      edit("");
-      search("");
-      reload((x) => x + 1);
-    } catch {
+      if (res.status !== 204 || !(await reconcile())) throw Error();
+    } catch (e) {
       uncertain(true);
+      if (e instanceof Error && e.message === "denied") {
+        warn(
+          t(
+            "Access denied. Keep your draft until the save is verified.",
+            "无权核对，请保留标题，等待确认保存结果。",
+          ),
+        );
+        return;
+      }
       warn(
         t(
           "Save unconfirmed. Retry this same request.",
@@ -200,169 +263,773 @@ export function OwnerBoard({
       lock(false);
     }
   }
+  const [stage, setStage] = useState(0),
+    [owner, setOwner] = useState(""),
+    [tag, setTag] = useState(""),
+    [priority, setPriority] = useState("");
+  const [scope, setScope] = useState(""),
+    [history, setHistory] = useState(false),
+    [all, setAll] = useState(false);
+  const [menu, toggle] = useState(false),
+    [expanded, expand] = useState(true);
+  const input = useRef<HTMLInputElement>(null),
+    finder = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const projectName = projects.find((p) => p.ID === project)?.Name;
+  useEffect(() => {
+    const old = document.title;
+    document.title =
+      (projectName || t("Project board", "项目看板")) + " · Witchup";
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape") toggle(false);
+      if (
+        e.key !== "/" ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        detail.current?.open ||
+        (e.target as HTMLElement)?.closest(
+          "input,textarea,select,[contenteditable]",
+        )
+      )
+        return;
+      e.preventDefault();
+      finder.current?.focus();
+    }
+    function dismiss(event: Event) {
+      if (event.target instanceof Element && !event.target.closest(".actions"))
+        toggle(false);
+    }
+    window.addEventListener("pointerdown", dismiss);
+    window.addEventListener("focusin", dismiss);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss);
+      window.removeEventListener("focusin", dismiss);
+      window.removeEventListener("keydown", key);
+      document.title = old;
+    };
+  }, [projectName]);
+  function reset() {
+    setOwner("");
+    setTag("");
+    setPriority("");
+    search("");
+    setAll(false);
+    setScope("");
+    setHistory(false);
+    setStage(0);
+  }
+  function capture() {
+    reset();
+    toggle(false);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.scrollIntoView({ block: "nearest" });
+    });
+  }
   const byID = new Map(cards.map((c) => [c.ID, c]));
   const current = byID.get(focus);
-  const visible = cards.filter((c) =>
-    (c.Key + " " + c.Title + " " + c.Description)
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
+  const [record, setRecord] = useState<Card | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!focus || !project || offline) return;
+    const controller = new AbortController();
+    setFailed(false);
+    setRecord(null);
+    async function readEvidence() {
+      const res = await fetch(
+        url + "/" + project + "/" + encodeURIComponent(focus),
+        { cache: "no-store", redirect: "error", signal: controller.signal },
+      );
+      if (!res.ok) throw Error();
+      const rows: Card[] = await res.json();
+      if (rows.length !== 1 || rows[0].ID !== focus) throw Error();
+      if (!controller.signal.aborted) setRecord(rows[0]);
+    }
+    readEvidence().catch(() => {
+      if (!controller.signal.aborted) setFailed(true);
+    });
+    return () => controller.abort();
+  }, [project, focus, offline, revision]);
+  useEffect(() => {
+    if (!title) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [title]);
+  const children = (id: string) => cards.filter((c) => c.Parent === id);
+  const chain: Card[] = [];
+  for (let c = current; c?.Parent && byID.has(c.Parent);) {
+    c = byID.get(c.Parent);
+    if (!c || chain.includes(c)) break;
+    chain.unshift(c);
+  }
   function show(c: Card) {
+    if (!detail.current?.open) {
+      trigger.current = document.activeElement as HTMLElement;
+      detail.current?.showModal();
+    }
     inspect(c.ID);
-    if (!detail.current?.open) detail.current?.showModal();
+    detail.current?.scrollTo(0, 0);
+  }
+  const name = (c: Card) =>
+    c.Assignee === undefined
+      ? t("Unavailable", "不可用")
+      : c.Assignee === "Agent"
+        ? t("Unknown agent", "未知 Agent")
+        : c.Assignee
+          ? (c.Historical ? t("Previous · ", "曾由 ") : "") + c.Assignee
+          : t("Unassigned", "未分配");
+  const needs = t("Needs you", "需要你"),
+    board = t("Board", "看板");
+  const unfinished = unfinishedParents(
+    cards,
+    (c) => c.State,
+    (c) => c.Parent,
+  );
+  function reason(c: Card) {
+    if (c.Archived || ["done", "cancelled"].includes(c.State)) return "";
+    if (c.State === "blocked") return labels.blocked;
+    if (c.Attention === "connection" && !c.Historical)
+      return t("Connection issue", "连接异常");
+    if (c.Attention === "decision" && !c.Historical)
+      return t("Decision needed", "等待决定");
+    if (
+      c.Attention === "awaiting_human" &&
+      !c.Historical &&
+      !unfinished.has(c.ID)
+    )
+      return t("Ready for review", "等待人工验收");
+    return "";
+  }
+  const queue = cards.filter(reason);
+  const scoped = boardScope(
+    cards.map((c) => ({
+      ...c,
+      id: c.ID,
+      parent_ticket_id: c.Parent,
+      state: c.State,
+      archived: c.Archived,
+    })),
+    [],
+    {
+      parentId: scope || null,
+      history,
+      view:
+        all || query.trim() || owner || priority || tag ? "aggregate" : "level",
+    },
+  );
+  const visible = scoped.filter(
+    (c) =>
+      (!owner || name(c) === owner) &&
+      (!tag || c.Tags?.includes(tag)) &&
+      (!priority || priority === c.Priority) &&
+      [c.Key, c.Title, c.Description]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const lanes = columns.map((group) =>
+    visible.filter((c) => group.includes(c.State)),
+  );
+  function filter(
+    label: string,
+    values: string[],
+    value: string,
+    change: (v: string) => void,
+  ) {
+    return (
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) => change(e.target.value)}
+      >
+        <option value="">{label}</option>
+        {[...new Set(values.filter(Boolean))].sort().map((v) => (
+          <option key={v}>{v}</option>
+        ))}
+      </select>
+    );
+  }
+  useEffect(() => {
+    if (!query.trim() && !owner && !priority && !tag) return;
+    const first = lanes.findIndex((lane) => lane.length > 0);
+    if (first >= 0 && !lanes[stage].length) setStage(first);
+  }, [query, owner, priority, tag, scope, all, history]);
+  const ready = !offline && !loading && !!project && !readError;
+  const count = ready ? queue.length + (retry ? 1 : 0) : "—";
+  const logo = (prefix: string) => (
+    <span
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{
+        __html: mark
+          .replaceAll('id="', 'id="' + prefix)
+          .replaceAll("url(#", "url(#" + prefix)
+          .replace('aria-labelledby="logo-title"', ""),
+      }}
+    />
+  );
+  const calendar = (
+      <a
+        href="#calendar"
+        onClick={(e) => {
+          if (
+            title &&
+            !window.confirm(
+              t(
+                "Leave the board and discard this unsaved title?",
+                "离开看板并放弃未保存的标题？",
+              ),
+            )
+          )
+            e.preventDefault();
+        }}
+      >
+        {t("Calendar", "日历")}
+      </a>
+    ),
+    account = <a href="/owner/">{t("Account & sign out", "账户与退出登录")}</a>;
+  function jump(id: string) {
+    document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }
+  function meta(c: Card) {
+    const kids = children(c.ID);
+    return (
+      <span className="card-meta">
+        <span className="assignee">
+          <span className={"avatar " + (!c.Assignee ? "unassigned" : "")}>
+            {(c.Assignee || t("U", "未"))[0].toUpperCase()}
+          </span>
+          {name(c)}
+        </span>
+        <span
+          className={
+            "badge " +
+            (c.State === "blocked"
+              ? "blocked"
+              : c.State === "done"
+                ? "complete"
+                : "")
+          }
+        >
+          {labels[c.State] || c.State}
+        </span>
+        {c.Tags?.map((tag) => (
+          <span key={tag} className="badge">
+            {tag}
+          </span>
+        ))}
+        {c.Priority && <span>{c.Priority}</span>}
+        {c.Archived && <span>{t("Archived", "已归档")}</span>}
+        {!!kids.length && (
+          <span>
+            {t("Done", "完成")} {kids.filter((k) => k.State === "done").length}/
+            {kids.length}
+          </span>
+        )}
+      </span>
+    );
   }
   return (
-    <section className="hub">
-      <header className="top">
-        <div>
-          <strong className="brand">Witchup</strong>
-          <h1>{t("Board", "看板")}</h1>
+    <div className="project-board">
+      <aside className="rail">
+        <div className="brand">{logo("rail")}witchup</div>
+        <div className="rail-content">
+          <div className="workspace">
+            <span className="workspace-icon">◇</span>
+            <div>
+              {t("Personal workspace", "个人工作区")}
+              <small>Witchup Hub</small>
+            </div>
+          </div>
+          <nav>
+            <p>{t("Project", "项目")}</p>
+            <a
+              className="selected"
+              href="#board"
+              onClick={(e) => {
+                e.preventDefault();
+                jump("work");
+              }}
+            >
+              ◫　{board}
+            </a>
+            <a
+              href="#board"
+              onClick={(e) => {
+                e.preventDefault();
+                expand(true);
+                jump("queue");
+              }}
+            >
+              ▱　{needs}
+              <span className="rail-count">{count}</span>
+            </a>
+            {calendar}
+          </nav>
         </div>
-        <button
-          disabled={busy || offline || loading}
-          onClick={() => reload((x) => x + 1)}
-        >
-          {t("Refresh", "刷新")}
-        </button>
-      </header>
-      <aside className="connection">
-        <a href="#calendar">{t("Calendar", "日历")}</a>
-        <a href="/owner/">{t("Account & sign out", "账户与退出登录")}</a>
-        <Install />
+        <div className="rail-bottom">
+          <span className="avatar owner">O</span>
+          <div>
+            Owner<small>{account}</small>
+          </div>
+        </div>
       </aside>
-      {offline ? (
-        <p role="status">
-          {t(
-            "Offline. Reconnect to load the board.",
-            "当前离线，联网后可查看看板。",
+      <section>
+        <div className="topbar">
+          <strong className="mobile-brand">{logo("mob")}Witchup</strong>
+          <div className="crumb">
+            <span>{t("Personal workspace", "个人工作区")}　›</span>
+            <select
+              aria-label={t("Project", "项目")}
+              value={project}
+              disabled={loading || busy || retry || !!title || offline}
+              onChange={(e) => {
+                reset();
+                display([]);
+                select(e.target.value);
+                choose(e.target.value);
+              }}
+            >
+              {projects.map((p) => (
+                <option key={p.ID} value={p.ID}>
+                  {p.Name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="actions">
+            <button
+              disabled={busy || offline || loading}
+              onClick={() => reload((v) => v + 1)}
+            >
+              {t("Refresh", "刷新")}
+            </button>
+            <button
+              className="icon-button"
+              aria-label={t("Menu", "菜单")}
+              aria-expanded={menu}
+              onClick={() => toggle(!menu)}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            {menu && (
+              <div className="pop">
+                <div className="mobile-links">
+                  {calendar}
+                  {account}
+                </div>
+                <Install onPrompt={() => toggle(false)} />
+                {filter(
+                  t("All priorities", "所有优先级"),
+                  cards.map((c) => c.Priority),
+                  priority,
+                  setPriority,
+                )}
+                {filter(
+                  t("All tags", "所有标签"),
+                  cards.flatMap((c) => c.Tags ?? []),
+                  tag,
+                  setTag,
+                )}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={history}
+                    onChange={(e) => setHistory(e.target.checked)}
+                  />
+                  {t("Archived & cancelled", "含归档与取消")}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    onChange={(e) => setAll(e.target.checked)}
+                  />
+                  {t("Include descendants", "包含下级")}
+                </label>
+                <button
+                  onClick={() => {
+                    reset();
+                    toggle(false);
+                  }}
+                >
+                  {t("Reset filters", "重置筛选")}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="content">
+          <div className="heading">
+            <h1>{t("Project board", "项目看板")}</h1>
+            <button className="primary" disabled={!ready} onClick={capture}>
+              ＋ {t("Add task", "添加任务")}
+            </button>
+          </div>
+          {offline && (
+            <p role="status">
+              {t(
+                "Offline. Reconnect to load the board.",
+                "当前离线，联网后可查看看板。",
+              )}
+            </p>
           )}
-        </p>
-      ) : (
-        <>
-          {error && <p role="alert">{error}</p>}
-          {loading && <p role="status">{t("Loading…", "加载中…")}</p>}
-          {!loading && !projects.length && !error && (
+          {loading && !offline && (
+            <p role="status">{t("Loading…", "加载中…")}</p>
+          )}
+          {readError && <p role="alert">{readError}</p>}
+          {!project && !loading && !readError && (
             <p>{t("No active projects", "没有可用项目")}</p>
           )}
           {project && (
             <>
-              <div className="board-tools">
-                <select
-                  aria-label={t("Project", "项目")}
-                  value={project}
-                  disabled={loading || busy || retry || !!title}
-                  onChange={(e) => {
-                    display([]);
-                    select(e.target.value);
-                    search("");
-                  }}
-                >
-                  {projects.map((p) => (
-                    <option key={p.ID} value={p.ID}>
-                      {p.Name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="search"
-                  aria-label={t("Search tickets", "搜索票据")}
-                  placeholder={t("Search tickets…", "搜索票据…")}
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                />
-              </div>
-              <form
-                className="capture"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void save();
-                }}
-              >
-                <input
-                  aria-label={t("New ticket", "新建票据")}
-                  placeholder={t("Add a task…", "记录待办…")}
-                  maxLength={200}
-                  disabled={busy || retry}
-                  value={title}
-                  onChange={(e) => edit(e.target.value)}
-                />
-                <button
-                  className="primary"
-                  disabled={loading || busy || !title.trim()}
-                >
-                  {retry ? t("Retry", "重试") : t("Add", "添加")}
-                </button>
-              </form>
-              <div className="lanes">
-                {columns.map((group) => {
-                  const lane = visible.filter((c) => group.includes(c.State));
-                  return (
-                    <section key={group[0]}>
-                      <h2>
-                        {labels[group[0]]} <small>{lane.length}</small>
-                      </h2>
-                      {lane.map((c) => (
-                        <button
-                          className="card"
-                          key={c.ID}
-                          onClick={() => show(c)}
-                        >
-                          <small>
-                            {c.Key} · {labels[c.State]}
-                          </small>
-                          <strong>{c.Title}</strong>
-                          {c.Parent && (
-                            <small>
-                              ↳{" "}
-                              {byID.get(c.Parent)?.Title ??
-                                t("Parent unavailable", "父卡不可用")}
-                            </small>
-                          )}
-                        </button>
-                      ))}
-                    </section>
-                  );
-                })}
-              </div>
-              <dialog ref={detail} onClose={() => inspect("")}>
-                {current && (
-                  <>
-                    <header>
-                      <small>
-                        {current.Key} · {labels[current.State]}
-                      </small>
-                      <button onClick={() => detail.current?.close()}>
-                        {t("Close", "关闭")}
-                      </button>
-                    </header>
-                    <h2>{current.Title}</h2>
-                    <p>{current.Description}</p>
-                    {current.Parent && byID.has(current.Parent) && (
-                      <button
-                        className="card"
-                        onClick={() => show(byID.get(current.Parent!)!)}
-                      >
-                        ↑ {byID.get(current.Parent)?.Title}
+              <section className="attention" id="queue">
+                <div className="attention-heading">
+                  <span className="attention-icon">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M2 12l3-8h14l3 8v7H2zM2 12h6l2 3h4l2-3h6" />
+                    </svg>
+                  </span>
+                  <h2>{needs}</h2>
+                  <span className="badge attention-count">{count}</span>
+                  <button
+                    className="collapse icon-button"
+                    aria-label={needs}
+                    aria-expanded={expanded}
+                    onClick={() => expand(!expanded)}
+                  >
+                    {expanded ? "⌄" : "›"}
+                  </button>
+                </div>
+                {ready && expanded && (
+                  <div className="queue">
+                    {retry && (
+                      <button className="queue-row" onClick={capture}>
+                        ⚠<strong>{t("Save unconfirmed", "保存待核对")}</strong>
+                        {t("Retry", "重试")}
                       </button>
                     )}
-                    {cards
-                      .filter((c) => c.Parent === current.ID)
-                      .map((c) => (
-                        <button
-                          className="card"
-                          key={c.ID}
-                          onClick={() => show(c)}
+                    {queue.map((c) => (
+                      <button
+                        key={c.ID}
+                        className="queue-row"
+                        onClick={() => show(c)}
+                      >
+                        <span
+                          className={
+                            "queue-symbol " +
+                            (c.State === "blocked" ? "blocked" : "")
+                          }
                         >
-                          ↳ {c.Title}
-                        </button>
-                      ))}
-                  </>
+                          {c.State === "blocked" ? "⚠" : "✓"}
+                        </span>
+                        <span className="queue-text">
+                          <strong>{c.Title}</strong>
+                          <small>
+                            {reason(c)} · {c.Reason || c.Key}
+                          </small>
+                        </span>
+                        <span className="queue-action">
+                          {c.State === "blocked"
+                            ? t("Review blocker", "查看阻塞")
+                            : t("Review evidence", "查看依据")}{" "}
+                          ›
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 )}
-              </dialog>
+              </section>
+              <section className="work" id="work">
+                {(scope || all || priority || tag || history) && (
+                  <button className="primary" onClick={reset}>
+                    ↑ {board} ·{" "}
+                    {byID.get(scope)?.Title ||
+                      [
+                        priority,
+                        tag,
+                        history ? t("History", "历史") : "",
+                        all ? t("All levels", "全部层级") : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" / ")}
+                  </button>
+                )}
+                <div className="board-toolbar">
+                  <div className="board-label">
+                    <h2>{board}</h2>
+                    <span id="board-count">
+                      {ready ? visible.length : "—"} {t("tasks", "项")}
+                    </span>
+                  </div>
+                  <div className="tools">
+                    <label className="search">
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                      >
+                        <circle cx="10" cy="10" r="7" />
+                        <path d="M15 15L21 21" />
+                      </svg>
+                      <input
+                        type="search"
+                        ref={finder}
+                        aria-label={t("Search tickets", "搜索票据")}
+                        placeholder={t("Find a task…", "搜索任务…")}
+                        value={query}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                      <kbd>/</kbd>
+                    </label>
+                    <div className="filter">
+                      <span>
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                        >
+                          <path d="M3 7h18M3 17h18M8 4v6M16 14v6" />
+                        </svg>
+                      </span>
+                      {filter(
+                        t("All owners", "全部负责人"),
+                        cards.map(name),
+                        owner,
+                        setOwner,
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="stages">
+                  {stages.map((s, i) => (
+                    <button
+                      key={s}
+                      aria-pressed={i === stage}
+                      onClick={() => setStage(i)}
+                    >
+                      {labels[s]}{" "}
+                      <span className="badge">
+                        {ready ? lanes[i].length : "—"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="columns">
+                  {lanes.map((lane, i) => (
+                    <section
+                      key={i}
+                      className="column"
+                      data-active={stage === i ? "" : undefined}
+                    >
+                      <header>
+                        <i
+                          className={"stage-dot " + ["", "doing", "done"][i]}
+                        />
+                        <h3>{labels[stages[i]]}</h3>
+                        <span className="badge">
+                          {ready ? lane.length : "—"}
+                        </span>
+                      </header>
+                      {!i && (
+                        <>
+                          <form
+                            className="capture"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void save();
+                            }}
+                          >
+                            ＋
+                            <input
+                              ref={input}
+                              aria-label={t("New ticket", "新建票据")}
+                              placeholder={
+                                scope
+                                  ? t("Add at project root…", "在项目顶层添加…")
+                                  : t("Add a task…", "记录待办…")
+                              }
+                              maxLength={200}
+                              readOnly={busy || retry}
+                              value={title}
+                              onChange={(e) => {
+                                warn("");
+                                edit(e.target.value);
+                              }}
+                            />
+                            <button
+                              className="icon-button"
+                              aria-label={
+                                retry ? t("Retry", "重试") : t("Add", "添加")
+                              }
+                              disabled={!ready || busy || !title.trim()}
+                            >
+                              {retry ? t("Retry", "重试") : "↵"}
+                            </button>
+                          </form>
+                          {error && (
+                            <p className="capture-error" role="alert">
+                              {error}
+                            </p>
+                          )}
+                        </>
+                      )}
+                      <div className="cards">
+                        {ready &&
+                          lane.map((c) => (
+                            <button
+                              className="card"
+                              aria-label={c.Title}
+                              key={c.ID}
+                              onClick={() => show(c)}
+                            >
+                              <span className="task-key">{c.Key}</span>
+                              <strong className="card-title">{c.Title}</strong>
+                              {meta(c)}
+                            </button>
+                          ))}
+                        {ready && !lane.length && (
+                          <p className="empty">
+                            {t("No matching tasks", "没有符合条件的任务")}
+                          </p>
+                        )}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              </section>
             </>
           )}
-        </>
-      )}
-    </section>
+        </div>
+      </section>
+      <dialog
+        className="detail"
+        aria-labelledby="board-detail-title"
+        ref={detail}
+        onClose={() => {
+          inspect("");
+          trigger.current?.focus({ preventScroll: true });
+        }}
+      >
+        {current && (
+          <>
+            <div className="detail-header">
+              <small>
+                {projectName} · {current.Key}
+              </small>
+              <button onClick={() => detail.current?.close()}>
+                {t("Close", "关闭")}
+              </button>
+            </div>
+            {chain.map((c) => (
+              <button key={c.ID} onClick={() => show(c)}>
+                ↑ {c.Title}
+              </button>
+            ))}
+            <h1 id="board-detail-title">{current.Title}</h1>
+            {meta(current)}
+            <p>{current.Description}</p>
+            {current.Attention && !reason(current) && (
+              <p>
+                {t("Imported notice", "迁移时的提示")} ·{" "}
+                {current.Reason || current.Attention}
+              </p>
+            )}
+            {reason(current) && (
+              <section className="detail-review">
+                <h2>{reason(current)}</h2>
+                <p>{current.Reason}</p>
+              </section>
+            )}
+            {current.Progress && (
+              <>
+                <h2>{t("Progress", "执行进度")}</h2>
+                <p>{current.Progress}</p>
+              </>
+            )}
+            {!!current.Criteria?.length && (
+              <section className="detail-review">
+                <h2>{t("Acceptance criteria", "验收标准")}</h2>
+                <ul>
+                  {current.Criteria.map((x, i) => (
+                    <li key={i}>{x}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {offline || failed ? (
+              <p role="alert">
+                {t("Evidence unavailable", "暂时无法读取证据")}
+              </p>
+            ) : record?.ID !== focus ? (
+              <p role="status">{t("Loading evidence…", "读取证据中…")}</p>
+            ) : record.Evidence?.length ? (
+              <details open className="detail-review">
+                <summary>{t("Evidence by criterion", "逐项验收记录")}</summary>
+                {record.Evidence.map((line, i) => (
+                  <p key={i}>{line}</p>
+                ))}
+              </details>
+            ) : (
+              <p>{t("No criterion evidence on file", "暂无逐项验收记录")}</p>
+            )}
+            {(current.Summary || current.Commit) && (
+              <section className="detail-review">
+                <h2>{t("Recorded evidence", "已记录的证据")}</h2>
+                <p>{current.Summary}</p>
+                <code>{current.Commit}</code>
+              </section>
+            )}
+            {!!children(current.ID).length && (
+              <button
+                onClick={() => {
+                  reset();
+                  setScope(current.ID);
+                  const index = columns.findIndex((states) =>
+                    children(current.ID).some(
+                      (k) =>
+                        !k.Archived &&
+                        k.State !== "cancelled" &&
+                        states.includes(k.State),
+                    ),
+                  );
+                  if (index >= 0) setStage(index);
+                  detail.current?.close();
+                  jump("work");
+                }}
+              >
+                {t("Browse subtasks", "浏览子任务")} ›
+              </button>
+            )}
+            {children(current.ID).map((c) => (
+              <button key={c.ID} className="card" onClick={() => show(c)}>
+                ↳ {c.Title} · {labels[c.State]}
+              </button>
+            ))}
+          </>
+        )}
+      </dialog>
+    </div>
   );
 }

@@ -8,10 +8,22 @@ const src = new URL("../src/", import.meta.url);
 const page = (await readFile(new URL("calendar.html", src), "utf8"))
   .replace(
     "<title>",
-    '<link rel="manifest" href="/app/manifest.webmanifest"><link rel="apple-touch-icon" href="/app/192.png"><meta name="theme-color" content="#086956"><title>',
+    '<link rel="manifest" href="/app/manifest.webmanifest"><link rel="apple-touch-icon" href="/app/192.png"><meta name="theme-color" content="#6142b8"><title>',
   )
   .replaceAll('"/calendar.', '"/app/calendar.');
 await writeFile(new URL("index.html", out), page);
+const styles = await Promise.all(
+  ["calendar.css", "owner-board.css"].map((name) =>
+    readFile(new URL(name, src), "utf8"),
+  ),
+);
+await writeFile(
+  new URL("calendar.css", out),
+  "@scope (:root:not(:has(.project-board))) {\n" +
+    styles[0].replaceAll(":root", ":scope") +
+    "\n}\n" +
+    styles[1],
+);
 await cp(new URL("app.webmanifest", src), new URL("manifest.webmanifest", out));
 const logo = await readFile(
   new URL("../../../assets/witchup-hub.svg", import.meta.url),
