@@ -72,6 +72,13 @@ func (s *ownerServer) manageFeed(w http.ResponseWriter, r *http.Request, owner u
 func (s *ownerServer) feed(w http.ResponseWriter, r *http.Request) {
 	const prefix = "Bearer cal_"
 	header := r.Header.Get("Authorization")
+	if r.URL.Path == "/feeds/calendar.ics" {
+		// HA probes without credentials and requests Basic only on a challenge.
+		if user, password, ok := r.BasicAuth(); ok && user == "witchup" {
+			header = "Bearer " + password
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="Witchup calendar"`)
+	}
 	if r.Method != "GET" || len(r.Header.Values("Cookie")) != 0 || len(r.Header.Values("Authorization")) != 1 || !strings.HasPrefix(header, prefix) || len(header) != len(prefix)+43 {
 		w.WriteHeader(401)
 		return
@@ -87,6 +94,7 @@ func (s *ownerServer) feed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.project = project.Bytes
+	w.Header().Del("WWW-Authenticate")
 	now := time.Now().UTC()
 	rows, err := v.scopedList(r.Context(), now.Truncate(24*time.Hour).AddDate(0, 0, -7), 98, func(id uuid.UUID, linked bool) bool {
 		if project.Valid {

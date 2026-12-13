@@ -505,3 +505,7 @@ Bind HASender to each authorized channel and pass the server-side dispatcher to 
 An accepted service response confirms the HA request only. The receipt is a correlation key, never proof that the phone displayed the message. An explicit rejection is permanent. Timeout, ambiguous failure or malformed success is unknown. A replacement tag does not make transport idempotent. HA channels always use the non-idempotent queue policy. A cancellation before the call is retryable. Review unknown results before any manual resend. Delivery never completes the occurrence.
 
 The live test used the existing RP4 HA worker as the authenticated transport. No credentials were transferred. To roll back, unbind the sender and keep the original schedules active.
+
+### Home Assistant and MagicMirror (WU-054)
+
+The ICS route also accepts HTTP Basic with user witchup and a scoped feed token over HTTPS. This supports HA Remote Calendar's challenge flow. Agenda remains bearer-only. Both endpoints reject writes. See [consumer setup, rehearsal and rollback](../integrations/magicmirror/README.md).
