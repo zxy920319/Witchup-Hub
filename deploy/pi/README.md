@@ -4,7 +4,7 @@ From the repository root on a build machine with Go 1.26.8, Node 24, npm and Doc
 
 ## Prepare a fresh host
 
-Use Linux with Compose v2 and a dedicated mounted SSD. Check `findmnt -T "$PI_ROOT"` and the underlying device before startup. Require the mount before Docker starts at boot. Never create an empty replacement on the SD card. Use a new directory outside the checkout for each environment. Use the root compose.yaml only for development. Do not mount its data, secrets or .env into this stack.
+Use Linux and Compose v2. The current Pi 4 uses microSD by Owner decision. Check `findmnt -T "$PI_ROOT"` and the underlying device before startup. Keep PostgreSQL durability enabled and verify [daily encrypted backups](RECOVERY.md). If moving data to an external drive, require its mount before Docker starts. Never create an empty replacement when an expected volume is missing. Use a new directory outside the checkout for each environment. Use the root compose.yaml only for development. Do not mount its data, secrets or .env into this stack.
 
 Set IMAGE, PI_ROOT (absolute), PI_WORKSPACE (UUID matching the intended workspace) PI_PROJECT (active project UUID in that workspace) and PI_ORIGIN (for example https://device.example.ts.net:9443). Keep the environment file outside Git. Set up these paths under PI_ROOT with restricted parent traversal.
 

@@ -11,14 +11,14 @@ services:
     network_mode: none
     restart: unless-stopped
     logging: *logs
-    command: ["postgres", "-c", "listen_addresses=", "-c", "max_connections=30"]
+    command: ["postgres", "-c", "listen_addresses=", "-c", "max_connections=30", "-c", "max_wal_size=256MB", "-c", "temp_file_limit=64MB"]
     environment:
       POSTGRES_DB: witchup
       POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
       POSTGRES_PASSWORD_FILE: /run/secrets/admin
     volumes:
       - type: bind
-        source: ${PI_ROOT:?dedicated SSD directory}/postgres
+        source: ${PI_ROOT:?dedicated data directory}/postgres
         target: /var/lib/postgresql/data
         bind: {create_host_path: false}
       - type: bind
