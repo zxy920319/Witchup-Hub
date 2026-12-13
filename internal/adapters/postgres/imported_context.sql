@@ -1,18 +1,20 @@
 -- Build from published revisions and immutable definitions. Never use a
 -- historical session, workspace binding, or claim as current authority.
-WITH RECURSIVE lineage(id,depth,path) AS (
+WITH RECURSIVE edits AS (/*board_edits*/), board_links AS (/*board_links*/), lineage(id,depth,path) AS (
  SELECT $3::uuid,0,ARRAY[$3::uuid]
  UNION ALL
  SELECT l.parent_ticket_id,a.depth+1,path||l.parent_ticket_id
- FROM lineage a JOIN legacy_ticket_links l ON l.ticket_id=a.id
+ FROM lineage a JOIN board_links l ON l.ticket_id=a.id
  WHERE l.workspace_id=$1 AND l.project_id=$2 AND NOT l.parent_ticket_id=ANY(path)
-), edits AS (/*board_edits*/), cards AS (
- SELECT a.depth,r.record t,e.ticket edited FROM lineage a JOIN legacy_records r
- ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=a.id::text
+), cards AS (
+ SELECT a.depth,coalesce(e.ticket,r.record,json_build_object('id',a.id,'title',cap.title)) t,e.ticket edited,
+ r.record original,cap.id IS NOT NULL native FROM lineage a LEFT JOIN legacy_records r
+ ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=a.id::text AND r.record->>'project_id'=$2::uuid::text
+ LEFT JOIN owner_captures cap ON cap.workspace_id=$1 AND cap.project_id=$2 AND cap.id=a.id
  LEFT JOIN edits e ON e.ticket_id=a.id
- WHERE r.record->>'project_id'=$2::uuid::text
+ WHERE r.source_id IS NOT NULL OR (cap.id IS NOT NULL AND (a.depth>0 OR e.ticket IS NOT NULL))
 ), specs AS (
- SELECT DISTINCT json_array_elements_text(t->'definition'->'spec_ids')::uuid id FROM cards
+ SELECT DISTINCT json_array_elements_text(nullif((t->'definition'->'spec_ids')::text,'null')::json)::uuid id FROM cards
 ), published AS (
  SELECT d.kind,d.id,dr.revision,dr.body,dr.body_sha256 AS sha256
  FROM documents d JOIN document_revisions dr ON dr.workspace_id=d.workspace_id
@@ -22,7 +24,7 @@ WITH RECURSIVE lineage(id,depth,path) AS (
  SELECT v.id AS ticket_id, w.state, coalesce(f.id::text,c.source_id) AS completion_id,
  coalesce(f.payload->>'summary',c.record->>'summary') AS summary,
  c.record->'result'->>'result_commit' AS result_commit
- FROM cards a CROSS JOIN LATERAL json_array_elements_text(a.t->'definition'->'depends_on_ids') v(id)
+ FROM cards a CROSS JOIN LATERAL json_array_elements_text(nullif((a.t->'definition'->'depends_on_ids')::text,'null')::json) v(id)
  LEFT JOIN ticket_work w ON w.workspace_id=$1 AND w.project_id=$2 AND w.id=v.id::uuid
  LEFT JOIN legacy_records dt ON dt.workspace_id=$1 AND dt.collection='tickets'
  AND dt.source_id=v.id AND dt.record->>'project_id'=$2::uuid::text
@@ -50,8 +52,10 @@ SELECT w.state,w.row_version,
  'dependencies',coalesce((SELECT json_agg(d ORDER BY d.ticket_id) FROM deps d),'[]'::json),
  'repository',(SELECT record->'repository' FROM legacy_records WHERE workspace_id=$1 AND collection='projects' AND source_id=$2::uuid::text),
  'tool_manifest',(SELECT record FROM legacy_records WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),
- 'leaf',NOT EXISTS(SELECT FROM legacy_ticket_links l WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.parent_ticket_id=w.id),
- 'ready',NOT (a.t->>'archived')::boolean AND NOT p.archived AND
+ 'leaf',NOT EXISTS(SELECT FROM board_links l WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.parent_ticket_id=w.id),
+ 'ready',NOT EXISTS(SELECT FROM cards ca WHERE ca.edited->>'board_archive'='true') AND NOT coalesce((a.original->>'archived')::boolean,false)
+ AND (NOT a.native OR (coalesce((a.t->>'prepared')::boolean,false) AND a.t->>'type'='general' AND p.default_ticket_type='general'))
+ AND NOT EXISTS(SELECT FROM cards ca JOIN ticket_work tw ON tw.workspace_id=$1 AND tw.project_id=$2 AND tw.id=(ca.t->>'id')::uuid WHERE ca.depth>0 AND (tw.state IN ('done','cancelled') OR coalesce((ca.original->>'archived')::boolean,false))) AND NOT p.archived AND
  EXISTS(SELECT FROM published WHERE kind='instruction') AND
  NOT EXISTS(SELECT FROM specs x WHERE NOT EXISTS(SELECT FROM published y WHERE y.id=x.id AND y.kind='spec')) AND
  NOT EXISTS(SELECT FROM deps WHERE state IS DISTINCT FROM 'done' OR completion_id IS NULL)

@@ -53,6 +53,10 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build and test the PWA
+        run: |
+          npm run build -w @witchup/web
+          npm test -w @witchup/web
       - run: node --test internal/adapters/legacy/credential-scan.test.mjs internal/adapters/legacy/migration-history.test.mjs
       - name: Import an offline SQLite fixture into PostgreSQL
         env:

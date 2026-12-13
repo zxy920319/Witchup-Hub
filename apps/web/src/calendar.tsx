@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 const installed = location.pathname === "/app/";
 const draftKey = "witchup-draft";
 type Session = { current: string; csrf: string };
-type Draft = { session: string; action: string; row: Entry };
+type Draft = { project?: string; session: string; action: string; row: Entry };
 type Entry = {
   ID: string;
   Occurrence: string | null;
@@ -23,8 +23,7 @@ type Entry = {
   AllDay: boolean;
   Project: boolean;
 };
-const zh = navigator.language.startsWith("zh");
-const t = (en: string, cn: string) => (zh ? cn : en);
+import { zh, t } from "./pwa-language";
 document.documentElement.lang = zh ? "zh-CN" : "en";
 const kinds = {
   event: t("Event", "事件"),
@@ -151,7 +150,24 @@ function Editor({
           </label>
         )}
         {ticket ? (
-          <strong>{entry.Title}</strong>
+          installed ? (
+            <a
+              href={
+                "#board?" +
+                new URLSearchParams({
+                  project:
+                    new URLSearchParams(location.hash.split("?")[1]).get(
+                      "project",
+                    ) || "",
+                  ticket: entry.ID,
+                })
+              }
+            >
+              {entry.Title}
+            </a>
+          ) : (
+            <strong>{entry.Title}</strong>
+          )
         ) : slot ? (
           <details>
             <summary>{entry.Title}</summary>
@@ -351,7 +367,8 @@ import { Install, OwnerBoard } from "./owner-board.js";
 
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
-  const onBoard = installed && (route === "#board" || !route);
+  const onBoard =
+    installed && (route === "#board" || route.startsWith("#board?") || !route);
   useLayoutEffect(() => {
     const page = onBoard ? "board-page" : "calendar-page";
     document.documentElement.classList.add(page);
@@ -385,7 +402,31 @@ function Calendar() {
   const days = Array.from({ length: [1, 14, 7, 42][view] }, (_, i) =>
     shift(first, i),
   );
-  const requestKey = first + "-" + reload;
+
+  const requestedKey =
+    new URLSearchParams(route.split("?")[1]).get("project") || "";
+  const projectKey = /^[a-f0-9-]{36}$/i.test(requestedKey) ? requestedKey : "";
+  const [choices, projects] = useState<{ ID: string; Name: string }[]>([]);
+  useEffect(() => {
+    if (!installed || !session || offline || onBoard) return;
+    const c = new AbortController();
+    fetch("/app/board", {
+      cache: "no-store",
+      redirect: "error",
+      signal: c.signal,
+    })
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then(projects)
+      .catch(() => {});
+    return () => c.abort();
+  }, [onBoard, session, offline]);
+  useEffect(() => {
+    open(null);
+  }, [projectKey, onBoard]);
+  const requestKey = first + "-" + reload + "-" + projectKey;
   const loading = loaded !== requestKey;
   const auth: Record<string, string> = installed
     ? {}
@@ -396,6 +437,8 @@ function Calendar() {
     keep(null);
   }
   async function endSession() {
+    sessionStorage.removeItem("witchup-board-draft");
+    sessionStorage.removeItem("witchup-editor");
     discard();
     if ("caches" in window) await caches.delete("witchup-shell-v1");
     location.replace("/owner/");
@@ -465,7 +508,10 @@ function Calendar() {
     setLoaded("");
     show([]);
     fetch((installed ? "/app/data/" : "/calendar/data?from=") + first, {
-      headers: auth,
+      headers: {
+        ...auth,
+        ...(projectKey && installed ? { "X-Witchup-Project": projectKey } : {}),
+      },
       signal: ctrl.signal,
     })
       .then(async (res) => {
@@ -487,9 +533,13 @@ function Calendar() {
         if (!ctrl.signal.aborted) setLoaded(requestKey);
       });
     return () => ctrl.abort();
-  }, [first, token, reload, session, offline, onBoard]);
+  }, [first, token, reload, session, offline, onBoard, projectKey]);
   async function save(Action: string, Row: Entry) {
     if (busy) return;
+    if (draft && edit === draft.row && (draft.project || "") !== projectKey) {
+      warn(t("Reopen in the original project", "请在原项目中重新打开"));
+      return;
+    }
     if (installed && session && (offline || !navigator.onLine)) {
       if (
         !["edit", "create"].includes(Action) ||
@@ -504,7 +554,12 @@ function Calendar() {
           !confirm(t("Replace the unsynced draft?", "替换未同步草稿？"))
         )
           return;
-        const pending = { session: session.current, action: Action, row: Row };
+        const pending = {
+          project: projectKey,
+          session: session.current,
+          action: Action,
+          row: Row,
+        };
         localStorage.setItem(draftKey, JSON.stringify(pending));
         keep(pending);
         open(null);
@@ -526,6 +581,9 @@ function Calendar() {
         method: "POST",
         headers: {
           ...auth,
+          ...(projectKey && installed
+            ? { "X-Witchup-Project": projectKey }
+            : {}),
           ...(session ? { "X-CSRF-Token": session.csrf } : {}),
           "Content-Type": "application/json",
         },
@@ -583,7 +641,15 @@ function Calendar() {
       </p>
     );
   if (session && onBoard)
-    return <OwnerBoard key={session.current} csrf={session.csrf} offline={offline} logout={endSession} />;
+    return (
+      <OwnerBoard
+        sessionID={session.current}
+        key={session.current}
+        csrf={session.csrf}
+        offline={offline}
+        logout={endSession}
+      />
+    );
   if (!installed && !token)
     return (
       <form
@@ -677,7 +743,31 @@ function Calendar() {
       </header>
       {installed && (
         <aside className="connection">
-          <a href="#board">{t("Board", "看板")}</a>
+          <a
+            href={
+              projectKey
+                ? "#board?project=" + encodeURIComponent(projectKey)
+                : "#board"
+            }
+          >
+            {t("Board", "看板")}
+          </a>
+          {choices.length > 0 && (
+            <select
+              aria-label={t("Calendar project", "日历项目")}
+              value={projectKey || choices[0].ID}
+              disabled={busy || !!edit || offline}
+              onChange={(e) =>
+                (location.hash = "#calendar?project=" + e.target.value)
+              }
+            >
+              {choices.map((p) => (
+                <option key={p.ID} value={p.ID}>
+                  {p.Name}
+                </option>
+              ))}
+            </select>
+          )}
           <Install key={route} />
           <a href="/owner/">{t("Account & sign out", "账户与退出登录")}</a>
           {offline && (
@@ -690,7 +780,17 @@ function Calendar() {
               <strong>
                 {unsynced} · {draft.row.Title}
               </strong>
-              <button onClick={() => editor(draft.row)}>
+              <button
+                onClick={() => {
+                  if ((draft.project || "") !== projectKey) {
+                    location.hash = draft.project
+                      ? "#calendar?project=" + draft.project
+                      : "#calendar";
+                    return;
+                  }
+                  editor(draft.row);
+                }}
+              >
                 {t("Review draft", "查看草稿")}
               </button>
               <button onClick={discard}>

@@ -33,5 +33,22 @@ func (s *ownerServer) shell(w http.ResponseWriter, r *http.Request) bool {
 }
 func (s *ownerServer) appData(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	v := calendarView{pool: s.store.Pool, workspace: s.store.Workspace, owner: owner, project: s.app.project}
+	if key := r.Header.Get("X-Witchup-Project"); key != "" {
+		id, err := uuid.Parse(key)
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		var visible bool
+		if err = s.store.Pool.QueryRow(r.Context(), "SELECT EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived)", s.store.Workspace, id).Scan(&visible); err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		if !visible {
+			w.WriteHeader(409)
+			return
+		}
+		v.project = id
+	}
 	v.authorized(w, r, strings.TrimPrefix(r.URL.Path, "/app/data/"))
 }

@@ -132,17 +132,17 @@ func (d ParentDecision) apply(ctx context.Context, tx pgx.Tx, w, p uuid.UUID) er
 
 // Keep every link in the comparison. A missing, active or unresolved
 // child invalidates the batch even if the request omitted it.
-const parentResults = `SELECT t.id::text,CASE
+const parentResults = BoardView + `SELECT t.id::text,CASE
  WHEN EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=t.id AND e.state='active') THEN ''
  WHEN t.state='cancelled' AND r.record->>'state'='cancelled' THEN 'cancelled'
  WHEN t.state<>'done' THEN ''
- WHEN EXISTS(SELECT FROM legacy_ticket_links n WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.parent_ticket_id=t.id)
+ WHEN EXISTS(SELECT FROM board_links n WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.parent_ticket_id=t.id)
  THEN coalesce(a.id::text,b.source_id,'')
  WHEN f.id IS NOT NULL THEN f.id::text
  WHEN c.source_id IS NOT NULL AND r.record->'attention'->>'kind'='context_changed' THEN 'context_changed:'||c.source_id
  WHEN r.record->'attention'->>'kind'='none' THEN coalesce(c.source_id,'')
  ELSE '' END
- FROM legacy_ticket_links l JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(l.workspace_id,l.project_id,l.ticket_id)
+ FROM board_links l JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(l.workspace_id,l.project_id,l.ticket_id)
  LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.record->>'project_id'=$2::uuid::text
  LEFT JOIN legacy_records c ON c.workspace_id=$1 AND c.collection='completions' AND c.source_id=r.record->>'current_completion_id'
  AND c.record->>'ticket_id'=t.id::text AND c.record->>'task_version'=r.record->>'task_version'

@@ -302,6 +302,18 @@ func TestOwnerSessions(t *testing.T) {
 				if original != "Edit original" {
 					t.Fatal("changed imported original")
 				}
+				must(pool.QueryRow(ctx, "SELECT title FROM owner_captures c JOIN ticket_work w USING(workspace_id,project_id,id) WHERE c.project_id=$1 AND c.title='Nested capture' AND w.due_date='2026-12-15' AND w.row_version=7", projectID).Scan(&original))
+				var nid uuid.UUID
+				must(pool.QueryRow(ctx, "SELECT id FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID).Scan(&nid))
+				native, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: nid})
+				must(err)
+				var req db.Requirements
+				must(json.Unmarshal([]byte(native.CanonicalJson), &req))
+				if !strings.Contains(native.CanonicalJson, "docs/requirements.md") || !strings.Contains(native.CanonicalJson, "Local editor") || !req.Check("Proof", map[string]string{"AC-1": "verified"}) || !strings.Contains(native.CanonicalJson, "First revision") || !strings.Contains(native.CanonicalJson, "Read requirements") {
+					t.Fatal("prepared capture missing live requirements")
+				}
+				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID)
+				must(err)
 				// In the disposable schema, verify rollback cannot drop a populated capture table.
 				if _, err := provider.DownTo(ctx, 16); err == nil {
 					t.Fatal("downgrade lost captures")

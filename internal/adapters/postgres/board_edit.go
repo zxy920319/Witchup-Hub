@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -22,30 +24,64 @@ const BoardEdits = `SELECT DISTINCT ON (s.ticket_id) s.ticket_id, s.canonical_js
  AND cr.operation='POST /app/board/edit/'||s.ticket_id::text
  ORDER BY s.ticket_id,(s.canonical_json::json->'ticket'->>'task_version')::bigint DESC`
 
+// BoardLinks overlays explicit moves on the immutable import.
+const BoardLinks = `SELECT workspace_id,project_id,ticket_id,parent_ticket_id FROM legacy_ticket_links l
+ WHERE workspace_id=$1 AND project_id=$2 AND NOT EXISTS(SELECT FROM edits e WHERE e.ticket_id=l.ticket_id AND e.ticket->'board_parent' IS NOT NULL)
+ UNION ALL SELECT $1::uuid,$2::uuid,ticket_id,(ticket->>'board_parent')::uuid FROM edits WHERE ticket->>'board_parent' IS NOT NULL`
+const BoardView = `WITH edits AS (` + BoardEdits + `), board_links AS (` + BoardLinks + `) `
+
 // BoardEditable is the same predicate for the list and the locked write.
 // Do not change scope accepted by a closed ancestor.
 const BoardEditable = `w.state IN ('todo','backlog') AND w.session_id IS NULL
  AND (r.source_id IS NOT NULL OR c.id IS NOT NULL) AND NOT coalesce((r.record->>'archived')::boolean,false)
- AND NOT EXISTS(SELECT FROM legacy_ticket_links child WHERE child.workspace_id=w.workspace_id AND child.project_id=w.project_id AND child.parent_ticket_id=w.id)
+ AND NOT EXISTS(SELECT FROM board_links child WHERE child.workspace_id=w.workspace_id AND child.project_id=w.project_id AND child.parent_ticket_id=w.id)
  AND NOT EXISTS(SELECT FROM executions x WHERE x.workspace_id=w.workspace_id AND x.project_id=w.project_id AND x.ticket_id=w.id)
  AND NOT EXISTS(
  WITH RECURSIVE parents(id) AS (
- SELECT parent_ticket_id FROM legacy_ticket_links WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
+ SELECT parent_ticket_id FROM board_links WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
  UNION
- SELECT l.parent_ticket_id FROM parents a JOIN legacy_ticket_links l ON l.workspace_id=w.workspace_id AND l.project_id=w.project_id AND l.ticket_id=a.id)
+ SELECT l.parent_ticket_id FROM parents a JOIN board_links l ON l.workspace_id=w.workspace_id AND l.project_id=w.project_id AND l.ticket_id=a.id)
  SELECT FROM parents a JOIN ticket_work parent ON parent.workspace_id=w.workspace_id AND parent.project_id=w.project_id AND parent.id=a.id
  LEFT JOIN legacy_records lr ON lr.workspace_id=w.workspace_id AND lr.collection='tickets' AND lr.source_id=a.id::text
- WHERE parent.state IN ('cancelled','done') OR coalesce((lr.record->>'archived')::boolean,false))`
+ WHERE EXISTS(SELECT FROM edits WHERE ticket_id=parent.id AND ticket->>'board_archive'='true') OR parent.state IN ('cancelled','done') OR coalesce((lr.record->>'archived')::boolean,false))`
 
+type BoardPlan struct {
+	Resources, Tools    string `json:",omitempty"`
+	Criteria            []string
+	Specs, Dependencies []uuid.UUID
+	Prepared            bool
+}
 type BoardEdit struct {
+	Archived                     *bool      `json:",omitempty"`
+	Plan                         *BoardPlan `json:",omitempty"`
 	ID, Project, Request         uuid.UUID
 	Version                      int64
 	Title, Description, Priority string
 	Tags                         []string
+	Create                       bool       `json:",omitempty"`
+	Move                         bool       `json:",omitempty"`
+	Parent                       *uuid.UUID `json:",omitempty"`
+	Rank                         *int64     `json:",omitempty"`
+	State                        string     `json:",omitempty"`
+	Due                          *string    `json:",omitempty"`
 }
 
 func (e BoardEdit) Valid() bool {
 	if e.ID == uuid.Nil || e.Project == uuid.Nil || e.Request == uuid.Nil || e.Version < 1 || strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > 200 || strings.ContainsAny(e.Title, "\x00\n\r") || strings.ContainsRune(e.Description, 0) || e.Tags == nil || len(e.Tags) > 20 {
+		return false
+	}
+	if e.Rank != nil && (*e.Rank > 1000000 || *e.Rank < -1000000) {
+		return false
+	}
+	if e.Due != nil && *e.Due != "" {
+		if _, err := time.Parse("2006-01-02", *e.Due); err != nil {
+			return false
+		}
+	}
+	if e.State != "" && e.State != "todo" && e.State != "backlog" && e.State != "cancelled" {
+		return false
+	}
+	if e.Parent != nil && (!e.Move || *e.Parent == e.ID || *e.Parent == uuid.Nil) {
 		return false
 	}
 	switch e.Priority {
@@ -67,12 +103,45 @@ func (e BoardEdit) Valid() bool {
 // capture titles used for idempotent creation are updated.
 func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) (Reply, []Message, error) {
 	var imported bool
-	err := q.db.QueryRow(ctx, `SELECT r.source_id IS NOT NULL FROM ticket_work w
+	{
+		var locked uuid.UUID
+		if err := q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", w, e.Project).Scan(&locked); err != nil {
+			return Reply{}, nil, err
+		}
+		if e.Move && !e.Create {
+			var fixed bool
+			if err := q.db.QueryRow(ctx, BoardView+`SELECT EXISTS(SELECT FROM board_links l JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(l.workspace_id,l.project_id,l.parent_ticket_id) WHERE l.ticket_id=$3 AND (t.session_id IS NOT NULL OR t.state IN ('done','cancelled')))`, w, e.Project, e.ID).Scan(&fixed); err != nil {
+				return Reply{}, nil, err
+			}
+			if fixed {
+				return Reply{}, nil, pgx.ErrNoRows
+			}
+		}
+		if e.Parent != nil {
+			err := q.db.QueryRow(ctx, BoardView+`
+ SELECT w.id FROM ticket_work w LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
+ WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.state IN ('todo','backlog','in_progress')
+ AND w.session_id IS NULL AND NOT EXISTS(SELECT FROM edits WHERE ticket_id=w.id AND ticket->>'board_archive'='true') AND NOT coalesce((r.record->>'archived')::boolean,false)
+ AND NOT EXISTS(WITH RECURSIVE line(id) AS (SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links l JOIN line a ON a.id=l.ticket_id)
+ SELECT FROM line JOIN ticket_work t ON t.id=line.id AND t.workspace_id=$1 AND t.project_id=$2
+ LEFT JOIN legacy_records lr ON lr.workspace_id=$1 AND lr.collection='tickets' AND lr.source_id=t.id::text
+ WHERE t.id=$4 OR EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_archive'='true') OR t.state IN ('done','cancelled') OR coalesce((lr.record->>'archived')::boolean,false))
+ FOR UPDATE OF w`, w, e.Project, *e.Parent, e.ID).Scan(&locked)
+			if err != nil {
+				return Reply{}, nil, err
+			}
+		}
+	}
+	predicate := BoardEditable
+	if e.State == "todo" {
+		predicate = strings.Replace(predicate, "w.state IN ('todo','backlog')", "(w.state IN ('todo','backlog') OR (w.state='cancelled' AND EXISTS(SELECT FROM edits WHERE ticket_id=w.id AND ticket->>'board_state'='cancelled')))", 1)
+	}
+	err := q.db.QueryRow(ctx, BoardView+`SELECT r.source_id IS NOT NULL FROM ticket_work w
  JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
- AND NOT p.archived AND `+BoardEditable+`
+ AND NOT p.archived AND `+predicate+`
  FOR SHARE OF p FOR UPDATE OF w`, w, e.Project, e.ID, e.Version).Scan(&imported)
 	if err != nil {
 		return Reply{}, nil, err
@@ -107,6 +176,56 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 			return Reply{}, nil, err
 		}
 	}
+	if plan := e.Plan; plan != nil {
+		if strings.ContainsRune(plan.Resources+plan.Tools, 0) || imported || len(plan.Criteria) > 100 || len(plan.Specs) > 50 || len(plan.Dependencies) > 100 || plan.Prepared && (len(plan.Criteria) == 0 || strings.TrimSpace(e.Description) == "") {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		acceptance := []map[string]any{}
+		for i, text := range plan.Criteria {
+			if strings.TrimSpace(text) == "" || strings.ContainsRune(text, 0) {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			acceptance = append(acceptance, map[string]any{"id": fmt.Sprintf("AC-%d", i+1), "text": text, "required": true})
+		}
+		if plan.Specs == nil {
+			plan.Specs = []uuid.UUID{}
+		}
+		if plan.Dependencies == nil {
+			plan.Dependencies = []uuid.UUID{}
+		}
+		var valid bool
+		err = q.db.QueryRow(ctx, BoardView+`
+ SELECT (SELECT count(*) FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($3::uuid[]) AND kind='spec' AND published IS NOT NULL AND NOT archived)=cardinality($3)
+ AND (SELECT count(*) FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($4::uuid[]) AND state<>'cancelled')=cardinality($4)
+ AND NOT EXISTS(WITH RECURSIVE deps(id) AS (SELECT unnest($4::uuid[]) UNION SELECT json_array_elements_text(nullif(coalesce(e.ticket->'definition'->'depends_on_ids',r.record->'definition'->'depends_on_ids')::text,'null')::json)::uuid FROM deps d LEFT JOIN edits e ON e.ticket_id=d.id LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=d.id::text) SELECT FROM deps WHERE id=$5)
+ AND (NOT $6 OR (EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='instruction' AND published IS NOT NULL AND NOT archived) AND EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND default_ticket_type='general')))`, w, e.Project, plan.Specs, plan.Dependencies, e.ID, plan.Prepared).Scan(&valid)
+		if err != nil {
+			return Reply{}, nil, err
+		}
+		if !valid {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		definition["board_references"], _ = json.Marshal(plan.Resources)
+		definition["board_tools"], _ = json.Marshal(plan.Tools)
+		definition["acceptance"], _ = json.Marshal(acceptance)
+		definition["spec_ids"], _ = json.Marshal(plan.Specs)
+		definition["depends_on_ids"], _ = json.Marshal(plan.Dependencies)
+		ticket["prepared"], _ = json.Marshal(plan.Prepared)
+		ticket["completion_gate"] = json.RawMessage(`"work_completed"`)
+	}
+	if e.Archived != nil {
+		ticket["board_archive"], _ = json.Marshal(*e.Archived)
+	}
+	if e.Move {
+		ticket["board_parent"], _ = json.Marshal(e.Parent)
+	}
+	if e.Rank != nil {
+		ticket["board_rank"], _ = json.Marshal(e.Rank)
+	}
+	if e.State != "" {
+		ticket["board_state"], _ = json.Marshal(e.State)
+	}
+
 	definition["description"], _ = json.Marshal(e.Description)
 	ticket["definition"], _ = json.Marshal(definition)
 	ticket["title"], _ = json.Marshal(strings.TrimSpace(e.Title))
@@ -124,6 +243,18 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 	if err != nil {
 		return Reply{}, nil, err
 	}
-	_, err = q.db.Exec(ctx, "UPDATE ticket_work SET row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, e.Project, e.ID)
+	_, err = q.db.Exec(ctx, "UPDATE ticket_work SET row_version=row_version+1,due_date=CASE WHEN $5::text IS NULL THEN due_date ELSE nullif($5::text,'')::date END,state=coalesce(nullif($4,''),state) WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, e.Project, e.ID, e.State, e.Due)
 	return Reply{Status: 204, ETag: id.String()}, nil, err
+}
+
+func (q *Queries) CaptureBoardTask(ctx context.Context, w, actor uuid.UUID, e BoardEdit) error {
+	tag, err := q.db.Exec(ctx, `INSERT INTO ticket_work(workspace_id,project_id,id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, w, e.Project, e.ID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return pgx.ErrNoRows
+	}
+	_, err = q.db.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title) VALUES($1,$2,$3,$4,$5)`, w, e.Project, e.ID, actor, strings.TrimSpace(e.Title))
+	return err
 }
