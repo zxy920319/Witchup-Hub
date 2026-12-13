@@ -1,0 +1,106 @@
+//go:build linux
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/adapters/secretfiles"
+	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/witchup/migrations"
+)
+
+// TestRemoteFixture serves only a disposable Linux container. The parent test
+// exchanges ephemeral credentials over private pipes, never a command line.
+func TestRemoteFixture(t *testing.T) {
+	origin := os.Getenv("WITCHUP_TEST_REMOTE_ORIGIN")
+	if !strings.HasPrefix(origin, "https://127.0.0.1:") {
+		t.Skip("requires disposable CLI container")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool, err := pgxpool.New(ctx, "host=/var/run/postgresql user=postgres dbname=postgres sslmode=disable")
+	must(err)
+	defer pool.Close()
+	conn := stdlib.OpenDBFromPool(pool)
+	defer conn.Close()
+	provider, err := migrations.Provider(conn)
+	must(err)
+	_, err = provider.Up(ctx)
+	must(err)
+	w, p, ticket := uuid.New(), uuid.New(), uuid.New()
+	store := db.Owners{Pool: pool, Workspace: w}
+	pass := uuid.NewString()
+	must(store.Bootstrap(ctx, pass))
+	cookie, err := store.Login(ctx, pass)
+	must(err)
+	owner, err := store.Resolve(ctx, cookie)
+	must(err)
+	h, err := ownerHandler(store, origin, "")
+	must(err)
+	dir := t.TempDir()
+	must(os.Chmod(dir, 0700))
+	for _, name := range []string{"signing.key", "verifier.key"} {
+		var key [32]byte
+		rand.Read(key[:])
+		must(os.WriteFile(filepath.Join(dir, name), key[:], 0600))
+	}
+	h.keys, err = secretfiles.Load(dir)
+	must(err)
+	q := db.New(pool)
+	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "TEST", Name: "Remote", DefaultTicketType: "general"})
+	must(err)
+	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: w, ProjectID: p, ID: ticket}))
+	data := fmt.Sprintf(`{"ticket":{"id":"%s"}}`, ticket)
+	must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: w, ProjectID: p, TicketID: ticket, ID: uuid.New(), CanonicalJson: data, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
+	s, device := registerTestSession(t, ctx, q, w, p)
+	grants := db.Grants{Owners: store, Keys: h.keys}
+	_, token, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: s, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport}, Expires: time.Now().Add(time.Hour)})
+	must(err)
+	server := httptest.NewUnstartedServer(h)
+	must(server.Listener.Close())
+	server.Listener, err = net.Listen("tcp", ":8443")
+	must(err)
+	server.StartTLS()
+	defer server.Close()
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	must(json.NewEncoder(os.Stdout).Encode(map[string]any{"project": p, "token": token, "ticket": ticket, "cert": cert}))
+	scanner := bufio.NewScanner(os.Stdin)
+	if !scanner.Scan() || scanner.Text() != "revoke" {
+		t.Fatal("missing revoke")
+	}
+	must(grants.RevokeDevice(ctx, uuid.MustParse(owner.SessionID), device))
+	var n int
+	must(pool.QueryRow(ctx, "SELECT count(*) FROM remote_progress WHERE workspace_id=$1", w).Scan(&n))
+	if n != 1 {
+		t.Fatal("unexpected report count", n)
+	}
+	fmt.Println("revoked")
+	if !scanner.Scan() || scanner.Text() != "done" {
+		t.Fatal("missing completion")
+	}
+}

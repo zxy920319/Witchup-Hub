@@ -32,22 +32,8 @@ func testGrants(t *testing.T, ctx context.Context, h *ownerServer, cookie *http.
 	q := db.New(h.store.Pool)
 	_, err := q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "TEST", Name: "Test", DefaultTicketType: "general"})
 	must(err)
-	register := func() (uuid.UUID, uuid.UUID) {
-		actor, device, profile, binding, id := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-		_, err := q.CreateActor(ctx, db.CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"})
-		must(err)
-		_, err = q.RegisterDevice(ctx, db.RegisterDeviceParams{WorkspaceID: w, ID: device, Label: "PC", PublicID: uuid.New()})
-		must(err)
-		_, err = q.RegisterAgentInstance(ctx, db.RegisterAgentInstanceParams{WorkspaceID: w, DeviceID: device, ID: profile, ActorID: actor, Provider: "codex", ProfileLabel: "default"})
-		must(err)
-		_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ID: binding, LocalPath: "opaque", Branch: "main"})
-		must(err)
-		_, err = q.RegisterSession(ctx, db.RegisterSessionParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ProfileID: profile, BindingID: binding, ID: id, ActorID: actor, NativeID: "native"})
-		must(err)
-		return device, id
-	}
-	d, s := register()
-	_, peer := register()
+	s, d := registerTestSession(t, ctx, q, w, p)
+	peer, _ := registerTestSession(t, ctx, q, w, p)
 	call("grants", cookie, "{}", csrf, "", 503)
 	h.keys = testKeys{}
 	g := db.Grants{Owners: h.store, Keys: h.keys}
@@ -153,4 +139,26 @@ func testGrants(t *testing.T, ctx context.Context, h *ownerServer, cookie *http.
 	}
 	_, err = h.store.Pool.Exec(ctx, "ALTER TABLE agent_grant_audit DROP CONSTRAINT unavailable")
 	must(err)
+}
+
+func registerTestSession(t *testing.T, ctx context.Context, q *db.Queries, w, p uuid.UUID) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	actor, device, profile, binding, id := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	_, err := q.CreateActor(ctx, db.CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"})
+	must(err)
+	_, err = q.RegisterDevice(ctx, db.RegisterDeviceParams{WorkspaceID: w, ID: device, Label: "PC", PublicID: uuid.New()})
+	must(err)
+	_, err = q.RegisterAgentInstance(ctx, db.RegisterAgentInstanceParams{WorkspaceID: w, DeviceID: device, ID: profile, ActorID: actor, Provider: "codex", ProfileLabel: "default"})
+	must(err)
+	_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ID: binding, LocalPath: "opaque", Branch: "main"})
+	must(err)
+	_, err = q.RegisterSession(ctx, db.RegisterSessionParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ProfileID: profile, BindingID: binding, ID: id, ActorID: actor, NativeID: "native"})
+	must(err)
+	return id, device
 }

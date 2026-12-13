@@ -1,0 +1,193 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/zxy920319/witchup/internal/remote"
+)
+
+type profile struct {
+	Origin  string
+	Project uuid.UUID
+	Native  string
+	Roots   []byte
+	Token   string
+}
+
+var invalid = errors.New("invalid input or profile")
+
+func validOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && raw == "https://"+u.Host && !strings.ContainsAny(u.Host, "%, \t")
+}
+
+func (p profile) call(action string, in remote.Request) (remote.Response, error) {
+	var out remote.Response
+	if !validOrigin(p.Origin) || p.Project == uuid.Nil || p.Native == "" || p.Token == "" {
+		return out, invalid
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if len(p.Roots) > 0 {
+		cfg.RootCAs = x509.NewCertPool()
+		if !cfg.RootCAs.AppendCertsFromPEM(p.Roots) {
+			return out, invalid
+		}
+	}
+	client := http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	in.Project, in.Native = p.Project, p.Native
+	b, err := json.Marshal(in)
+	if err != nil || len(b) > 4096 {
+		return out, invalid
+	}
+	req, err := http.NewRequest("POST", p.Origin+remote.Prefix+action, bytes.NewReader(b))
+	if err != nil {
+		return out, invalid
+	}
+	req.Header.Set("Authorization", "Bearer "+p.Token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", p.Origin)
+	req.Header.Set("Witchup-Version", remote.Version)
+	res, err := client.Do(req)
+	if err != nil {
+		return out, errors.New("HTTPS connection failed; retry writes with the original request_id")
+	}
+	defer res.Body.Close()
+	if res.Header.Get("Witchup-Version") != remote.Version {
+		return out, errors.New("incompatible Core version")
+	}
+	if res.StatusCode != 200 {
+		return out, fmt.Errorf("Core returned HTTP %d", res.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil || json.Unmarshal(body, &out) != nil || out.Session == uuid.Nil || out.Device == uuid.Nil {
+		return remote.Response{}, errors.New("invalid Core response")
+	}
+	return out, nil
+}
+
+func save(path string, p profile) error {
+	data, err := json.Marshal(p)
+	if err != nil {
+		return invalid
+	}
+	defer clear(data)
+	sealed, err := protect(data, false)
+	if err != nil {
+		return errors.New("profile encryption unavailable")
+	}
+	dir := filepath.Dir(path)
+	if os.MkdirAll(dir, 0700) != nil {
+		return invalid
+	}
+	f, err := os.CreateTemp(dir, ".remote-*")
+	if err != nil {
+		return invalid
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(sealed)
+	if f.Close() != nil || err != nil || os.Rename(f.Name(), path) != nil {
+		return errors.New("cannot save profile")
+	}
+	return nil
+}
+func load(path string) (profile, error) {
+	var p profile
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return p, invalid
+	}
+	plain, err := protect(data, true)
+	defer clear(plain)
+	if err != nil || json.Unmarshal(plain, &p) != nil {
+		return profile{}, invalid
+	}
+	return p, nil
+}
+func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) == 0 || dir == "" || native == "" {
+		return errors.New("set CODEX_THREAD_ID and supply a command")
+	}
+	path := filepath.Join(dir, "Witchup", fmt.Sprintf("remote-%x.dpapi", sha256.Sum256([]byte(native))))
+	action := args[0]
+	if action == "config" {
+		if len(args) != 3 && len(args) != 4 || !validOrigin(args[1]) {
+			return invalid
+		}
+		project, err := uuid.Parse(args[2])
+		if err != nil || project == uuid.Nil {
+			return invalid
+		}
+		p := profile{Origin: args[1], Project: project, Native: native}
+		if len(args) == 4 {
+			p.Roots, err = os.ReadFile(args[3])
+			if err != nil || len(p.Roots) == 0 || !x509.NewCertPool().AppendCertsFromPEM(p.Roots) {
+				return invalid
+			}
+		}
+		return save(path, p)
+	}
+	if len(args) != 1 {
+		return invalid
+	}
+	p, err := load(path)
+	if err != nil || p.Native != native {
+		return invalid
+	}
+	var in remote.Request
+	switch action {
+	case "login":
+		b, err := io.ReadAll(io.LimitReader(stdin, 71))
+		if err != nil || len(b) > 70 {
+			return invalid
+		}
+		p.Token = strings.TrimSpace(string(b))
+		if len(p.Token) != 68 || !strings.HasPrefix(p.Token, "wu2_") {
+			return invalid
+		}
+		action = "status"
+	case "status":
+	case "context", "claim", "start", "report":
+		b, err := io.ReadAll(io.LimitReader(stdin, 4097))
+		if err != nil || len(b) > 4096 {
+			return invalid
+		}
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Native != "" || in.Project != uuid.Nil {
+			return invalid
+		}
+	default:
+		return invalid
+	}
+	out, err := p.call(action, in)
+	if err != nil {
+		return err
+	}
+	if args[0] == "login" {
+		if err = save(path, p); err != nil {
+			return err
+		}
+	}
+	return json.NewEncoder(stdout).Encode(out)
+}
+func main() {
+	dir, _ := os.UserConfigDir()
+	if err := run(os.Args[1:], dir, os.Getenv("CODEX_THREAD_ID"), os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

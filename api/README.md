@@ -282,3 +282,44 @@ local processes or release existing work.
 Down removes grant records and audit history. Preserve an encrypted backup
 before migration, disable consumers before rollback and reissue credentials
 after recovery. No credentials are imported from the legacy system.
+
+## Windows remote client (WU-032 · ID-04)
+
+Build with `go build -o witchup.exe ./cmd/witchup`. Use a registered Codex
+session with CODEX_THREAD_ID supplied by its host. No Windows service or
+localhost bridge is used. Linux Core needs the HTTPS owner configuration,
+device keys, migration 00012, a project-bound grant and a stored ticket
+snapshot. Use a disposable project for initial verification.
+
+1. Run `witchup config https://core.example PROJECT_UUID`. Optionally append a
+   trusted PEM CA path for private TLS. Reconfiguration replaces this native
+   session's profile and clears its login. Redirects are refused.
+2. Pipe the newly issued grant from a protected source into `witchup login`
+   on stdin. The command verifies access before saving a per-session DPAPI
+   profile under the current user's configuration directory in Witchup.
+   Never put a token in arguments, environment variables or shell history.
+3. Use `witchup status` to recheck authorization. The remaining commands read
+   one JSON object on stdin. All UUIDs are strings. Read context before writes.
+
+| Command | Input | Result |
+| --- | --- | --- |
+| context | ticket_id | Latest stored snapshot, state and row_version |
+| claim | ticket_id, snapshot_id, row_version, request_id | Updated version, ownership only |
+| start | Same fields with a fresh request_id, plus a nonempty workspace_report object | Active execution_id and new version |
+| report | Same versioned fields with a fresh request_id, execution_id and summary | Progress on the active execution only |
+
+The client adds project_id and native_id. POST /remote/v1/{command} uses
+JSON up to 4096 bytes, matching Origin, bearer authorization without cookies
+and Witchup-Version 1 in both directions. Login calls status. Expect 200,
+400 for malformed input, 401 for unavailable credentials, 403 for denied
+scope or session, 404 for hidden/missing resources, 409 for conflicting
+writes, 426 for version mismatch and 503 for unavailable storage. On uncertain
+delivery repeat the **same request_id and payload**. Refresh context before
+a new attempt after a conflict. Progress is immutable and does not complete work.
+Rollback disables these clients and drops remote_progress. Back up first.
+Mac credential storage and physical Raspberry Pi validation remain unverified.
+
+On Windows with Linux Docker containers and postgres:17-alpine available,
+set WITCHUP_TEST_REMOTE=1 and run `go test -count=1 -v ./cmd/witchup`.
+The harness uses an ephemeral Linux Core and socket-only PostgreSQL,
+exposes HTTPS only on a random loopback port and uses a temporary Windows profile.

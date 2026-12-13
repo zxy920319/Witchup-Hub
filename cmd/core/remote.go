@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/witchup/internal/remote"
+	"net/http"
+	"strings"
+)
+
+func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Witchup-Version", remote.Version)
+	if !single(r, "Witchup-Version", remote.Version) {
+		w.WriteHeader(426)
+		return
+	}
+	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
+	scope, ok := map[string]authority.Scope{"status": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport}[action]
+	if r.Method != "POST" || !ok {
+		w.WriteHeader(404)
+		return
+	}
+	raw := r.Header.Get("Authorization")
+	if len(r.Header.Values("Cookie")) > 0 || !single(r, "Authorization", raw) || !strings.HasPrefix(raw, "Bearer ") {
+		w.WriteHeader(401)
+		return
+	}
+	var in remote.Request
+	if !readBody(w, r, &in) || in.Project == uuid.Nil || in.Native == "" || action != "status" && in.Ticket == uuid.Nil {
+		w.WriteHeader(400)
+		return
+	}
+	ctx := r.Context()
+	g := db.Grants{Owners: s.store, Keys: s.keys}
+	workspace := s.store.Workspace
+	id, decision, err := g.Authorize(ctx, strings.TrimPrefix(raw, "Bearer "), authority.Operation{WorkspaceID: workspace.String(), ProjectID: in.Project.String(), Scope: scope})
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	switch decision {
+	case authority.Allowed:
+	case authority.Unauthenticated, authority.TokenRevoked:
+		w.WriteHeader(401)
+		return
+	case authority.NotFound:
+		w.WriteHeader(404)
+		return
+	default:
+		w.WriteHeader(403)
+		return
+	}
+	q := db.New(s.store.Pool)
+	sid := uuid.MustParse(id.SessionID)
+	session, err := q.GetSession(ctx, db.GetSessionParams{WorkspaceID: workspace, ProjectID: in.Project, ID: sid})
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	if session.NativeID != in.Native || session.EndedAt.Valid || session.ActorID.String() != id.ActorID {
+		w.WriteHeader(403)
+		return
+	}
+	out := remote.Response{Session: sid, Device: session.DeviceID}
+	w.Header().Set("Content-Type", "application/json")
+	if action == "status" {
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	out.Ticket = &in.Ticket
+	target := db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}
+	if action == "context" {
+		current, err := q.RemoteContext(ctx, target)
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.State, out.Version, out.Snapshot, out.Context = current.State, current.RowVersion, &current.SnapshotID, json.RawMessage(current.CanonicalJson)
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	payload, err := json.Marshal(in)
+	if err != nil || in.Key == uuid.Nil || in.Version < 1 || in.Snapshot == uuid.Nil {
+		w.WriteHeader(400)
+		return
+	}
+	cmd := db.Command{WorkspaceID: workspace, ProjectID: in.Project, ActorID: session.ActorID, SessionID: &sid, Key: in.Key, Operation: "POST " + r.URL.Path, Payload: payload}
+	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+		current, err := q.RemoteContext(ctx, target)
+		if err != nil {
+			return db.Reply{}, nil, err
+		}
+		if current.SnapshotID != in.Snapshot || current.RowVersion != in.Version {
+			return db.Reply{}, nil, pgx.ErrNoRows
+		}
+		out.Version, out.State, out.Snapshot = in.Version, current.State, &in.Snapshot
+		switch action {
+		case "claim":
+			_, err = q.ClaimTicket(ctx, db.ClaimTicketParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: in.Version})
+			out.Version++
+		case "start":
+			var report map[string]any
+			if json.Unmarshal(in.Workspace, &report) != nil || len(report) == 0 {
+				return db.Reply{}, nil, db.ErrInvalidCommand
+			}
+			run := uuid.New()
+			_, err = q.StartExecution(ctx, db.StartExecutionParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: in.Version, SnapshotID: in.Snapshot, ExecutionID: run, WorkspaceReport: in.Workspace})
+			out.Execution, out.State = &run, "in_progress"
+			out.Version++
+		case "report":
+			if in.Execution == uuid.Nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 {
+				return db.Reply{}, nil, db.ErrInvalidCommand
+			}
+			_, err = q.RecordProgress(ctx, db.RecordProgressParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: in.Version, ExecutionID: in.Execution, RequestID: in.Key, Summary: in.Summary, SnapshotID: in.Snapshot})
+			out.Execution = &in.Execution
+		}
+		if err != nil {
+			return db.Reply{}, nil, err
+		}
+		body, err := json.Marshal(out)
+		return db.Reply{Status: 200, Body: body}, nil, err
+	})
+	switch {
+	case errors.Is(err, db.ErrInvalidCommand):
+		w.WriteHeader(400)
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, db.ErrKeyReused):
+		w.WriteHeader(409)
+	case err != nil:
+		w.WriteHeader(503)
+	default:
+		_, _ = w.Write(reply.Body)
+	}
+}
