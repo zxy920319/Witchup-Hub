@@ -22,6 +22,7 @@ type Reminder struct {
 	Due                                                   time.Time
 }
 type ReminderPolicy struct {
+	ExpectedVersion    int64
 	Grace              time.Duration
 	MaxAttempts        int32
 	ProviderIdempotent bool
@@ -60,6 +61,9 @@ func ScheduleReminder(ctx context.Context, pool *pgxpool.Pool, r Reminder, polic
 		if err != nil {
 			return Reply{}, nil, err
 		}
+		if policy.ExpectedVersion != 0 && policy.ExpectedVersion != version {
+			return Reply{}, nil, pgx.ErrNoRows
+		}
 		_, err = q.CreateCalendarReminder(ctx, CreateCalendarReminderParams{WorkspaceID: r.WorkspaceID, OwnerID: r.OwnerID, ItemID: r.ItemID, ID: key, OccurrenceID: pgtype.UUID{Bytes: r.OccurrenceID, Valid: r.OccurrenceID != uuid.Nil}, Rule: r.Rule, Channel: r.Channel, ScheduledAt: optionalTime(r.Due)})
 		if err != nil {
 			return Reply{}, nil, err
@@ -82,7 +86,7 @@ func (r Reminder) target(ctx context.Context, db DBTX) (int64, error) {
  FROM calendar_items i LEFT JOIN calendar_occurrences o
  ON (o.workspace_id,o.owner_id,o.series_id)=(i.workspace_id,i.owner_id,i.id) AND o.id=$5
  WHERE i.workspace_id=$1 AND i.owner_id=$2 AND i.id=$3 AND (i.project_id IS NULL OR i.project_id=$4)
- AND i.completed_at IS NULL AND
+ AND NOT i.archived AND i.completed_at IS NULL AND
  ((i.kind<>'recurring_task' AND $5='00000000-0000-0000-0000-000000000000'::uuid)
  OR (i.kind='recurring_task' AND o.status='pending' AND NOT o.withdrawn))`, r.WorkspaceID, r.OwnerID, r.ItemID, r.ProjectID, r.OccurrenceID).Scan(&version)
 	return version, err
@@ -106,6 +110,7 @@ func DeliverReminder(ctx context.Context, pool *pgxpool.Pool, w, p uuid.UUID, le
 	if lease < time.Millisecond || retry < 0 || send == nil {
 		return OutboxJob{}, ErrInvalidCommand
 	}
+	leaseStart := time.Now()
 	job, err := leaseReminder(ctx, pool, w, p, lease)
 	if err != nil {
 		return OutboxJob{}, err
@@ -131,7 +136,12 @@ func DeliverReminder(ctx context.Context, pool *pgxpool.Pool, w, p uuid.UUID, le
 	outcome, receipt := PermanentFailure, ""
 	result := "obsolete"
 	if valid && version == msg.TargetVersion {
-		call, cancel := context.WithTimeout(ctx, lease)
+		// Include time already spent acquiring and validating this lease.
+		call, cancel := context.WithDeadline(ctx, leaseStart.Add(lease))
+		if call.Err() != nil {
+			cancel()
+			return OutboxJob{}, ErrLostLease
+		}
 		outcome, receipt = send(call, job.DeliveryKey, msg.Reminder)
 		cancel()
 		switch outcome {

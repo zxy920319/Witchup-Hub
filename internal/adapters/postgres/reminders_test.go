@@ -105,6 +105,24 @@ func testReminders(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, 
 	if rows[0].Status != "pending" {
 		t.Fatal("delivery completed occurrence")
 	}
+	r.Rule = "deduplicating-provider"
+	safe, err := ScheduleReminder(ctx, pool, r, ReminderPolicy{ProviderIdempotent: true, MaxAttempts: 2})
+	check(t, err)
+	for _, outcome := range []Outcome{Unknown, Delivered} {
+		_, err = DeliverReminder(ctx, pool, w, p, time.Minute, 0, func(_ context.Context, key string, _ Reminder) (Outcome, string) {
+			if key != safe.DeliveryKey {
+				t.Fatal("delivery key changed on retry")
+			}
+			return outcome, ""
+		})
+		check(t, err)
+	}
+	read(safe, "delivered")
+	var attempts int
+	check(t, pool.QueryRow(ctx, "SELECT count(*) FROM calendar_delivery_attempts WHERE job_id=$1 AND finished_at IS NOT NULL", safe.ID).Scan(&attempts))
+	if attempts != 2 {
+		t.Fatal("delivery history incomplete", attempts)
+	}
 	stale := schedule("skip", now)
 	_, err = q.SetOccurrenceStatus(ctx, SetOccurrenceStatusParams{WorkspaceID: w, OwnerID: owner, SeriesID: item.ID, ID: rows[0].ID, RowVersion: 1, Status: "skipped"})
 	check(t, err)

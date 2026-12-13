@@ -24,4 +24,9 @@ await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"p
  outDir:fileURLToPath(new URL('assets/',output)),emptyOutDir:false,
  lib:{entry:fileURLToPath(new URL('workspace.tsx',source)),formats:['es'],fileName:()=> 'workspace.js'}
 }});
+for(const file of ['calendar.html','calendar.css'])await cp(new URL(file,source),new URL(file,output));
+await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"production"'},build:{
+ outDir:fileURLToPath(new URL('assets/',output)),emptyOutDir:false,
+ lib:{entry:fileURLToPath(new URL('calendar.tsx',source)),formats:['es'],fileName:()=> 'calendar.js'}
+}});
 console.log('Built production Projects UI with the approved visual system.');

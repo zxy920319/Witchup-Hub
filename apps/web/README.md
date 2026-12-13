@@ -36,3 +36,50 @@ Project settings offer project metadata, tool requirements, diagnostics and proj
 The Node 26 clients CI job runs the browser workflows. Run `node --test apps/api/test/*.browser.ts` after building with Microsoft Edge installed. The test starts its own loopback API and temporary SQLite store and tests a populated project at 320, 390, 768 and 1440 pixels. Set `WU023_CAPTURE` to an existing directory to save test screenshots. Set `WU025_CAPTURE` for context screenshots. The context test uses the local compatibility API and a test vault in place of OS-protected storage. PostgreSQL-backed delivery and milestone acceptance remain separate checks.
 
 `npm run dev:reference -w @witchup/web` opens the in-memory design prototype. Its demo data does not represent live projects.
+
+## M6 local calendar preview (WU-050 and WU-051)
+
+This React entry point uses the Go Core loopback server and a disposable
+PostgreSQL database. The compatibility board still runs separately. Use the
+repository root as the working directory. Build with
+`npm run build -w @witchup/web`. Apply the embedded migrations through 00008
+to the isolated database and provision a workspace with an owner and project.
+Core never migrates or seeds data on startup.
+
+The calendar is disabled unless WITCHUP_CALENDAR_DATABASE is configured.
+Supply the database URL, WITCHUP_CALENDAR_PROJECT (the project UUID) and a
+separate random WITCHUP_CALENDAR_TOKEN of at least 32 characters through
+protected process configuration. This token authorizes owner writes within the
+preview. Never reuse the preview agent credential. Run `go run ./cmd/core`
+and open `/calendar` on its loopback origin. The token stays in page memory.
+Reload to clear it. Do not expose this fixture through a public or remote proxy.
+
+The preview uses its own private, same-origin HTTP contract. It does not change
+the published compatibility API. GET /calendar/data?from=YYYY-MM-DD returns
+42 civil dates, plus undated project tickets. It materializes recurring slots.
+POST /calendar/data accepts an Action and Row from the current view. The server
+binds workspace, owner and project. Actions include create, edit, rename, delete,
+due, complete, reopen, skip, move, future and remind. A successful write returns
+204. A missing or stale target returns 409 and the editor keeps the unsaved
+input while refreshing the underlying list. Invalid schedules return 422.
+All-day ends are exclusive. Dates use the saved calendar zone. A ticket shows
+its shortened ID because the Core work table has no title. Clear its date to
+return it to the undated list. Deleting a series archives it with its history.
+
+The test reminder button queues the saved timed entry or selected occurrence
+at its start. The delivery state comes from the shared PostgreSQL outbox.
+No notification provider or polling service is enabled. See the
+[worker contract](../../internal/adapters/postgres/README.md) for adapter
+and rollback details. Stop writers and back up before upgrade. Migration
+00008 adds an archive flag. Dropping that flag would make archived rows
+visible again. Restore the matching backup and binary for rollback.
+
+### Reproduce the acceptance test
+
+After building the web client, use a disposable WITCHUP_TEST_POSTGRES database
+with schema creation permissions, set WITCHUP_TEST_CALENDAR_BROWSER to 1, and
+run `go test -count=1 -v -run TestCalendar ./cmd/core` with Edge installed.
+The test owns a temporary schema, loopback HTTP server and random fixture token.
+It checks desktop and touch-sized layouts, Chinese and English, all four views,
+concurrent edits, archive, completion, future rules, test reminders, filters
+and a canonical ticket date write. No physical phone or live provider is used.

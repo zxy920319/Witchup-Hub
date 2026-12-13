@@ -71,6 +71,7 @@ type CalendarItem struct {
 	Recurrence  pgtype.Text
 	CompletedAt pgtype.Timestamptz
 	RowVersion  int64
+	Archived    bool
 }
 
 type CalendarOccurrence struct {

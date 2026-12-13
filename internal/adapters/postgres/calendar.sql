@@ -19,14 +19,14 @@ SELECT * FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3;
 -- name: EditCalendarItem :one
 UPDATE calendar_items SET title=$4,time_zone=$5,local_start=$6,local_end=$7,all_day=$8,
     recurrence=$9,project_id=$10,row_version=row_version+1
-WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$11 AND kind=$12
+WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$11 AND kind=$12 AND NOT archived
 AND (kind <> 'recurring_task' OR
      (time_zone=$5 AND local_start=$6 AND all_day=$8 AND recurrence=$9))
 RETURNING *;
 
 -- name: SetPersonalTaskCompletion :one
 UPDATE calendar_items SET completed_at=$4,row_version=row_version+1
-WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$5 AND kind='personal_task'
+WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$5 AND kind='personal_task' AND NOT archived
 RETURNING *;
 
 -- name: CreateCalendarOccurrence :one
@@ -50,7 +50,7 @@ RETURNING *;
 
 -- name: LockSeries :one
 SELECT * FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3
-AND kind='recurring_task' FOR UPDATE;
+AND kind='recurring_task' AND NOT archived FOR UPDATE;
 
 -- name: SeriesSegments :many
 SELECT s.* FROM calendar_segments s
@@ -101,3 +101,25 @@ AND status='pending' AND NOT moved AND NOT withdrawn;
 -- name: AdvanceSeries :execrows
 UPDATE calendar_items SET row_version=row_version+1
 WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$4;
+
+-- name: CalendarSeries :many
+SELECT i.* FROM calendar_items i WHERE i.workspace_id=$1 AND i.owner_id=$2 AND NOT i.archived
+AND (i.project_id IS NULL OR i.project_id=$3) AND i.kind='recurring_task'
+AND (i.local_start<sqlc.arg(window_end) OR EXISTS (
+    SELECT 1 FROM calendar_occurrences o WHERE o.workspace_id=i.workspace_id AND o.owner_id=i.owner_id
+    AND o.series_id=i.id AND o.moved AND NOT o.withdrawn AND o.scheduled_local<sqlc.arg(window_end)
+    AND o.scheduled_local>=sqlc.arg(window_start)
+))
+ORDER BY i.id;
+
+-- name: CalendarSingles :many
+SELECT * FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND NOT archived
+AND (project_id IS NULL OR project_id=$3) AND kind<>'recurring_task'
+AND local_start<sqlc.arg(window_end)
+AND (local_start>=sqlc.arg(window_start) OR local_end>sqlc.arg(window_start))
+ORDER BY local_start,id;
+
+-- name: ArchiveCalendarItem :one
+UPDATE calendar_items SET archived=true,row_version=row_version+1
+WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$4 AND NOT archived
+RETURNING id;
