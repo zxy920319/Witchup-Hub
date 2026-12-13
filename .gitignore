@@ -1,5 +1,6 @@
 node_modules/
 dist/
+/apps/web/calendar-dist/
 coverage/
 .env
 .env.*

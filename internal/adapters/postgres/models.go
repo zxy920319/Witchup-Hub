@@ -247,6 +247,7 @@ type OutboxJob struct {
 	LeaseToken         pgtype.UUID
 	LeaseUntil         pgtype.Timestamptz
 	Version            int64
+	DispatchStarted    bool
 }
 
 type Project struct {

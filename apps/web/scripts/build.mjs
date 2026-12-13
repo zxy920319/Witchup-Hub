@@ -1,4 +1,4 @@
-import { cp, mkdir } from 'node:fs/promises';
+import { cp, mkdir, rm } from 'node:fs/promises';
 
 const source = new URL('../src/', import.meta.url);
 const reference = new URL('../../../prototypes/collaboration-hifi/', import.meta.url);
@@ -24,9 +24,14 @@ await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"p
  outDir:fileURLToPath(new URL('assets/',output)),emptyOutDir:false,
  lib:{entry:fileURLToPath(new URL('workspace.tsx',source)),formats:['es'],fileName:()=> 'workspace.js'}
 }});
-for(const file of ['calendar.html','calendar.css'])await cp(new URL(file,source),new URL(file,output));
+// The desktop package copies dist wholesale. Remove only the three outputs
+// that earlier preview builds left there, including on incremental builds.
+for(const file of ['calendar.html','calendar.css','assets/calendar.js'])await rm(new URL(file,output),{force:true});
+const preview=new URL('../calendar-dist/',import.meta.url);
+await mkdir(preview,{recursive:true});
+for(const file of ['calendar.html','calendar.css'])await cp(new URL(file,source),new URL(file,preview));
 await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"production"'},build:{
- outDir:fileURLToPath(new URL('assets/',output)),emptyOutDir:false,
+ outDir:fileURLToPath(new URL('assets/',preview)),emptyOutDir:false,
  lib:{entry:fileURLToPath(new URL('calendar.tsx',source)),formats:['es'],fileName:()=> 'calendar.js'}
 }});
 console.log('Built production Projects UI with the approved visual system.');

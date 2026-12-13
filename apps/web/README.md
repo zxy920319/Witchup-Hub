@@ -46,6 +46,8 @@ repository root as the working directory. Build with
 to the isolated database and provision a workspace with an owner and project.
 Core never migrates or seeds data on startup.
 
+The standalone calendar builds into `apps/web/calendar-dist/` outside the desktop package. Cancelled tickets keep their original due dates but are excluded from calendar reads and writes.
+
 The calendar is disabled unless WITCHUP_CALENDAR_DATABASE is configured.
 Supply the database URL, WITCHUP_CALENDAR_PROJECT (the project UUID) and a
 separate random WITCHUP_CALENDAR_TOKEN of at least 32 characters through

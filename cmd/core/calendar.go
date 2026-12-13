@@ -48,7 +48,7 @@ func calendarPreview(ctx context.Context, base http.Handler) (http.Handler, func
 		pool.Close()
 		return nil, nil, errors.New("calendar project unavailable")
 	}
-	return view.routes(base, "apps/web/dist"), pool.Close, nil
+	return view.routes(base, "apps/web/calendar-dist"), pool.Close, nil
 }
 
 func (v calendarView) routes(base http.Handler, root string) http.Handler {
@@ -145,7 +145,7 @@ func (v calendarView) list(ctx context.Context, from time.Time, days int) ([]cal
 			rows = append(rows, row)
 		}
 	}
-	tickets, err := v.pool.Query(ctx, `SELECT id,row_version,due_date,state FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (due_date IS NULL OR (due_date >= $3 AND due_date < $4)) ORDER BY id`, v.workspace, v.project, from, end)
+	tickets, err := v.pool.Query(ctx, `SELECT id,row_version,due_date,state FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND state<>'cancelled' AND (due_date IS NULL OR (due_date >= $3 AND due_date < $4)) ORDER BY id`, v.workspace, v.project, from, end)
 	if err != nil {
 		return nil, err
 	}

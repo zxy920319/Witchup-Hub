@@ -97,8 +97,14 @@ There is no installed worker or external integration in this change.
 Default grace is 24 hours and the attempt limit defaults to three. Only
 confirmed non-delivery or a provider with idempotent delivery permits retry.
 Check GetJob and calendar_delivery_attempts for status and per-attempt evidence.
-A stale target version or reminder is suppressed as obsolete. A crash during a
-lease leaves uncertain delivery for recovery. No sender completes a task.
+A stale target version or reminder is suppressed as obsolete. Each lease starts
+in preparation. Expiry during preparation permits a bounded retry, even for
+non-idempotent providers. Immediately before calling the sender, the worker
+marks dispatch started under the current lease token and version. From that
+point a crash leaves uncertain delivery. PostgreSQL measures the remaining
+time to the earlier of lease expiry and reminder deadline. The worker uses a
+monotonic timer and reserves part of that budget to persist the result.
+No sender completes a task.
 
 Stop consumers and back up before applying 00007. Drain or isolate calendar
 jobs before reverting the worker, since old workers do not filter the topic.

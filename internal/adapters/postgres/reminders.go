@@ -110,49 +110,87 @@ func DeliverReminder(ctx context.Context, pool *pgxpool.Pool, w, p uuid.UUID, le
 	if lease < time.Millisecond || retry < 0 || send == nil {
 		return OutboxJob{}, ErrInvalidCommand
 	}
-	leaseStart := time.Now()
 	job, err := leaseReminder(ctx, pool, w, p, lease)
 	if err != nil {
 		return OutboxJob{}, err
 	}
-	var msg scheduledReminder
-	if err = json.Unmarshal(job.Payload, &msg); err != nil {
-		return OutboxJob{}, err
+	return deliverLeased(ctx, pool, job, retry, send)
+}
+
+// A crash before this conditional update is safe to retry. Once dispatch
+// starts, only an explicit result or an idempotent provider permits replay.
+func startDispatch(ctx context.Context, pool *pgxpool.Pool, job OutboxJob) (time.Time, error) {
+	start := time.Now()
+	var micros int64
+	err := pool.QueryRow(ctx, `UPDATE outbox_jobs SET dispatch_started=true
+ WHERE id=$1 AND workspace_id=$2 AND project_id=$3 AND state='leased'
+ AND version=$4 AND lease_token=$5 AND NOT dispatch_started
+ AND least(lease_until,deadline)>clock_timestamp()
+ RETURNING (extract(epoch FROM least(lease_until,deadline)-clock_timestamp())*1000000)::bigint`,
+		job.ID, job.WorkspaceID, job.ProjectID, job.Version, job.LeaseToken).Scan(&micros)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, ErrLostLease
 	}
-	if msg.WorkspaceID != w || msg.ProjectID != p || msg.ReminderID.String() != job.DeliveryKey {
-		return OutboxJob{}, ErrInvalidCommand
+	if err != nil {
+		return time.Time{}, err
+	}
+	// Measure remaining time on PostgreSQL's clock. Anchor before the round
+	// trip on Go's monotonic clock and reserve time to persist the outcome.
+	remaining := time.Duration(micros) * time.Microsecond
+	return start.Add(remaining - min(remaining/10, time.Second)), nil
+}
+
+func deliverLeased(ctx context.Context, pool *pgxpool.Pool, job OutboxJob, retry time.Duration, send ReminderSender) (OutboxJob, error) {
+	unsent := func(cause error) (OutboxJob, error) {
+		saved, err := finishReminder(ctx, pool, job, retry, RetryableFailure, string(RetryableFailure), "")
+		return saved, errors.Join(cause, err)
+	}
+	var msg scheduledReminder
+	if err := json.Unmarshal(job.Payload, &msg); err != nil {
+		return unsent(err)
+	}
+	if msg.WorkspaceID != job.WorkspaceID || msg.ProjectID != job.ProjectID || msg.ReminderID.String() != job.DeliveryKey {
+		return unsent(ErrInvalidCommand)
 	}
 	version, err := msg.target(ctx, pool)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return OutboxJob{}, err
+		return unsent(err)
 	}
 	var valid bool
-	err = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM calendar_reminders r JOIN outbox_jobs j ON j.id=$1
- WHERE r.workspace_id=$2 AND r.owner_id=$3 AND r.id=$4 AND r.row_version=1
- AND j.lease_token=$5 AND j.lease_until>clock_timestamp() AND j.deadline>clock_timestamp())`, job.ID, w, msg.OwnerID, msg.ReminderID, job.LeaseToken).Scan(&valid)
+	err = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM calendar_reminders
+ WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=1)`, job.WorkspaceID, msg.OwnerID, msg.ReminderID).Scan(&valid)
 	if err != nil {
-		return OutboxJob{}, err
+		return unsent(err)
 	}
-	outcome, receipt := PermanentFailure, ""
-	result := "obsolete"
-	if valid && version == msg.TargetVersion {
-		// Include time already spent acquiring and validating this lease.
-		call, cancel := context.WithDeadline(ctx, leaseStart.Add(lease))
-		if call.Err() != nil {
-			cancel()
-			return OutboxJob{}, ErrLostLease
-		}
-		outcome, receipt = send(call, job.DeliveryKey, msg.Reminder)
+	if !valid || version != msg.TargetVersion {
+		return finishReminder(ctx, pool, job, retry, PermanentFailure, "obsolete", "")
+	}
+	deadline, err := startDispatch(ctx, pool, job)
+	if err != nil {
+		return unsent(err)
+	}
+	call, cancel := context.WithDeadline(ctx, deadline)
+	if err = call.Err(); err != nil {
 		cancel()
-		switch outcome {
-		case Delivered, RetryableFailure, PermanentFailure, Unknown:
-		default:
-			outcome = Unknown
-		}
-		result = string(outcome)
+		return unsent(err)
 	}
+	outcome, receipt := send(call, job.DeliveryKey, msg.Reminder)
+	cancel()
+	switch outcome {
+	case Delivered, RetryableFailure, PermanentFailure, Unknown:
+	default:
+		outcome = Unknown
+	}
+	return finishReminder(ctx, pool, job, retry, outcome, string(outcome), receipt)
+}
+
+func finishReminder(parent context.Context, pool *pgxpool.Pool, job OutboxJob, retry time.Duration, outcome Outcome, result, receipt string) (OutboxJob, error) {
+	// Graceful shutdown can cancel the caller before a known result is saved.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
+	defer cancel()
+	w, p := job.WorkspaceID, job.ProjectID
 	var saved OutboxJob
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var err error
 		saved, err = New(tx).finishJob(ctx, finishJobParams{ID: job.ID, WorkspaceID: w, ProjectID: p, Version: job.Version, LeaseToken: job.LeaseToken, Outcome: string(outcome), DelayMs: retry.Milliseconds()})
 		if errors.Is(err, pgx.ErrNoRows) {

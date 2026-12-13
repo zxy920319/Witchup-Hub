@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -68,7 +70,12 @@ func TestCalendarBrowser(t *testing.T) {
 	must(err)
 	id := uuid.New()
 	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: v.workspace, ProjectID: v.project, ID: id}))
-	server := httptest.NewServer(v.routes(http.NotFoundHandler(), "../../apps/web/dist"))
+	for _, name := range []string{"calendar.html", "calendar.css", "assets/calendar.js"} {
+		if _, err := os.Stat("../../apps/web/dist/" + name); !os.IsNotExist(err) {
+			t.Fatalf("calendar output in board dist: %s (%v)", name, err)
+		}
+	}
+	server := httptest.NewServer(v.routes(http.NotFoundHandler(), "../../apps/web/calendar-dist"))
 	defer server.Close()
 	cmd := exec.CommandContext(ctx, "node", "../../apps/web/test/calendar.browser.mjs")
 	cmd.Env = append(os.Environ(), "CALENDAR_TEST_URL="+server.URL, "CALENDAR_TEST_TOKEN="+v.token)
@@ -80,4 +87,17 @@ func TestCalendarBrowser(t *testing.T) {
 	if !ticket.DueDate.Valid || ticket.RowVersion != 2 {
 		t.Fatal("ticket projection did not update canonical row")
 	}
+	_, err = pool.Exec(ctx, "UPDATE ticket_work SET state='cancelled' WHERE workspace_id=$1 AND project_id=$2 AND id=$3", v.workspace, v.project, id)
+	must(err)
+	rows, err := v.list(ctx, ticket.DueDate.Time, 1)
+	must(err)
+	for _, row := range rows {
+		if row.ID == id {
+			t.Fatal("cancelled ticket still visible")
+		}
+	}
+	if err = v.change(ctx, "due", calendarRow{ID: id, Version: ticket.RowVersion}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("cancelled date writable", err)
+	}
+
 }

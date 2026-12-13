@@ -532,7 +532,7 @@ func (q *Queries) GetCalendarItem(ctx context.Context, arg GetCalendarItemParams
 
 const listTicketDue = `-- name: ListTicketDue :many
 SELECT id, due_date, row_version FROM ticket_work
-WHERE workspace_id=$1 AND project_id=$2
+WHERE workspace_id=$1 AND project_id=$2 AND state<>'cancelled'
   AND due_date >= $3 AND due_date < $4
 ORDER BY due_date, id
 `
@@ -892,7 +892,7 @@ func (q *Queries) SetPersonalTaskCompletion(ctx context.Context, arg SetPersonal
 
 const setTicketDue = `-- name: SetTicketDue :one
 UPDATE ticket_work SET due_date=$4, row_version=row_version+1
-WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$5
+WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$5 AND state<>'cancelled'
 RETURNING id, due_date, row_version
 `
 

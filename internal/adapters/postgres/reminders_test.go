@@ -84,15 +84,78 @@ func testReminders(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, 
 	if _, err = run(Delivered); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("unsafe retry", err)
 	}
-	crash := schedule("crash", now)
+	// Parent cancellation before dispatch must close the attempt, even
+	// when the provider does not support deduplication.
+	cancelled := schedule("cancelled-before-send", now)
+	leased, err := leaseReminder(ctx, pool, w, p, time.Minute)
+	check(t, err)
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	never := func(context.Context, string, Reminder) (Outcome, string) {
+		t.Fatal("unexpected send")
+		return Unknown, ""
+	}
+	_, err = deliverLeased(stopped, pool, leased, 0, never)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	read(cancelled, "pending")
+	assertAttempt := func(job OutboxJob, want string) {
+		t.Helper()
+		var got string
+		check(t, pool.QueryRow(ctx, "SELECT outcome FROM calendar_delivery_attempts WHERE job_id=$1 AND attempt=1 AND finished_at IS NOT NULL", job.ID).Scan(&got))
+		if got != want {
+			t.Fatalf("got %s want %s", got, want)
+		}
+	}
+	assertAttempt(cancelled, "retryable")
+	// Simulate process loss before the dispatch boundary on the final attempt.
 	_, err = leaseReminder(ctx, pool, w, p, time.Minute)
 	check(t, err)
+	expire := func(job OutboxJob) {
+		t.Helper()
+		_, err := pool.Exec(ctx, "UPDATE outbox_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", job.ID)
+		check(t, err)
+	}
+	expire(cancelled)
+	_, err = q.RecoverJobs(ctx, RecoverJobsParams{WorkspaceID: w, ProjectID: p})
+	check(t, err)
+	read(cancelled, "dead")
+	expired := schedule("expired-before-send", now)
+	leased, err = leaseReminder(ctx, pool, w, p, time.Minute)
+	check(t, err)
+	expire(expired)
+	_, err = deliverLeased(ctx, pool, leased, 0, never)
+	if !errors.Is(err, ErrLostLease) {
+		t.Fatal(err)
+	}
+	_, err = q.RecoverJobs(ctx, RecoverJobsParams{WorkspaceID: w, ProjectID: p})
+	check(t, err)
+	read(expired, "pending")
+	assertAttempt(expired, "retryable")
+	_, err = DeliverReminder(ctx, pool, w, p, time.Minute, 0, func(context.Context, string, Reminder) (Outcome, string) { return Delivered, "ok" })
+	check(t, err)
+	read(expired, "delivered")
+	crash := schedule("crash", now)
+	leased, err = leaseReminder(ctx, pool, w, p, time.Minute)
+	check(t, err)
+	// The clock on the worker cannot be used to interpret a database timestamp.
+	// Shorten the actual lease while leaving its caller-side snapshot untouched.
+	_, err = pool.Exec(ctx, "UPDATE outbox_jobs SET lease_until=clock_timestamp()+interval '10 seconds' WHERE id=$1", crash.ID)
+	check(t, err)
+	deadline, err := startDispatch(ctx, pool, leased)
+	check(t, err)
+	if left := time.Until(deadline); left <= 0 || left > 9200*time.Millisecond {
+		t.Fatal("unexpected send budget", left)
+	}
+
 	_, err = pool.Exec(ctx, "UPDATE outbox_jobs SET lease_until=clock_timestamp()-interval '1 minute' WHERE id=$1", crash.ID)
 	check(t, err)
 	if _, err = run(Delivered); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal(err)
 	}
 	read(crash, "unknown")
+	assertAttempt(crash, "unknown")
 	retry := schedule("retry", now)
 	_, err = run(RetryableFailure)
 	check(t, err)
