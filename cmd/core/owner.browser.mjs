@@ -18,6 +18,36 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   const [a,b]=browsers.map(browser=>browser.contexts()[0].pages()[0]);
+  for(const page of [a,b]) {
+    await page.locator('#trace-refresh').click();
+    await page.locator('.trace-panel').waitFor();
+    assert.equal(await page.locator('#trace-ticket option').first().textContent(),'Trace fixture');
+    assert.equal(await page.locator('.trace-missing').count(),5);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  }
+  // Exercise mixed outcomes and untrusted labels independently of the
+  // empty ledger loaded through the real authenticated endpoint above.
+  for(const page of [a,b]) {
+    const Subject={SnapshotID:'snapshot-01',ExecutionID:'execution-01',Commit:'c'.repeat(40),Ref:'refs/heads/main'};
+    const entries=['integration','checks','acceptance'].map((Dimension,i)=>({
+      ID:'entry-'+i,ActorID:i===2?'owner':'github',Source:i===2?'owner_confirmation':'provider_verified',
+      ExternalID:i===0?'https://github.com/example/project/pull/42':'',
+      Observation:{Dimension,Subject,ObservedAt:'2026-01-01T10:00:00Z',Outcome:i===1?'unknown':'pass',Digest:'a'.repeat(64)}
+    }));
+    await page.route('**/owner/evidence',route=>route.fulfill({json:{
+      Ticket:'ticket-01',Steps:[{Snapshot:Subject.SnapshotID,Execution:Subject.ExecutionID}],
+      Observations:entries,Legacy:[{Collection:'results',Ordinal:7,Digest:'b'.repeat(64)}]
+    }}));
+    await page.locator('#trace-refresh').click();
+    await page.locator('.trace-old').waitFor();
+    assert.equal(await page.locator('.trace-missing').count(),2);
+    assert.equal(await page.locator('.trace-unknown').count(),1);
+    assert.match(await page.locator('.trace-old').innerText(),/Unverified|未验证/);
+    await page.locator('.trace-pass').first().click();
+    assert.equal(await page.locator('#trace-rows a').getAttribute('href'),'https://github.com/example/project/pull/42');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.unroute('**/owner/evidence');
+  }
   const originalCount = await a.locator('.device').count();
   const device = page => page.locator('.device').filter({hasText:'Studio PC'});
   await a.locator('#add').click();

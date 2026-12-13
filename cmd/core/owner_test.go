@@ -222,7 +222,18 @@ func TestOwnerSessions(t *testing.T) {
 
 	if os.Getenv("WITCHUP_TEST_OWNER_BROWSER") == "1" {
 		t.Run("independent browsers", func(t *testing.T) {
-			_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: uuid.New(), ProjectKey: "HOME", Name: "Home", DefaultTicketType: "general"})
+			projectID := uuid.New()
+			_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: projectID, ProjectKey: "HOME", Name: "Home", DefaultTicketType: "general"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ticketID, snapshotID := uuid.New(), uuid.New()
+			_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES ($1,$2,$3)", store.Workspace, projectID, ticketID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw := `{"ticket":{"id":"` + ticketID.String() + `","title":"Trace fixture"}}`
+			_, err = pool.Exec(ctx, `INSERT INTO context_snapshots(workspace_id,project_id,ticket_id,id,canonical_json,digest) VALUES ($1,$2,$3,$4,$5,encode(sha256(convert_to($5,'UTF8')),'hex'))`, store.Workspace, projectID, ticketID, snapshotID, raw)
 			if err != nil {
 				t.Fatal(err)
 			}

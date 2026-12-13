@@ -229,7 +229,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /owner/login":
 		s.login(w, r)
 		return
-	case "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
+	case "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		w.WriteHeader(404)
 		return
@@ -272,6 +272,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(r.Header.Values("X-CSRF-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(csrf(token))) != 1 {
 		w.WriteHeader(403)
+		return
+	}
+	if r.URL.Path == "/owner/evidence" {
+		s.trace(w, r)
 		return
 	}
 	if r.URL.Path != "/owner/revoke" {

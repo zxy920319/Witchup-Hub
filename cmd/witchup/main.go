@@ -176,7 +176,7 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		}
 		action = "status"
 	case "status":
-	case "context", "claim", "start", "report":
+	case "evidence", "context", "claim", "start", "report":
 		b, err := io.ReadAll(io.LimitReader(stdin, 4097))
 		if err != nil || len(b) > 4096 {
 			return invalid

@@ -166,7 +166,13 @@ func TestRemoteWindows(t *testing.T) {
 	}
 	delete(input, "workspace_report")
 	input["execution_id"], input["row_version"], input["request_id"], input["summary"] = start.Execution, start.Version, uuid.New(), "test progress"
-	invoke("report", "")
+	if invoke("report", "").Provenance != "agent_report" {
+		t.Fatal("missing report provenance")
+	}
+	trace := invoke("evidence", "")
+	if trace.Provenance != "ledger" || !strings.Contains(string(trace.Evidence), start.Execution.String()) {
+		t.Fatal("missing execution trace")
+	}
 	invoke("report", "")
 	input["summary"] = "different"
 	invoke("report", "409")
