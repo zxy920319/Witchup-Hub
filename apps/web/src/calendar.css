@@ -1,3 +1,13 @@
+.connection {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.connection a { color: var(--teal); }
+.connection strong { color: #854509; }
 * {
   box-sizing: border-box;
 }

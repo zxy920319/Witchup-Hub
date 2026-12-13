@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -244,12 +246,16 @@ func TestOwnerSessions(t *testing.T) {
 				t.Fatal(err)
 			}
 			handler.keys = testKeys{}
+			if os.Getenv("WITCHUP_TEST_CALENDAR_BROWSER") == "1" {
+				handler.app = &installedCalendar{root: "../../apps/web/calendar-dist", project: projectID}
+			}
 			server.Config.Handler = handler
 			server.StartTLS()
 			defer server.Close()
 			cmd := exec.CommandContext(ctx, "node", "owner.browser.mjs")
-			cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin}
-			for _, name := range []string{"WITCHUP_TEST_SETTINGS_SHOTS", "PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
+			spki := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+			cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin, "OWNER_TEST_SPKI=" + base64.StdEncoding.EncodeToString(spki[:])}
+			for _, name := range []string{"WITCHUP_TEST_INSTALL", "WITCHUP_TEST_CALENDAR_BROWSER", "WITCHUP_TEST_SETTINGS_SHOTS", "PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
 				if value, ok := os.LookupEnv(name); ok {
 					cmd.Env = append(cmd.Env, name+"="+value)
 				}

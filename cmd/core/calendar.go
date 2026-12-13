@@ -223,6 +223,9 @@ func (v calendarView) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
+	v.authorized(w, r, r.URL.Query().Get("from"))
+}
+func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day string) {
 	ctx := r.Context()
 	var active bool
 	err := v.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p JOIN actors a ON a.workspace_id=p.workspace_id WHERE p.workspace_id=$1 AND p.id=$2 AND a.id=$3 AND a.role='owner' AND NOT p.archived AND NOT a.disabled)`, v.workspace, v.project, v.owner).Scan(&active)
@@ -233,7 +236,7 @@ func (v calendarView) handle(w http.ResponseWriter, r *http.Request) {
 	var result []calendarRow
 	switch r.Method {
 	case "GET":
-		from, e := time.Parse(time.DateOnly, r.URL.Query().Get("from"))
+		from, e := time.Parse(time.DateOnly, day)
 		if e != nil || from.Year() < 1 || from.Year() > 9998 {
 			w.WriteHeader(400)
 			return
@@ -248,6 +251,10 @@ func (v calendarView) handle(w http.ResponseWriter, r *http.Request) {
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&input) != nil {
 			w.WriteHeader(400)
+			return
+		}
+		if v.token == "" && input.Action == "remind" {
+			w.WriteHeader(403)
 			return
 		}
 		err = v.change(ctx, input.Action, input.Row)

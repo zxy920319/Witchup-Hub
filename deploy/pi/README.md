@@ -1,18 +1,18 @@
 # Private ARM64 package (WU-057)
 
-From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=witchup:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. Record the commit and image ID. Transfer the saved image and matching PostgreSQL 17 Alpine ARM64 image over SSH. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, React workspace and calendar bundles. Only the authenticated Core surface and its login page are enabled here. The legacy desktop app and preview credentials are excluded. PWA routing is tracked in WU-058.
+From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=witchup:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. Record the commit and image ID. Transfer the saved image and matching PostgreSQL 17 Alpine ARM64 image over SSH. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, React workspace and calendar bundles. The Owner login page links to the installable calendar at /app/. The legacy desktop app and preview credentials are excluded.
 
 ## Prepare a fresh host
 
 Use Linux with Compose v2 and a dedicated mounted SSD. Check `findmnt -T "$PI_ROOT"` and the underlying device before startup. Require the mount before Docker starts at boot. Never create an empty replacement on the SD card. Use a new directory outside the checkout for each environment. Use the root compose.yaml only for development. Do not mount its data, secrets or .env into this stack.
 
-Set IMAGE, PI_ROOT (absolute), PI_WORKSPACE (UUID matching the intended workspace) and PI_ORIGIN (for example https://device.example.ts.net:9443). Keep the environment file outside Git. Set up these paths under PI_ROOT with restricted parent traversal.
+Set IMAGE, PI_ROOT (absolute), PI_WORKSPACE (UUID matching the intended workspace) PI_PROJECT (active project UUID in that workspace) and PI_ORIGIN (for example https://device.example.ts.net:9443). Keep the environment file outside Git. Set up these paths under PI_ROOT with restricted parent traversal.
 
 * postgres/ is an empty data directory owned by uid 70, mode 0700. Existing databases require a verified restore or migration plan.
 * admin is a random database admin password file readable only by uid 70. The app gets no admin secret. PostgreSQL uses peer authentication over a private socket volume, accepts no TCP, and maps uid 65534 to the non-superuser nobody. Never share the socket volume or Docker access with other services.
 * tls/cert.pem and tls/key.pem are a matching certificate chain and private key for the Tailscale DNS name, readable by Core uid 65534. Restrict key access and renew the certificate before expiry, then restart Core.
 
-From this directory, with those four non-secret variables exported, use:
+From this directory, with those five non-secret variables exported, use:
 
 ```sh
 docker compose config -q

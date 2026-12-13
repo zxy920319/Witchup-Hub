@@ -48,6 +48,7 @@ services:
     environment:
       WITCHUP_CORE_ADDR: 127.0.0.1:29457
       WITCHUP_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=witchup sslmode=disable pool_max_conns=8"
+      WITCHUP_OWNER_PROJECT: ${PI_PROJECT:?explicit project UUID}
       WITCHUP_OWNER_WORKSPACE: ${PI_WORKSPACE:?explicit workspace UUID}
       WITCHUP_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
       WITCHUP_OWNER_CERT: /tls/cert.pem

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/zxy920319/witchup/internal/adapters/memory"
 	"github.com/zxy920319/witchup/internal/adapters/secretfiles"
 	"github.com/zxy920319/witchup/internal/core"
@@ -86,6 +87,13 @@ func run(ctx context.Context, addr string) error {
 		owner, err := ownerHandler(store, os.Getenv("WITCHUP_OWNER_ORIGIN"), proxy)
 		if err != nil {
 			return err
+		}
+		if project := os.Getenv("WITCHUP_OWNER_PROJECT"); project != "" {
+			id, err := uuid.Parse(project)
+			if err != nil || id == uuid.Nil {
+				return errors.New("invalid calendar project")
+			}
+			owner.app = &installedCalendar{root: "/web/calendar", project: id}
 		}
 		if path := os.Getenv("WITCHUP_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)

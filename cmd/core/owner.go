@@ -38,6 +38,7 @@ var ownerHTML []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	app          *installedCalendar
 	keys         db.DeviceKeys
 	store        db.Owners
 	origin, host string
@@ -217,6 +218,11 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.remote(w, r)
 		return
 	}
+	if s.shell(w, r) {
+		return
+	}
+	appRead := s.app != nil && r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/app/data/")
+	appWrite := s.app != nil && r.Method == "POST" && r.URL.Path == "/app/data"
 	route := r.Method + " " + r.URL.Path
 	switch route {
 	case "GET /api/v1/health/live", "GET /api/v1/health/ready":
@@ -235,8 +241,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
-		w.WriteHeader(404)
-		return
+		if !appRead && !appWrite {
+			w.WriteHeader(404)
+			return
+		}
 	}
 	cookies := r.CookiesNamed(ownerCookie)
 	if len(cookies) != 1 || len(r.Header.Values("Authorization")) != 0 {
@@ -255,6 +263,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
+		if appRead {
+			s.appData(w, r, uuid.MustParse(event.ActorID))
+			return
+		}
 		if r.URL.Path == "/owner/devices" {
 			settings, err := (db.Grants{Owners: s.store, Keys: s.keys}).Settings(ctx)
 			if err != nil {
@@ -271,11 +283,15 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"current": event.SessionID, "sessions": sessions, "csrf": csrf(token)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"calendar": s.app != nil, "current": event.SessionID, "sessions": sessions, "csrf": csrf(token)})
 		return
 	}
 	if len(r.Header.Values("X-CSRF-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(csrf(token))) != 1 {
 		w.WriteHeader(403)
+		return
+	}
+	if appWrite {
+		s.appData(w, r, uuid.MustParse(event.ActorID))
 		return
 	}
 	if r.URL.Path == "/owner/feeds" {
@@ -312,6 +328,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.ID == current {
+		w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
 		setOwnerCookie(w, "")
 	}
 	w.WriteHeader(204)

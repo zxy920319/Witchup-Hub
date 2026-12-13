@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+const installed = location.pathname === "/app/";
+const draftKey = "witchup-draft";
+type Session = { current: string; csrf: string };
+type Draft = { session: string; action: string; row: Entry };
 type Entry = {
   ID: string;
   Occurrence: string | null;
@@ -293,7 +297,8 @@ function Editor({
             )}
           </>
         )}
-        {entry.Version > 0 &&
+        {!installed &&
+          entry.Version > 0 &&
           !ticket &&
           !entry.AllDay &&
           entry.Status === "pending" &&
@@ -343,6 +348,9 @@ function Editor({
 
 function Calendar() {
   const [token, login] = useState("");
+  const [session, identify] = useState<Session | null>(null);
+  const [draft, keep] = useState<Draft | null>(null);
+  const [offline, disconnect] = useState(!navigator.onLine);
   const [day, select] = useState(localToday);
   const [view, setView] = useState(1);
   const [filter, filterBy] = useState("all");
@@ -364,22 +372,90 @@ function Calendar() {
   );
   const requestKey = first + "-" + reload;
   const loading = loaded !== requestKey;
-  const auth = { Authorization: "Bearer " + token };
+  const auth: Record<string, string> = installed
+    ? {}
+    : { Authorization: "Bearer " + token };
+  const unsynced = t("Unsynced draft", "未同步草稿");
+  function discard() {
+    localStorage.removeItem(draftKey);
+    keep(null);
+  }
+  async function endSession() {
+    discard();
+    if ("caches" in window) await caches.delete("witchup-shell-v1");
+    location.replace("/owner/");
+  }
+  useEffect(() => {
+    if (!installed) return;
+    if ("serviceWorker" in navigator)
+      navigator.serviceWorker
+        .register("/app/sw.js")
+        .catch(() => warn(t("Offline mode unavailable", "离线模式不可用")));
+    const channel =
+      "BroadcastChannel" in window
+        ? new BroadcastChannel("witchup-session")
+        : null;
+    if (channel) channel.onmessage = () => void endSession();
+    let retry: number | undefined;
+    let attempts = 0;
+    const down = () => {
+      clearTimeout(retry);
+      attempts = 0;
+      disconnect(true);
+    };
+    let lastSession = "";
+    async function connect() {
+      try {
+        const res = await fetch("/owner/sessions");
+        if (res.status === 401) return void endSession();
+        if (!res.ok) throw Error();
+        const active: Session = await res.json();
+        if (lastSession && lastSession !== active.current)
+          return location.reload();
+        lastSession = active.current;
+        identify(active);
+        const saved = localStorage.getItem(draftKey);
+        if (saved) {
+          const pending: Draft = JSON.parse(saved);
+          if (pending.session === active.current) keep(pending);
+          else discard();
+        }
+        attempts = 0;
+        disconnect(false);
+        refresh((n) => n + 1);
+      } catch {
+        disconnect(true);
+        if (navigator.onLine && attempts++ < 3)
+          retry = window.setTimeout(connect, attempts * 800);
+      }
+    }
+    const online = () => void connect();
+    window.addEventListener("offline", down);
+    window.addEventListener("online", online);
+    if (navigator.onLine) void connect();
+    return () => {
+      clearTimeout(retry);
+      channel?.close();
+      window.removeEventListener("offline", down);
+      window.removeEventListener("online", online);
+    };
+  }, []);
   const fail = t(
     "Could not load the calendar. Try again.",
     "日历加载失败，请重试。",
   );
   useEffect(() => {
-    if (!token) return;
+    if (installed ? !session || offline : !token) return;
     const ctrl = new AbortController();
     setLoaded("");
     show([]);
-    fetch("/calendar/data?from=" + first, {
+    fetch((installed ? "/app/data/" : "/calendar/data?from=") + first, {
       headers: auth,
       signal: ctrl.signal,
     })
       .then(async (res) => {
         if (res.status === 401) {
+          if (installed) return endSession();
           login("");
           warn(t("Invalid access token", "访问令牌无效"));
           return;
@@ -396,17 +472,51 @@ function Calendar() {
         if (!ctrl.signal.aborted) setLoaded(requestKey);
       });
     return () => ctrl.abort();
-  }, [first, token, reload]);
+  }, [first, token, reload, session, offline]);
   async function save(Action: string, Row: Entry) {
     if (busy) return;
+    if (installed && session && (offline || !navigator.onLine)) {
+      if (
+        !["edit", "create"].includes(Action) ||
+        Row.Kind === "recurring_task"
+      ) {
+        warn(t("Reconnect to perform this action.", "该操作需联网。"));
+        return;
+      }
+      try {
+        if (
+          localStorage.getItem(draftKey) &&
+          !confirm(t("Replace the unsynced draft?", "替换未同步草稿？"))
+        )
+          return;
+        const pending = { session: session.current, action: Action, row: Row };
+        localStorage.setItem(draftKey, JSON.stringify(pending));
+        keep(pending);
+        open(null);
+        warn("");
+      } catch {
+        warn(
+          t(
+            "No space for draft. Keep this window open.",
+            "草稿未保存，请勿关闭窗口。",
+          ),
+        );
+      }
+      return;
+    }
     wait(true);
     warn("");
     try {
-      const res = await fetch("/calendar/data", {
+      const res = await fetch(installed ? "/app/data" : "/calendar/data", {
         method: "POST",
-        headers: { ...auth, "Content-Type": "application/json" },
+        headers: {
+          ...auth,
+          ...(session ? { "X-CSRF-Token": session.csrf } : {}),
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ Action, Row }),
       });
+      if (installed && res.status === 401) return endSession();
       if (res.status === 409) {
         warn(
           t(
@@ -427,6 +537,7 @@ function Calendar() {
         return;
       }
       if (!res.ok) throw Error();
+      if (draft && edit === draft.row && Action === draft.action) discard();
       open(null);
       refresh((n) => n + 1);
     } catch {
@@ -440,7 +551,23 @@ function Calendar() {
       wait(false);
     }
   }
-  if (!token)
+  if (installed && !session)
+    return (
+      <p role="status">
+        {offline && (
+          <button onClick={() => location.reload()}>
+            {t("Retry", "重试")}
+          </button>
+        )}{" "}
+        {offline
+          ? t(
+              "Offline. Reconnect to verify your session and recover drafts.",
+              "当前离线。请联网确认会话并恢复草稿。",
+            )
+          : t("Checking session…", "正在确认会话…")}
+      </p>
+    );
+  if (!installed && !token)
     return (
       <form
         className="access"
@@ -531,6 +658,29 @@ function Calendar() {
           ＋ {t("New entry", "新建日程")}
         </button>
       </header>
+      {installed && (
+        <aside className="connection">
+          <a href="/owner/">{t("Account & sign out", "账户与退出登录")}</a>
+          {offline && (
+            <strong role="status">
+              {t("Offline · calendar may be outdated", "离线 · 日历可能已过期")}
+            </strong>
+          )}
+          {draft && (
+            <>
+              <strong>
+                {unsynced} · {draft.row.Title}
+              </strong>
+              <button onClick={() => editor(draft.row)}>
+                {t("Review draft", "查看草稿")}
+              </button>
+              <button onClick={discard}>
+                {t("Discard draft", "丢弃草稿")}
+              </button>
+            </>
+          )}
+        </aside>
+      )}
       <nav>
         {views.map((v, i) => (
           <button
