@@ -235,7 +235,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	boardRead := s.app != nil && r.Method == "GET" && (r.URL.Path == boardPath || strings.HasPrefix(r.URL.Path, boardPath+"/"))
-	boardWrite := s.app != nil && r.Method == "POST" && r.URL.Path == boardPath
+	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath || r.URL.Path == boardPath+"/edit")
 	appRead := s.app != nil && r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/app/data/")
 	appWrite := s.app != nil && r.Method == "POST" && r.URL.Path == "/app/data"
 	route := r.Method + " " + r.URL.Path

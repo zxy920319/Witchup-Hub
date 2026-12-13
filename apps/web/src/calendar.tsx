@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import "./calendar.css";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 const installed = location.pathname === "/app/";
@@ -350,6 +351,12 @@ import { Install, OwnerBoard } from "./owner-board.js";
 
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
+  const onBoard = installed && (route === "#board" || !route);
+  useLayoutEffect(() => {
+    const page = onBoard ? "board-page" : "calendar-page";
+    document.documentElement.classList.add(page);
+    return () => document.documentElement.classList.remove(page);
+  }, [onBoard]);
   useEffect(() => {
     const change = () => setRoute(location.hash);
     window.addEventListener("hashchange", change);
@@ -453,7 +460,7 @@ function Calendar() {
     "日历加载失败，请重试。",
   );
   useEffect(() => {
-    if (installed ? !session || offline || route === '#board' || !route : !token) return;
+    if (installed ? !session || offline || onBoard : !token) return;
     const ctrl = new AbortController();
     setLoaded("");
     show([]);
@@ -480,7 +487,7 @@ function Calendar() {
         if (!ctrl.signal.aborted) setLoaded(requestKey);
       });
     return () => ctrl.abort();
-  }, [first, token, reload, session, offline, route]);
+  }, [first, token, reload, session, offline, onBoard]);
   async function save(Action: string, Row: Entry) {
     if (busy) return;
     if (installed && session && (offline || !navigator.onLine)) {
@@ -575,7 +582,7 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
-  if (installed && session && (route === "#board" || !route))
+  if (session && onBoard)
     return <OwnerBoard key={session.current} csrf={session.csrf} offline={offline} logout={endSession} />;
   if (!installed && !token)
     return (

@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import "./owner-board.css";
 import mark from "./assets/witchup.svg?raw";
 import { stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
@@ -15,6 +16,8 @@ type Card = {
   Title: string;
   Description: string;
   State: string;
+  Version: number;
+  Editable: boolean;
   Assignee: string;
   Historical: boolean;
   Archived: boolean;
@@ -124,10 +127,12 @@ export function OwnerBoard({
   const [requested, choose] = useState("");
   const [cards, display] = useState<Card[]>([]);
   const [query, search] = useState("");
+  const [editing, setEditing] = useState(false);
   const [focus, inspect] = useState("");
   const [title, edit] = useState("");
   const [busy, lock] = useState(false);
   const [loading, wait] = useState(true);
+  const [notice, notify] = useState("");
   const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
   const [revision, reload] = useState(0);
@@ -153,9 +158,38 @@ export function OwnerBoard({
     readWarn("");
     (async () => {
       const rows: Project[] = await read("");
-      if (requested && !rows.some((p) => p.ID === requested))
-        throw Error("403");
-      const id = requested || rows[0]?.ID || "";
+      if (controller.signal.aborted) return;
+      const previous = requested || project;
+      const missing = !!previous && !rows.some((p) => p.ID === previous);
+      if (missing) {
+        display([]);
+        list(rows);
+        reset();
+        notify(
+          t(
+            "Project archived or no longer visible. Showing the next available project.",
+            "项目已归档或不可见，已尝试切换到其他可用项目。",
+          ),
+        );
+        if (input.current?.value || pending.current) {
+          notify("");
+          readWarn(
+            t(
+              "Project archived or unavailable. Copy or discard your draft before switching.",
+              "项目已归档或不可见，请复制或放弃草稿后再切换。",
+            ),
+          );
+          return;
+        }
+      }
+      const id = missing ? rows[0]?.ID || "" : previous || rows[0]?.ID || "";
+      if (missing) {
+        select(id);
+        if (requested && requested !== id) {
+          choose(id);
+          return;
+        }
+      }
       const items: Card[] = id ? await read("/" + id) : [];
       if (controller.signal.aborted) return;
       list(rows);
@@ -183,6 +217,24 @@ export function OwnerBoard({
       });
     return () => controller.abort();
   }, [requested, offline, revision, csrf]);
+  function abandon() {
+    if (
+      !window.confirm(
+        retry
+          ? t(
+              "Stop checking? The task may already exist. Check the board before creating it again.",
+              "停止核对？任务可能已经保存，重新创建前请先查看看板。",
+            )
+          : t("Discard this title?", "放弃这个标题？"),
+      )
+    )
+      return;
+    pending.current = null;
+    uncertain(false);
+    edit("");
+    warn("");
+    reload((n) => n + 1);
+  }
   async function save() {
     if (!ready || busy || !title.trim()) return;
     const data = pending.current ?? {
@@ -369,6 +421,7 @@ export function OwnerBoard({
     chain.unshift(c);
   }
   function show(c: Card) {
+    setEditing(false);
     if (!detail.current?.open) {
       trigger.current = document.activeElement as HTMLElement;
       detail.current?.showModal();
@@ -591,10 +644,14 @@ export function OwnerBoard({
               onChange={(e) => {
                 reset();
                 display([]);
+                notify("");
                 select(e.target.value);
                 choose(e.target.value);
               }}
             >
+              {project && !projects.some((p) => p.ID === project) && (
+                <option value={project}>{t("Unavailable", "不可用")}</option>
+              )}
               {projects.map((p) => (
                 <option key={p.ID} value={p.ID}>
                   {p.Name}
@@ -690,6 +747,7 @@ export function OwnerBoard({
           {loading && !offline && (
             <p role="status">{t("Loading…", "加载中…")}</p>
           )}
+          {notice && <p role="status">{notice}</p>}
           {readError && <p role="alert">{readError}</p>}
           {!project && !loading && !readError && (
             <p>{t("No active projects", "没有可用项目")}</p>
@@ -871,7 +929,7 @@ export function OwnerBoard({
                                   : t("Add a task…", "记录待办…")
                               }
                               maxLength={200}
-                              readOnly={busy || retry}
+                              readOnly={busy || retry || loading || !!readError}
                               value={title}
                               onChange={(e) => {
                                 warn("");
@@ -888,6 +946,16 @@ export function OwnerBoard({
                               {retry ? t("Retry", "重试") : "↵"}
                             </button>
                           </form>
+                          {(retry || (readError && title)) && (
+                            <button
+                              type="button"
+                              className="discard-title"
+                              disabled={busy}
+                              onClick={abandon}
+                            >
+                              {t("Discard draft", "放弃草稿")}
+                            </button>
+                          )}
                           {error && (
                             <p className="capture-error" role="alert">
                               {error}
@@ -900,7 +968,16 @@ export function OwnerBoard({
                           lane.map((c) => (
                             <button
                               className="card"
-                              aria-label={c.Title}
+                              aria-label={[
+                                c.Key,
+                                c.Title,
+                                name(c),
+                                labels[c.State],
+                                ...(c.Tags || []),
+                                c.Priority,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                               key={c.ID}
                               onClick={() => show(c)}
                             >
@@ -927,7 +1004,11 @@ export function OwnerBoard({
         className="detail"
         aria-labelledby="board-detail-title"
         ref={detail}
+        onCancel={(e) => {
+          if (editing) e.preventDefault();
+        }}
         onClose={() => {
+          setEditing(false);
           inspect("");
           trigger.current?.focus({ preventScroll: true });
         }}
@@ -938,18 +1019,50 @@ export function OwnerBoard({
               <small>
                 {projectName} · {current.Key}
               </small>
-              <button onClick={() => detail.current?.close()}>
+              <button
+                disabled={editing}
+                onClick={() => detail.current?.close()}
+              >
                 {t("Close", "关闭")}
               </button>
             </div>
-            {chain.map((c) => (
-              <button key={c.ID} onClick={() => show(c)}>
-                ↑ {c.Title}
-              </button>
-            ))}
+            {!editing &&
+              chain.map((c) => (
+                <button key={c.ID} onClick={() => show(c)}>
+                  ↑ {c.Title}
+                </button>
+              ))}
             <h1 id="board-detail-title">{current.Title}</h1>
             {meta(current)}
-            <p>{current.Description}</p>
+            {editing ? (
+              <EditTicket
+                key={current.ID}
+                card={current}
+                project={project}
+                csrf={csrf}
+                cancel={() => setEditing(false)}
+                saved={(next) => {
+                  display((rows) =>
+                    rows.map((c) => (c.ID === next.ID ? next : c)),
+                  );
+                  setRecord(next);
+                  setEditing(false);
+                }}
+              />
+            ) : (
+              <>
+                <p>{current.Description}</p>
+                {current.Editable && (
+                  <button
+                    className="edit-open"
+                    disabled={!ready}
+                    onClick={() => setEditing(true)}
+                  >
+                    {t("Edit task", "编辑任务")}
+                  </button>
+                )}
+              </>
+            )}
             {current.Attention && !reason(current) && (
               <p>
                 {t("Imported notice", "迁移时的提示")} ·{" "}
@@ -1031,5 +1144,202 @@ export function OwnerBoard({
         )}
       </dialog>
     </div>
+  );
+}
+
+function EditTicket({
+  card,
+  project,
+  csrf,
+  cancel,
+  saved,
+}: {
+  card: Card;
+  project: string;
+  csrf: string;
+  cancel: () => void;
+  saved: (c: Card) => void;
+}) {
+  const [title, setTitle] = useState(card.Title),
+    [description, setDescription] = useState(card.Description),
+    [priority, setPriority] = useState(card.Priority),
+    [tags, setTags] = useState(card.Tags.join("\n"));
+  const [busy, setBusy] = useState(false),
+    [message, notify] = useState(""),
+    [pending, keep] = useState("");
+  const locked = busy || !!pending;
+  useEffect(() => {
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, []);
+  async function submit() {
+    if (busy) return;
+    const body =
+      pending ||
+      JSON.stringify({
+        ID: card.ID,
+        Project: project,
+        Request: crypto.randomUUID(),
+        Version: card.Version,
+        Title: title.trim(),
+        Description: description,
+        Priority: priority,
+        Tags: tags
+          .split("\n")
+          .map((v) => v.trim())
+          .filter(Boolean),
+      });
+    keep(body);
+    setBusy(true);
+    notify("");
+    try {
+      const response = await fetch(url + "/edit", {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body,
+      });
+      if (response.status === 409) {
+        keep("");
+        notify(
+          t(
+            "Task changed or no longer editable. Copy your changes, then cancel and refresh.",
+            "任务已变化或不可编辑。请复制修改内容，取消后刷新。",
+          ),
+        );
+        return;
+      }
+      if (response.status === 400) {
+        keep("");
+        notify(
+          t(
+            "Check title, description length and duplicate tags.",
+            "请检查标题、说明长度和重复标签。",
+          ),
+        );
+        return;
+      }
+      if (response.status === 401 || response.status === 403) {
+        if (!pending) keep("");
+        notify(
+          t(
+            "Access denied. Copy your changes before leaving.",
+            "没有权限，请在离开前复制修改内容。",
+          ),
+        );
+        return;
+      }
+      if (response.status !== 204) throw Error();
+      const read = await fetch(url + "/" + project + "/" + card.ID, {
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!read.ok) throw Error();
+      const [next]: Card[] = await read.json();
+      if (next?.ID !== card.ID || next.Version <= card.Version) throw Error();
+      if (next.Version !== card.Version + 1) {
+        keep("");
+        notify(
+          t(
+            "Saved, then changed again. Refresh to see the latest version.",
+            "已保存，随后又有变更。请刷新查看最新版。",
+          ),
+        );
+        return;
+      }
+      saved(next);
+    } catch {
+      notify(
+        t(
+          "Save unconfirmed. Retry uses the same request.",
+          "尚未确认保存结果，重试将沿用原请求。",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form
+      className="edit-ticket"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <label>
+        {t("Task title", "任务标题")}
+        <input
+          autoFocus
+          required
+          maxLength={200}
+          value={title}
+          readOnly={locked}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+      <label>
+        {t("Description", "说明")}
+        <textarea
+          rows={5}
+          value={description}
+          readOnly={locked}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      <label>
+        {t("Priority", "优先级")}
+        <select
+          value={priority}
+          disabled={locked}
+          onChange={(e) => setPriority(e.target.value)}
+        >
+          <option value="">{t("No priority", "无优先级")}</option>
+          {["P0", "P1", "P2", "P3"].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t("Tags (one per line)", "标签（每行一个）")}
+        <textarea
+          rows={2}
+          value={tags}
+          readOnly={locked}
+          onChange={(e) => setTags(e.target.value)}
+        />
+      </label>
+      {message && <p role="alert">{message}</p>}
+      <div>
+        <button className="primary" disabled={busy || !title.trim()}>
+          {pending
+            ? t("Retry save", "重试保存")
+            : t("Save changes", "保存修改")}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (
+              !pending ||
+              window.confirm(
+                t(
+                  "Stop checking? Changes may already be saved.",
+                  "停止核对？修改可能已经保存。",
+                ),
+              )
+            )
+              cancel();
+          }}
+        >
+          {t("Cancel", "取消")}
+        </button>
+      </div>
+    </form>
   );
 }

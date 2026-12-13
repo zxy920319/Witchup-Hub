@@ -6,9 +6,10 @@ WITH RECURSIVE lineage(id,depth,path) AS (
  SELECT l.parent_ticket_id,a.depth+1,path||l.parent_ticket_id
  FROM lineage a JOIN legacy_ticket_links l ON l.ticket_id=a.id
  WHERE l.workspace_id=$1 AND l.project_id=$2 AND NOT l.parent_ticket_id=ANY(path)
-), cards AS (
- SELECT a.depth,r.record t FROM lineage a JOIN legacy_records r
+), edits AS (/*board_edits*/), cards AS (
+ SELECT a.depth,r.record t,e.ticket edited FROM lineage a JOIN legacy_records r
  ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=a.id::text
+ LEFT JOIN edits e ON e.ticket_id=a.id
  WHERE r.record->>'project_id'=$2::uuid::text
 ), specs AS (
  SELECT DISTINCT json_array_elements_text(t->'definition'->'spec_ids')::uuid id FROM cards
@@ -39,9 +40,9 @@ WITH RECURSIVE lineage(id,depth,path) AS (
 )
 SELECT w.state,w.row_version,
  json_build_object(
- 'ticket',json_build_object('id',w.id,'project_id',w.project_id,'key',a.t->>'key',
+ 'ticket',coalesce(a.edited,json_build_object('id',w.id,'project_id',w.project_id,'key',a.t->>'key',
  'title',a.t->>'title','type',a.t->>'type','task_version',a.t->'task_version',
- 'completion_gate',a.t->>'completion_gate','definition',a.t->'definition','work_branch',a.t->'work_branch'),
+ 'completion_gate',a.t->>'completion_gate','definition',a.t->'definition','work_branch',a.t->'work_branch')),
  'ancestors',coalesce((SELECT json_agg(json_build_object('ticket_id',t->>'id','definition',t->'definition',
  'task_version',t->'task_version') ORDER BY depth DESC) FROM cards WHERE depth>0),'[]'::json),
  'instruction',(SELECT row_to_json(i) FROM published i WHERE kind='instruction'),

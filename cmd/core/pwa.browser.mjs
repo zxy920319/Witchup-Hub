@@ -26,6 +26,83 @@ export async function testApp(browser, origin, password) {
   }
   await page.getByText("Parent item", { exact: true }).waitFor();
   await responsiveBoard(page, app);
+  await page.getByText("Edit original", { exact: true }).click();
+  await page.getByRole("button", { name: "Edit task" }).click();
+  await page.getByLabel("Task title").fill("Revised ticket");
+  await page
+    .getByRole("textbox", { name: "Description", exact: true })
+    .fill("Retain evidence");
+  await page
+    .getByRole("combobox", { name: "Priority", exact: true })
+    .selectOption("P1");
+  await page.getByLabel(/Tags \(one/).fill("UI\nAccess");
+  const saveEdit = page.getByRole("button", { name: "Save changes" });
+  await page.route("**/app/board/edit", (r) => r.fulfill({ status: 409 }), {
+    times: 1,
+  });
+  await saveEdit.click();
+  await page.getByText(/Task changed/).waitFor();
+  assert.equal(
+    await page.getByLabel("Task title").inputValue(),
+    "Revised ticket",
+  );
+  let editBody;
+  await page.route(
+    "**/app/board/edit",
+    async (r) => {
+      editBody = r.request().postData();
+      const res = await r.fetch();
+      assert.equal(res.status(), 204);
+      await r.abort();
+    },
+    { times: 1 },
+  );
+  await saveEdit.click();
+  await page.getByText(/Retry uses the same request/).waitFor();
+  const replay = page.waitForRequest((r) => r.url().endsWith("/board/edit"));
+  await page.getByRole("button", { name: "Retry save" }).click();
+  assert.equal((await replay).postData(), editBody);
+  await page.getByRole("dialog").getByText("Retain evidence").waitFor();
+  // Exercise the real optimistic version and replay checks, including attempts
+  // to edit the group or a cancelled descendant using an otherwise valid body.
+  const refused = await page.evaluate(async (raw) => {
+    const edit = JSON.parse(raw);
+    const { csrf } = await (await fetch("/owner/sessions")).json();
+    const cards = await (await fetch("/app/board/" + edit.Project)).json();
+    async function send(change, withToken = true) {
+      const response = await fetch("/app/board/edit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(withToken ? { "X-CSRF-Token": csrf } : {}),
+        },
+        body: JSON.stringify({ ...edit, ...change }),
+      });
+      return response.status;
+    }
+    const result = [
+      await send({}, false),
+      await send({ Request: crypto.randomUUID() }),
+      await send({ Title: "Different request" }),
+    ];
+    for (const title of ["Parent item", "Child item"]) {
+      const target = cards.find((c) => c.Title === title);
+      result.push(
+        await send({
+          Request: crypto.randomUUID(),
+          ID: target.ID,
+          Version: target.Version,
+        }),
+      );
+    }
+    return result;
+  }, editBody);
+  assert.deepEqual(refused, [403, 409, 409, 409, 409]);
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page
+    .getByRole("button", { name: /Revised ticket.*Access.*P1/ })
+    .waitFor();
   await history();
   await page.getByText("Child item", { exact: true }).click();
   await page
@@ -45,8 +122,8 @@ export async function testApp(browser, origin, password) {
     .getByRole("heading", { name: "Parent item" })
     .waitFor();
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await page.waitForFunction(
-    () => document.activeElement?.getAttribute("aria-label") === "Child item",
+  await page.waitForFunction(() =>
+    document.activeElement?.getAttribute("aria-label")?.includes("Child item"),
   );
   assert.equal(
     await page.evaluate(
@@ -101,6 +178,14 @@ export async function testApp(browser, origin, password) {
     );
     await page.unroute(post);
   }
+  await page.route(post, (r) => r.abort(), { times: 1 });
+  await page.getByLabel("New ticket").press("Enter");
+  await page.getByRole("button", { name: "Discard draft" }).waitFor();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.getByText("Parent item", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("New ticket").inputValue(), "");
+  assert.ok(await page.getByLabel("New ticket").isEditable());
   let posts = 0;
   page.on("request", (r) => {
     if (r.method() === "POST" && new URL(r.url()).pathname === "/app/board")
@@ -129,9 +214,23 @@ export async function testApp(browser, origin, password) {
     1,
   );
   await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Install Witchup" }).click();
+  await page.locator(".pop .steps").waitFor();
+  assert.equal(
+    await page
+      .locator(".pop .steps")
+      .evaluate((e) => getComputedStyle(e).paddingLeft),
+    "12px",
+  );
   await page.getByText("Account & sign out").filter({ visible: true }).click();
   await page.getByText("Install Witchup", { exact: true }).click();
   await page.getByText(/Chrome or Edge/).waitFor();
+  assert.equal(
+    await page
+      .locator(".steps")
+      .evaluate((e) => getComputedStyle(e).paddingLeft),
+    "12px",
+  );
   await page.getByText("Account & sign out").click();
   await page.getByText("Open calendar").click();
   await page.getByText("Account & sign out").waitFor();
@@ -301,6 +400,20 @@ async function responsiveBoard(page, app) {
         path: process.env.WITCHUP_BOARD_SHOTS + "/" + width + ".png",
       });
   }
+  await page
+    .getByRole("button", {
+      name: /TEST-101.*Prepare release notes.*Unassigned.*To do/,
+    })
+    .waitFor();
+  assert.ok(
+    await page.evaluate(() =>
+      [...document.styleSheets].every((s) =>
+        [...s.cssRules].every(
+          (r) => !r.cssText.includes("@scope") && !r.cssText.includes(":has("),
+        ),
+      ),
+    ),
+  );
   await page.keyboard.press("/");
   await page.getByLabel("Search tickets").pressSequentially("TEST-101");
   assert.equal(await page.locator(".cards .card").count(), 1);
@@ -315,6 +428,20 @@ async function responsiveBoard(page, app) {
   await page.getByText("Access denied").waitFor();
   assert.equal(await page.locator(".attention-count").innerText(), "—");
   await page.unroute(route);
+  const projects = await page.evaluate(
+    async () => await (await fetch("/app/board")).json(),
+  );
+  await page.route("**/app/board", (r) =>
+    r.fulfill({ json: projects.filter((p) => p.Name === "Second") }),
+  );
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByText(/Project archived or no longer visible/).waitFor();
+  await page.waitForFunction(
+    () =>
+      document.querySelector(".crumb select").selectedOptions[0]
+        ?.textContent === "Second",
+  );
+  await page.unroute("**/app/board");
   await page.goto(app + "#board");
   await page.reload();
   await page.getByText("Parent item", { exact: true }).waitFor();
