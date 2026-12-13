@@ -8,7 +8,7 @@ Use PostgreSQL 17.12 with UTF-8 and a disposable test database. Set `WITCHUP_TES
 
 The test sets a unique search path per pool, applies embedded Goose migrations, checks revision and isolation rules, rolls back the migration, reapplies it and drops only the test schema. Down removes all tables introduced by that migration. Use it only on disposable data.
 
-Regenerate the checked-in pgx/v5 queries with `sqlc generate` from the repository root using sqlc 1.29.0. Edit queries.sql, work.sql and the migration sources, then regenerate. Go module versions are pinned in go.mod.
+Regenerate the checked-in pgx/v5 queries with `sqlc generate` from the repository root using sqlc 1.29.0. Edit queries.sql, work.sql, outbox.sql, calendar.sql and the migration sources, then regenerate. Go module versions are pinned in go.mod.
 
 ## Boundaries
 
@@ -40,3 +40,13 @@ Migration 00003 stores the replay receipt and each queued message in the same Po
 5. Use RetryableFailure only for confirmed non-delivery. Unknown outcomes and expired leases without provider deduplication enter `unknown` for reconciliation. Safe retries are bounded by MaxAttempts and the optional deadline. Exhausted known failures become `dead`, overdue pending jobs become `missed`. Delivery never completes the originating ticket.
 
 The integration suite tests rollback on duplicate enqueue, concurrent command replay, canonical payload mismatch, session isolation, a fresh pool, concurrent workers, expired and stale leases, retry delays, deadlines and uncertain delivery. Down discards jobs and receipts. Use only disposable schemas for migration rollback tests.
+
+## Calendar storage (WU-047)
+
+Migration 00005 adds a nullable civil due date to ticket_work. Existing tickets have no due date. ListTicketDue reads the authorized project in a half-open date range directly from those rows. SetTicketDue changes the same row version used by board operations and accepts a null date to clear it. A due date never creates a calendar item.
+
+For independent entries use AddEntry and ChangeEntry with an authorized workspace and owner. Validate project visibility separately before attaching an optional project. The entry kind stays fixed. Civil timestamps use UTC as a container for wall-clock fields plus a separate IANA zone. All-day ends are exclusive. Only personal tasks complete directly. A recurring task stores the series rule, and each occurrence keeps an original recurrence key independent of its resolved instant. Reminder references must match the same owner and item.
+
+Treat pgx.ErrNoRows on an edit as a failed write. After checking authorization, reload GetWork or GetCalendarItem and surface a version conflict for a stale client. Never retry by silently substituting the latest version. Rule expansion, exception handling, delivery and UI are separate work.
+
+Apply migrations before using the regenerated ticket queries. For rollback stop writers, back up due dates and calendar data, revert the binary and roll back 00005 together. Down drops calendar data and due dates. The disposable TestPostgres suite exercises up, down and reapply.

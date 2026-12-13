@@ -69,7 +69,7 @@ FROM (
 ) s
 WHERE t.workspace_id=s.workspace_id AND t.project_id=s.project_id AND t.id=$3
   AND t.row_version=$4 AND t.session_id IS NULL AND t.state IN ('todo','in_progress')
-RETURNING t.workspace_id, t.project_id, t.id, t.session_id, t.row_version, t.assignment_epoch, t.state
+RETURNING t.workspace_id, t.project_id, t.id, t.session_id, t.row_version, t.assignment_epoch, t.state, t.due_date
 `
 
 type ClaimTicketParams struct {
@@ -97,6 +97,7 @@ func (q *Queries) ClaimTicket(ctx context.Context, arg ClaimTicketParams) (Ticke
 		&i.RowVersion,
 		&i.AssignmentEpoch,
 		&i.State,
+		&i.DueDate,
 	)
 	return i, err
 }
@@ -240,7 +241,7 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (Collabo
 }
 
 const getWork = `-- name: GetWork :one
-SELECT workspace_id, project_id, id, session_id, row_version, assignment_epoch, state FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3
+SELECT workspace_id, project_id, id, session_id, row_version, assignment_epoch, state, due_date FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3
 `
 
 type GetWorkParams struct {
@@ -260,6 +261,7 @@ func (q *Queries) GetWork(ctx context.Context, arg GetWorkParams) (TicketWork, e
 		&i.RowVersion,
 		&i.AssignmentEpoch,
 		&i.State,
+		&i.DueDate,
 	)
 	return i, err
 }
@@ -460,7 +462,7 @@ WITH started AS (
           WHERE NOT a.disabled AND s.workspace_id=t.workspace_id AND s.project_id=t.project_id
             AND s.id=t.session_id AND s.ended_at IS NULL FOR SHARE
       )
-    RETURNING t.workspace_id, t.project_id, t.id, t.session_id, t.row_version, t.assignment_epoch, t.state
+    RETURNING t.workspace_id, t.project_id, t.id, t.session_id, t.row_version, t.assignment_epoch, t.state, t.due_date
 )
 INSERT INTO executions(workspace_id,project_id,id,ticket_id,session_id,assignment_epoch,snapshot_id,workspace_report)
 SELECT workspace_id,project_id,$3,id,session_id,assignment_epoch,$4,$5

@@ -48,6 +48,48 @@ type AuditHead struct {
 	Position    int64
 }
 
+type CalendarItem struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	ID          uuid.UUID
+	ProjectID   pgtype.UUID
+	Kind        string
+	Title       string
+	TimeZone    string
+	LocalStart  pgtype.Timestamp
+	LocalEnd    pgtype.Timestamp
+	AllDay      bool
+	Recurrence  pgtype.Text
+	CompletedAt pgtype.Timestamptz
+	RowVersion  int64
+}
+
+type CalendarOccurrence struct {
+	WorkspaceID    uuid.UUID
+	OwnerID        uuid.UUID
+	SeriesID       uuid.UUID
+	SeriesKind     string
+	ID             uuid.UUID
+	RecurrenceKey  string
+	ScheduledLocal pgtype.Timestamp
+	ScheduledAt    pgtype.Timestamptz
+	Status         string
+	CompletedAt    pgtype.Timestamptz
+	RowVersion     int64
+}
+
+type CalendarReminder struct {
+	WorkspaceID  uuid.UUID
+	OwnerID      uuid.UUID
+	ID           uuid.UUID
+	ItemID       uuid.UUID
+	OccurrenceID pgtype.UUID
+	Rule         string
+	Channel      string
+	ScheduledAt  pgtype.Timestamptz
+	RowVersion   int64
+}
+
 type CollaborationSession struct {
 	WorkspaceID uuid.UUID
 	ProjectID   uuid.UUID
@@ -133,6 +175,40 @@ type ExecutionResult struct {
 	RecordedAt  pgtype.Timestamptz
 }
 
+type LegacyAttachment struct {
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	ID          uuid.UUID
+	CreatedAt   pgtype.Timestamptz
+	MediaType   string
+	Content     []byte
+	ByteLength  int64
+	Sha256      string
+}
+
+type LegacyImport struct {
+	WorkspaceID  uuid.UUID
+	ExportedAt   pgtype.Timestamptz
+	BundleSha256 string
+	Manifest     []byte
+}
+
+type LegacyRecord struct {
+	WorkspaceID uuid.UUID
+	Collection  string
+	Ordinal     int32
+	SourceID    pgtype.Text
+	Record      []byte
+	Sha256      string
+}
+
+type LegacyTicketLink struct {
+	WorkspaceID    uuid.UUID
+	ProjectID      uuid.UUID
+	TicketID       uuid.UUID
+	ParentTicketID uuid.UUID
+}
+
 type OutboxJob struct {
 	ID                 uuid.UUID
 	WorkspaceID        uuid.UUID
@@ -199,6 +275,7 @@ type TicketWork struct {
 	RowVersion      int64
 	AssignmentEpoch int64
 	State           string
+	DueDate         pgtype.Date
 }
 
 type Workspace struct {
