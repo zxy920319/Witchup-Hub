@@ -77,7 +77,7 @@ func TestRemoteFixture(t *testing.T) {
 	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: w, ProjectID: p, ID: ticket}))
 	data := fmt.Sprintf(`{"ticket":{"id":"%s"}}`, ticket)
 	must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: w, ProjectID: p, TicketID: ticket, ID: uuid.New(), CanonicalJson: data, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
-	s, device := registerTestSession(t, ctx, q, w, p)
+	s, device := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), os.Getenv("TEST_DIR"))
 	grants := db.Grants{Owners: store, Keys: h.keys}
 	_, token, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: s, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport}, Expires: time.Now().Add(time.Hour)})
 	must(err)

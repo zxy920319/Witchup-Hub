@@ -22,6 +22,9 @@ type Request struct {
 }
 
 type Response struct {
+	LocalPath string          `json:"local_path,omitempty"`
+	Provider  string          `json:"provider,omitempty"`
+	Busy      bool            `json:"busy,omitempty"`
 	Session   uuid.UUID       `json:"session_id"`
 	Device    uuid.UUID       `json:"device_id"`
 	Ticket    *uuid.UUID      `json:"ticket_id,omitempty"`

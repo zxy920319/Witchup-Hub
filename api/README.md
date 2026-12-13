@@ -339,3 +339,30 @@ or unfamiliar files are preserved. Compare and merge them manually before
 requesting another update. A successful replacement leaves a previous-*.bak
 copy beside the Skill. Restore that copy after checking local edits if rolling
 back. No Skill is installed by login, diagnostics, server startup or tests.
+
+## Same-device Windows resume (WU-034 · ID-05)
+
+With a stable installed client path, explicitly run `witchup register-uri`
+once to register the current user's witchup-core scheme. Existing registrations
+are preserved. Registration is optional and is never performed at login.
+Before removing the client, remove only its own matching registration under
+HKCU/Software/Classes/witchup-core.
+
+From the original local checkout use `witchup resume-link SESSION_UUID`
+for a stopped writer. Omit the UUID to use CODEX_THREAD_ID. The grant and
+Witchup collaboration session must still be live. This creates a random
+one-use URI with a 60-second lifetime. Keep it private. Opening it invokes
+`witchup open-uri URI` locally. No inbound service, remote launch queue,
+phone command, shell or prompt is involved. Unused expired files under
+LocalAppData/Witchup/actions are inert and may be deleted while idle.
+
+The read-scoped POST /remote/v1/resume-check returns the session, device,
+provider, opaque local_path and active writer status using the v1 project
+and native session binding. The client compares these at issuance and
+redemption. Only a local Codex UUID with matching rollout session_meta and
+an existing exact working directory is supported. Server-active executions,
+open rollout writers and concurrent launcher instances are rejected. The
+fixed invocation is `codex.exe --no-daemon resume --cd DIRECTORY UUID`.
+Use a version supporting that option (verified with CLI 0.175.0). A failed
+redemption consumes the link. Generate another only after resolving the error.
+This does not supervise unrelated processes started outside Witchup.

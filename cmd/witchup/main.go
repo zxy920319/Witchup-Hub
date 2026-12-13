@@ -121,6 +121,9 @@ func profilePath(dir, native string) string {
 	return filepath.Join(dir, "Witchup", fmt.Sprintf("remote-%x.dpapi", sha256.Sum256([]byte(native))))
 }
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) > 0 && (args[0] == "resume-link" || args[0] == "open-uri" || args[0] == "register-uri") {
+		return resumeCommand(args, dir, native, stdout)
+	}
 	if len(args) == 1 && args[0] == "doctor" {
 		return doctor(dir, native, stdout)
 	}

@@ -20,7 +20,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
-	scope, ok := map[string]authority.Scope{"status": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport}[action]
+	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "status": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport}[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -31,7 +31,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in remote.Request
-	if !readBody(w, r, &in) || in.Project == uuid.Nil || in.Native == "" || action != "status" && in.Ticket == uuid.Nil {
+	if !readBody(w, r, &in) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && in.Ticket == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
@@ -68,6 +68,23 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "resume-check" {
+		binding, err := q.ResolveNativeSession(ctx, db.ResolveNativeSessionParams{WorkspaceID: workspace, ProjectID: in.Project, DeviceID: session.DeviceID, ProfileID: session.ProfileID, NativeID: in.Native, ActorID: session.ActorID})
+		if err != nil || binding.SessionID != sid {
+			w.WriteHeader(403)
+			return
+		}
+		out.Provider, out.LocalPath = binding.Provider, binding.LocalPath
+		err = s.store.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM executions e JOIN collaboration_sessions c ON
+ (e.workspace_id,e.project_id,e.session_id)=(c.workspace_id,c.project_id,c.id)
+ WHERE c.workspace_id=$1 AND c.device_id=$2 AND c.profile_id=$3 AND c.native_id=$4 AND e.state='active')`, workspace, session.DeviceID, session.ProfileID, in.Native).Scan(&out.Busy)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if action == "status" {
 		_ = json.NewEncoder(w).Encode(out)
 		return
