@@ -20,6 +20,8 @@ SELECT * FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3;
 UPDATE calendar_items SET title=$4,time_zone=$5,local_start=$6,local_end=$7,all_day=$8,
     recurrence=$9,project_id=$10,row_version=row_version+1
 WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$11 AND kind=$12
+AND (kind <> 'recurring_task' OR
+     (time_zone=$5 AND local_start=$6 AND all_day=$8 AND recurrence=$9))
 RETURNING *;
 
 -- name: SetPersonalTaskCompletion :one
@@ -34,6 +36,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *;
 -- name: SetOccurrenceStatus :one
 UPDATE calendar_occurrences SET status=$5,completed_at=$6,row_version=row_version+1
 WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND id=$4 AND row_version=$7
+AND NOT withdrawn AND status='pending' AND $5 IN ('completed','skipped')
 RETURNING *;
 
 -- name: CreateCalendarReminder :one
@@ -44,3 +47,57 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *;
 UPDATE calendar_reminders SET rule=$4,channel=$5,scheduled_at=$6,row_version=row_version+1
 WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$7
 RETURNING *;
+
+-- name: LockSeries :one
+SELECT * FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3
+AND kind='recurring_task' FOR UPDATE;
+
+-- name: SeriesSegments :many
+SELECT s.* FROM calendar_segments s
+WHERE s.workspace_id=$1 AND s.owner_id=$2 AND s.series_id=$3 AND s.effective_date < sqlc.arg(stop_date)
+AND effective_date >= COALESCE((
+    SELECT max(p.effective_date) FROM calendar_segments p
+    WHERE p.workspace_id=$1 AND p.owner_id=$2 AND p.series_id=$3 AND p.effective_date <= sqlc.arg(start_date)
+), '-infinity'::date)
+ORDER BY effective_date;
+
+-- name: EnsureSlot :exec
+INSERT INTO calendar_occurrences (workspace_id,owner_id,series_id,id,recurrence_key,scheduled_local,scheduled_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7)
+ON CONFLICT (workspace_id,owner_id,series_id,recurrence_key) DO UPDATE
+SET scheduled_local=excluded.scheduled_local, scheduled_at=excluded.scheduled_at,
+    withdrawn=false,row_version=calendar_occurrences.row_version+1
+WHERE calendar_occurrences.withdrawn;
+
+-- name: OccurrencesInWindow :many
+SELECT * FROM calendar_occurrences
+WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND NOT withdrawn
+AND scheduled_local>=sqlc.arg(window_start) AND scheduled_local<sqlc.arg(window_end)
+ORDER BY scheduled_local,id;
+
+-- name: PendingOccurrence :one
+SELECT * FROM calendar_occurrences
+WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND id=$4 AND row_version=$5
+AND status='pending' AND NOT withdrawn FOR UPDATE;
+
+-- name: MoveOccurrence :one
+UPDATE calendar_occurrences SET scheduled_local=$5,scheduled_at=$6,moved=$7,row_version=row_version+1
+WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND id=$4 AND row_version=$8
+AND status='pending' AND NOT withdrawn RETURNING *;
+
+-- name: DeleteFutureSegments :exec
+DELETE FROM calendar_segments WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3
+AND effective_date >= $4;
+
+-- name: AddSeriesSegment :exec
+INSERT INTO calendar_segments(workspace_id,owner_id,series_id,effective_date,local_start,recurrence)
+VALUES ($1,$2,$3,$4,$5,$6);
+
+-- name: WithdrawFuture :exec
+UPDATE calendar_occurrences SET withdrawn=true,row_version=row_version+1
+WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND recurrence_key>$4
+AND status='pending' AND NOT moved AND NOT withdrawn;
+
+-- name: AdvanceSeries :execrows
+UPDATE calendar_items SET row_version=row_version+1
+WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$4;
