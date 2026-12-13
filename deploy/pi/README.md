@@ -10,6 +10,7 @@ Set IMAGE, PI_ROOT (absolute), PI_WORKSPACE (UUID matching the intended workspac
 
 * postgres/ is an empty data directory owned by uid 70, mode 0700. Existing databases require a verified restore or migration plan.
 * admin is a random database admin password file readable only by uid 70. The app gets no admin secret. PostgreSQL uses peer authentication over a private socket volume, accepts no TCP, and maps uid 65534 to the non-superuser nobody. Never share the socket volume or Docker access with other services.
+* secrets/device/ must be a dedicated 0700 directory owned by uid 65534 with exactly two independent random 32-byte binary files, verifier.key and signing.key (0400, uid 65534). Preserve them across restarts. Never mount the recovery key or import a Windows verifier. Reissue project-scoped grants in the owner UI.
 * tls/cert.pem and tls/key.pem are a matching certificate chain and private key for the Tailscale DNS name, readable by Core uid 65534. Restrict key access and renew the certificate before expiry, then restart Core.
 
 From this directory, with those five non-secret variables exported, use:
@@ -21,6 +22,12 @@ docker compose run --rm --no-deps core migrate
 docker compose up -d --wait core
 docker compose exec -T core /core healthcheck
 ```
+
+### Imported tasks and remote CLI
+
+Imported contexts stay immutable in legacy_records. A remote context request builds the current requirements from the ticket, ancestry, published versions and dependency results, even for a ticket never opened before export. The response carries live state, row_version, assigned_to_caller and the caller's active execution_id separately. Read it again after claim and start. A detached run that was in progress at export requires a new claim and start. A real block is preserved.
+
+POST /remote/v1/complete (CLI complete) requires execution:complete, ticket_id, request_id, row_version, snapshot_id, execution_id, summary and an evidence object keyed by acceptance criterion ID. Only general leaf tickets with the work_completed gate and satisfied dependencies are eligible. Supply nonblank evidence for every required criterion. Retry the identical request after an uncertain response. A changed snapshot requires a fresh context review. This endpoint cannot confer owner acceptance or merge code.
 
 ### Owner board and installation
 

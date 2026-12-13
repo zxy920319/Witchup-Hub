@@ -20,7 +20,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
-	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport}[action]
+	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "complete": authority.ExecutionComplete}[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -114,9 +114,18 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		out.Provenance = "agent_report"
 	}
 	if action == "context" {
-		current, err := q.RemoteContext(ctx, target)
+		current, err := q.LiveContext(ctx, target)
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(404)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Assigned, out.Execution, err = q.CurrentRun(ctx, target, current.RowVersion, sid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(409)
 			return
 		}
 		if err != nil {
@@ -134,7 +143,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	cmd := db.Command{WorkspaceID: workspace, ProjectID: in.Project, ActorID: session.ActorID, SessionID: &sid, Key: in.Key, Operation: "POST " + r.URL.Path, Payload: payload}
 	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
-		current, err := q.RemoteContext(ctx, target)
+		current, err := q.LiveContext(ctx, target)
 		if err != nil {
 			return db.Reply{}, nil, err
 		}
@@ -142,8 +151,25 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return db.Reply{}, nil, pgx.ErrNoRows
 		}
 		out.Version, out.State, out.Snapshot = in.Version, current.State, &in.Snapshot
+		var requirements db.Requirements
+		if json.Unmarshal([]byte(current.CanonicalJson), &requirements) != nil {
+			return db.Reply{}, nil, db.ErrInvalidCommand
+		}
+		if requirements.Ready != nil && (!*requirements.Ready || !requirements.Leaf) {
+			return db.Reply{}, nil, pgx.ErrNoRows
+		}
 		switch action {
+		case "complete":
+			err = q.CompleteRemote(ctx, target, current, sid, in.Execution, in.Summary, in.Evidence)
+			out.Execution, out.State = &in.Execution, "done"
+			out.Version++
 		case "claim":
+			if current.State == "blocked" {
+				if err = q.ReclaimImported(ctx, target, in.Version); err != nil {
+					return db.Reply{}, nil, err
+				}
+				out.State = "in_progress"
+			}
 			_, err = q.ClaimTicket(ctx, db.ClaimTicketParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: in.Version})
 			out.Version++
 		case "start":

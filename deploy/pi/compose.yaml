@@ -53,8 +53,14 @@ services:
       WITCHUP_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
       WITCHUP_OWNER_CERT: /tls/cert.pem
       WITCHUP_OWNER_KEY: /tls/key.pem
+      WITCHUP_DEVICE_KEYS: /device-keys
     volumes:
       - socket:/var/run/postgresql:ro
+      - type: bind
+        source: ${PI_ROOT}/secrets/device
+        target: /device-keys
+        read_only: true
+        bind: {create_host_path: false}
       - type: bind
         source: ${PI_ROOT}/tls
         target: /tls

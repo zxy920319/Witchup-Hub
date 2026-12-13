@@ -1,0 +1,130 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"github.com/google/uuid"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/witchup/internal/remote"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func testImportedFlow(t *testing.T, ctx context.Context, h *ownerServer, owner uuid.UUID) {
+	w, p, ticket, next := h.store.Workspace, uuid.New(), uuid.New(), uuid.New()
+	q := db.New(h.store.Pool)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(sql string, args ...any) { t.Helper(); _, err := h.store.Pool.Exec(ctx, sql, args...); must(err) }
+	_, err := q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "IMPORT", Name: "Imported", DefaultTicketType: "general"})
+	must(err)
+	exec("INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}')", w)
+	exec("INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$2,'instruction','','')", w, p)
+	exec(`INSERT INTO document_revisions SELECT $1,$2,$2,1,'','active instructions',encode(sha256(convert_to('active instructions','UTF8')),'hex'),id,'publish',now() FROM actors WHERE workspace_id=$1 AND role='owner'`, w, p)
+	exec("UPDATE documents SET published=1 WHERE workspace_id=$1 AND project_id=$2", w, p)
+	for i, id := range []uuid.UUID{ticket, next} {
+		deps := []uuid.UUID{}
+		state, live := "in_progress", "blocked"
+		if i == 1 {
+			deps = append(deps, ticket)
+			state, live = "todo", "todo"
+		}
+		raw, err := json.Marshal(map[string]any{"id": id, "project_id": p, "type": "general", "state": state, "archived": false, "row_version": 1, "assignment_epoch": 0, "active_execution_id": uuid.New(), "completion_gate": "work_completed", "definition": map[string]any{"depends_on_ids": deps, "acceptance": []any{map[string]any{"id": "AC-1", "required": true}}}})
+		must(err)
+		exec(`INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, w, 100+i, id.String(), string(raw))
+		exec(`INSERT INTO ticket_work(workspace_id,project_id,id,state) VALUES($1,$2,$3,$4)`, w, p, id, live)
+	}
+	exerciseImported(t, ctx, h, owner, p, ticket, next)
+}
+
+func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, p, ticket, next uuid.UUID) {
+	h.keys = testKeys{}
+	grants := db.Grants{Owners: h.store, Keys: h.keys}
+	issue := func(scopes ...authority.Scope) string {
+		sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), h.store.Workspace, p, "native", "test")
+		_, token, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: scopes, Expires: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	token := issue(authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete)
+	reader := issue(authority.Read)
+	send := func(op, key string, in remote.Request, want int) remote.Response {
+		t.Helper()
+		in.Native = "native"
+		in.Project = p
+		body, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", remote.Prefix+op, bytes.NewReader(body))
+		r.Host = "core.test"
+		r.TLS = &tls.ConnectionState{}
+		r.Header.Set("Origin", "https://core.test")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Witchup-Version", remote.Version)
+		r.Header.Set("Authorization", "Bearer "+key)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, r)
+		if rr.Code != want {
+			t.Fatalf("%s got %d want %d", op, rr.Code, want)
+		}
+		var out remote.Response
+		if want == 200 && json.Unmarshal(rr.Body.Bytes(), &out) != nil {
+			t.Fatal("response")
+		}
+		return out
+	}
+	before := send("context", token, remote.Request{Ticket: next}, 200)
+	send("claim", token, remote.Request{Ticket: next, Version: before.Version, Snapshot: *before.Snapshot, Key: uuid.New()}, 409)
+	c := send("context", token, remote.Request{Ticket: ticket}, 200)
+	req := remote.Request{Ticket: ticket, Snapshot: *c.Snapshot, Version: c.Version, Key: uuid.New()}
+	got := send("claim", token, req, 200)
+	req.Version = got.Version
+	req.Key = uuid.New()
+	req.Workspace = json.RawMessage(`{"checkout":"isolated test"}`)
+	started := send("start", token, req, 200)
+	live := send("context", token, remote.Request{Ticket: ticket}, 200)
+	if !live.Assigned || live.Execution == nil || *live.Execution != *started.Execution {
+		t.Fatal("missing execution readback")
+	}
+	peer := send("context", reader, remote.Request{Ticket: ticket}, 200)
+	if peer.Assigned || peer.Execution != nil {
+		t.Fatal("peer execution exposed")
+	}
+	req.Execution = *started.Execution
+	req.Version = started.Version
+	req.Key = uuid.New()
+	req.Summary = "verified"
+	req.Workspace = nil
+	send("report", token, req, 200)
+	req.Key = uuid.New()
+	send("complete", reader, req, 403)
+	send("complete", token, req, 400)
+	req.Key = uuid.New()
+	req.Evidence = map[string]string{"AC-1": "verified in disposable schema"}
+	wrong := req
+	wrong.Execution = uuid.New()
+	wrong.Key = uuid.New()
+	send("complete", token, wrong, 409)
+	for range 2 {
+		if send("complete", token, req, 200).State != "done" {
+			t.Fatal("completion")
+		}
+	}
+	after := send("context", token, remote.Request{Ticket: next}, 200)
+	if *after.Snapshot == *before.Snapshot {
+		t.Fatal("stale dependency")
+	}
+	send("claim", token, remote.Request{Ticket: next, Version: before.Version, Snapshot: *before.Snapshot, Key: uuid.New()}, 409)
+	send("claim", token, remote.Request{Ticket: next, Version: after.Version, Snapshot: *after.Snapshot, Key: uuid.New()}, 200)
+}

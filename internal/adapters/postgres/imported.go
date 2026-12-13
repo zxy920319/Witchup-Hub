@@ -1,0 +1,126 @@
+package postgres
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+//go:embed imported_context.sql
+var importedContext string
+
+// LiveContext keeps claim/version metadata outside the immutable requirements.
+// A dependency completion or published revision produces a new digest.
+func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (RemoteContextRow, error) {
+	var r RemoteContextRow
+	err := q.db.QueryRow(ctx, importedContext, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&r.State, &r.RowVersion, &r.CanonicalJson)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return q.RemoteContext(ctx, arg)
+	}
+	if err != nil {
+		return r, err
+	}
+	params := []any{arg.WorkspaceID, arg.ProjectID, arg.ID, r.CanonicalJson}
+	const digest = "encode(sha256(convert_to($4::text,'UTF8')),'hex')"
+	find := func() error {
+		return q.db.QueryRow(ctx, "SELECT id FROM context_snapshots WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND digest="+digest, params...).Scan(&r.SnapshotID)
+	}
+	if err = find(); errors.Is(err, pgx.ErrNoRows) {
+		_, err = q.db.Exec(ctx, "INSERT INTO context_snapshots(workspace_id,project_id,ticket_id,id,canonical_json,digest) VALUES($1,$2,$3,gen_random_uuid(),$4,"+digest+") ON CONFLICT (workspace_id,project_id,ticket_id,digest) DO NOTHING", params...)
+		if err == nil {
+			err = find()
+		}
+	}
+	return r, err
+}
+
+// CurrentRun reads only the caller's live assignment. Recheck the version
+// so a racing handoff cannot mix a prior snapshot with a new execution.
+func (q *Queries) CurrentRun(ctx context.Context, a RemoteContextParams, version int64, sid uuid.UUID) (bool, *uuid.UUID, error) {
+	var assigned bool
+	var execution *uuid.UUID
+	err := q.db.QueryRow(ctx, `SELECT coalesce(t.session_id=$5 AND t.state NOT IN ('done','cancelled'),false),e.id
+ FROM ticket_work t LEFT JOIN executions e ON e.workspace_id=t.workspace_id AND e.project_id=t.project_id
+ AND e.ticket_id=t.id AND e.session_id=t.session_id AND e.session_id=$5
+ AND e.assignment_epoch=t.assignment_epoch AND e.state='active'
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$4`, a.WorkspaceID, a.ProjectID, a.ID, version, sid).Scan(&assigned, &execution)
+	return assigned, execution, err
+}
+
+// Restore claimability only for the detached first generation of a run that
+// was active at export. Explicit blocks and subsequent blocks stay blocked.
+func (q *Queries) ReclaimImported(ctx context.Context, a RemoteContextParams, version int64) error {
+	tag, err := q.db.Exec(ctx, `UPDATE ticket_work w SET state='in_progress'
+ FROM legacy_records r WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
+ AND w.state='blocked' AND w.session_id IS NULL AND r.workspace_id=w.workspace_id
+ AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ AND r.record->>'state'='in_progress' AND r.record->>'active_execution_id' IS NOT NULL
+ AND (r.record->>'assignment_epoch')::bigint=w.assignment_epoch AND (r.record->>'row_version')::bigint=w.row_version`, a.WorkspaceID, a.ProjectID, a.ID, version)
+	if err == nil && tag.RowsAffected() != 1 {
+		return pgx.ErrNoRows
+	}
+	return err
+}
+
+type Requirements struct {
+	Ready  *bool
+	Leaf   bool
+	Ticket struct {
+		Type       string
+		Gate       string `json:"completion_gate"`
+		Definition struct {
+			Acceptance []struct {
+				ID       string
+				Required bool
+			}
+		}
+	}
+}
+
+func (r Requirements) Check(summary string, evidence map[string]string) bool {
+	if r.Ready == nil || !*r.Ready || !r.Leaf || r.Ticket.Type != "general" || r.Ticket.Gate != "work_completed" || strings.TrimSpace(summary) == "" || len(summary) > 2048 || len(evidence) == 0 {
+		return false
+	}
+	matched := 0
+	for _, c := range r.Ticket.Definition.Acceptance {
+		v, ok := evidence[c.ID]
+		if !ok && c.Required || ok && strings.TrimSpace(v) == "" {
+			return false
+		}
+		if ok {
+			matched++
+		}
+	}
+	return matched == len(evidence)
+}
+
+func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, current RemoteContextRow, sid, run uuid.UUID, summary string, evidence map[string]string) error {
+	var req Requirements
+	if json.Unmarshal([]byte(current.CanonicalJson), &req) != nil || !req.Check(summary, evidence) {
+		return ErrInvalidCommand
+	}
+	_, err := q.lockLiveSession(ctx, lockLiveSessionParams{WorkspaceID: a.WorkspaceID, ProjectID: a.ProjectID, ID: sid})
+	if err != nil {
+		return err
+	}
+	var ok bool
+	err = q.db.QueryRow(ctx, `SELECT true FROM ticket_work t JOIN executions e USING(workspace_id,project_id)
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$4
+ AND e.ticket_id=t.id AND e.id=$5 AND e.snapshot_id=$6 AND e.session_id=$7 AND e.state='active'
+ AND t.session_id=e.session_id AND t.assignment_epoch=e.assignment_epoch AND t.state='in_progress'
+ FOR UPDATE OF t,e`, a.WorkspaceID, a.ProjectID, a.ID, current.RowVersion, run, current.SnapshotID, sid).Scan(&ok)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(map[string]any{"summary": summary, "evidence": evidence, "snapshot_id": current.SnapshotID})
+	if err != nil {
+		return err
+	}
+	_, err = q.submitResult(ctx, submitResultParams{WorkspaceID: a.WorkspaceID, ProjectID: a.ProjectID, SessionID: sid, ExecutionID: run, ResultID: uuid.New(), Payload: data})
+	return err
+}
