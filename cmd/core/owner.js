@@ -9,14 +9,16 @@ const t = (en, cn) => zh ? cn : en;
 if (zh) {
   document.documentElement.lang = 'zh-CN';
   document.title = 'Witchup · 所有者';
-  login.querySelector('h1').textContent = '所有者登录';
-  login.querySelector('span').textContent = '所有者口令';
-  login.querySelector('button').textContent = '登录';
+  if (login) login.querySelector('h1').textContent = '所有者登录';
+  if (login) login.querySelector('span').textContent = '所有者口令';
+  if (login) login.querySelector('button').textContent = '登录';
   account.querySelector('h1').textContent = '浏览器会话';
   account.querySelector('p').textContent = '撤销某个浏览器的访问权限，不会影响其他浏览器。';
   document.querySelector('#refresh').textContent = '刷新会话';
   message.textContent = '正在检查会话…';
 }
+
+if (!login) account.querySelector('p').textContent = t('Tailscale verifies your account. Ending a session clears it. Reopening the app signs you in automatically.','当前由 Tailscale 验证身份。结束会话后，重新打开应用会自动登录。');
 
 function signedOut() {
   resetTrace();
@@ -24,8 +26,8 @@ function signedOut() {
   devices.replaceChildren();
   sessions.replaceChildren();
   account.hidden = true;
-  login.hidden = false;
-  password.value = '';
+  if (login) login.hidden = false;
+  if (password) password.value = '';
 }
 
 async function request(action, body, csrf) {
@@ -62,6 +64,11 @@ async function load() {
         if ('caches' in window) await caches.delete('witchup-shell-v1');
         if ('BroadcastChannel' in window) new BroadcastChannel('witchup-session').postMessage('logout');
       }
+      if (current && !login) {
+        signedOut();
+        message.textContent = t('Session ended. Reload to sign in via Tailscale.', '会话已结束，刷新即可通过 Tailscale 登录。');
+        return;
+      }
       await load();
     });
     info.append(time);
@@ -72,7 +79,7 @@ async function load() {
   if (settings.status === 401) return signedOut();
   if (!settings.ok) throw Error();
   renderDevices(await settings.json(),data.csrf);
-  login.hidden = true;
+  if (login) login.hidden = true;
   account.hidden = false;
   if (data.calendar && !account.querySelector('a[href="/app/"]')) {
     const link = document.createElement('a');
@@ -107,11 +114,11 @@ async function run(action) {
   }
 }
 
-login.onsubmit = event => {
+if (login) login.onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const response = request('login', {password: password.value});
-    password.value = '';
+    if (password) password.value = '';
     const result = await response;
     if (result.status === 429) message.textContent = t('Try again in one minute.','请在一分钟后重试。');
     else if (result.status === 401) message.textContent = t('Sign-in failed.','登录失败。');

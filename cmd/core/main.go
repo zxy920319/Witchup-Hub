@@ -42,6 +42,7 @@ func main() {
 			slog.Error("unknown command")
 			os.Exit(1)
 		}
+
 		if err := bootstrapOwner(ctx); err != nil {
 			slog.Error("Owner bootstrap failed", "error", err)
 			os.Exit(1)
@@ -59,7 +60,7 @@ func main() {
 }
 
 func ownerMode() bool {
-	for _, key := range []string{"DATABASE", "ORIGIN", "WORKSPACE", "PROXY", "CERT", "KEY"} {
+	for _, key := range []string{"DATABASE", "ORIGIN", "WORKSPACE", "PROXY", "TAILSCALE_ID", "CERT", "KEY"} {
 		if os.Getenv("WITCHUP_OWNER_"+key) != "" {
 			return true
 		}
@@ -103,10 +104,17 @@ func run(ctx context.Context, addr string) error {
 			owner.keys = keys
 		}
 		cert, key := os.Getenv("WITCHUP_OWNER_CERT"), os.Getenv("WITCHUP_OWNER_KEY")
+		tailID, tailMode := os.LookupEnv("WITCHUP_OWNER_TAILSCALE_ID")
+		if tailMode && proxy != "" {
+			return errors.New("Tailscale requires direct TLS")
+		}
 		if proxy == "" {
 			pair, err := tls.LoadX509KeyPair(cert, key)
 			if err != nil {
 				return errors.New("owner TLS certificate and key required")
+			}
+			if tailMode {
+				return owner.serveTailnet(ctx, listener, pair, tailID)
 			}
 			listener = tls.NewListener(listener, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}})
 		} else if cert != "" || key != "" {
