@@ -221,6 +221,8 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.shell(w, r) {
 		return
 	}
+	boardRead := s.app != nil && r.Method == "GET" && (r.URL.Path == boardPath || strings.HasPrefix(r.URL.Path, boardPath+"/"))
+	boardWrite := s.app != nil && r.Method == "POST" && r.URL.Path == boardPath
 	appRead := s.app != nil && r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/app/data/")
 	appWrite := s.app != nil && r.Method == "POST" && r.URL.Path == "/app/data"
 	route := r.Method + " " + r.URL.Path
@@ -241,7 +243,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
-		if !appRead && !appWrite {
+		if !appRead && !appWrite && !boardRead && !boardWrite {
 			w.WriteHeader(404)
 			return
 		}
@@ -263,6 +265,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
+		if boardRead {
+			s.board(w, r, uuid.MustParse(event.ActorID))
+			return
+		}
 		if appRead {
 			s.appData(w, r, uuid.MustParse(event.ActorID))
 			return
@@ -288,6 +294,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(r.Header.Values("X-CSRF-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(csrf(token))) != 1 {
 		w.WriteHeader(403)
+		return
+	}
+	if boardWrite {
+		s.board(w, r, uuid.MustParse(event.ActorID))
 		return
 	}
 	if appWrite {

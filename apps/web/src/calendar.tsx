@@ -346,7 +346,15 @@ function Editor({
   );
 }
 
+import { Install, OwnerBoard } from "./owner-board.js";
+
 function Calendar() {
+  const [route, setRoute] = useState(location.hash);
+  useEffect(() => {
+    const change = () => setRoute(location.hash);
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
   const [token, login] = useState("");
   const [session, identify] = useState<Session | null>(null);
   const [draft, keep] = useState<Draft | null>(null);
@@ -567,6 +575,8 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
+  if (installed && session && route === "#board")
+    return <OwnerBoard key={session.current} csrf={session.csrf} offline={offline} logout={endSession} />;
   if (!installed && !token)
     return (
       <form
@@ -660,6 +670,8 @@ function Calendar() {
       </header>
       {installed && (
         <aside className="connection">
+          <a href="#board">{t("Board", "看板")}</a>
+          <Install key={route} />
           <a href="/owner/">{t("Account & sign out", "账户与退出登录")}</a>
           {offline && (
             <strong role="status">

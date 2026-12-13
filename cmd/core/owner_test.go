@@ -229,6 +229,8 @@ func TestOwnerSessions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			_, err = db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: uuid.New(), ProjectKey: "SECOND", Name: "Second", DefaultTicketType: "general"})
+			must(err)
 			ticketID, snapshotID := uuid.New(), uuid.New()
 			_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES ($1,$2,$3)", store.Workspace, projectID, ticketID)
 			if err != nil {
@@ -236,6 +238,26 @@ func TestOwnerSessions(t *testing.T) {
 			}
 			raw := `{"ticket":{"id":"` + ticketID.String() + `","title":"Trace fixture"}}`
 			_, err = pool.Exec(ctx, `INSERT INTO context_snapshots(workspace_id,project_id,ticket_id,id,canonical_json,digest) VALUES ($1,$2,$3,$4,$5,encode(sha256(convert_to($5,'UTF8')),'hex'))`, store.Workspace, projectID, ticketID, snapshotID, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			child := uuid.New()
+			_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id,state) VALUES ($1,$2,$3,'cancelled')", store.Workspace, projectID, child)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = pool.Exec(ctx, "INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}')", store.Workspace)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for n, id := range []uuid.UUID{ticketID, child} {
+				meta := `{"project_id":"` + projectID.String() + `","title":"` + []string{"Parent item", "Child item"}[n] + `","definition":{"description":"Imported details"}}`
+				_, err = pool.Exec(ctx, `INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, store.Workspace, n, id.String(), meta)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err = pool.Exec(ctx, "INSERT INTO legacy_ticket_links VALUES ($1,$2,$3,$4)", store.Workspace, projectID, child, ticketID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -264,6 +286,16 @@ func TestOwnerSessions(t *testing.T) {
 			cmd.Stderr = os.Stderr
 			if err := cmd.Run(); err != nil {
 				t.Fatal("browser verification failed", err)
+			}
+			if handler.app != nil {
+				// In the disposable schema, verify rollback cannot drop a populated capture table.
+				if _, err := provider.DownTo(ctx, 16); err == nil {
+					t.Fatal("downgrade lost captures")
+				}
+				tag, err := pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='Confirm shipment'", projectID)
+				if err != nil || tag.RowsAffected() != 1 {
+					t.Fatal("capture replay or downgrade failure", err)
+				}
 			}
 		})
 	}

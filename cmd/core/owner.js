@@ -78,7 +78,16 @@ async function load() {
     const link = document.createElement('a');
     link.href = '/app/';
     link.textContent = t('Open calendar', '打开日历');
-    account.prepend(link);
+    const board = document.createElement('a');
+    board.href = '/app/#board';
+    board.textContent = t('Open board', '打开看板');
+    const install = document.createElement('a');
+    install.href = '/app/#install';
+    install.textContent = t('Install Witchup', '安装 Witchup');
+    const links = document.createElement('nav');
+    links.append(board, ' · ', link);
+    if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) links.append(' · ', install);
+    account.prepend(links);
   }
 }
 
