@@ -53,6 +53,7 @@ type Submission struct {
 }
 
 type Completion struct {
+	Decision Decision
 	Submission
 	TicketID, ExecutionID, SessionID, ActorID string
 	TaskVersion, AssignmentEpoch              uint64
@@ -143,11 +144,24 @@ func (p *Project) Complete(match ExecutionMatch, actor Actor, submission Submiss
 		TaskVersion: ticket.TaskVersion, AssignmentEpoch: ticket.AssignmentEpoch,
 	}
 	completed = cloneCompletion(completed)
-	if len(human) != 0 || ticket.CompletionGate == Merged {
+	preset := Research
+	if ticket.Kind == Code {
+		preset = CodeDelivery
+	}
+	policy := p.policy(preset)
+	completed.Decision.Policy = policy
+	bound := ticket.Kind == Code && current.Repository != nil && current.Repository.GitHubID != ""
+	if bound || len(human) != 0 || ticket.CompletionGate == Merged {
 		// Evidence adapters may read the board or wait for external services.
 		// Revalidate the subject after reacquiring the lock.
 		if err := p.verifyEvidence(completed, human, ticket, current, evidence); err != nil {
 			return Completion{}, err
+		}
+		if err := p.checkPolicy(&completed, current.Repository, evidence); err != nil {
+			return Completion{}, err
+		}
+		if p.policy(preset) != policy {
+			return Completion{}, ErrVersion
 		}
 		latest, _, err := p.activeExecution(match, actor, false)
 		if err != nil {
@@ -159,9 +173,14 @@ func (p *Project) Complete(match ExecutionMatch, actor Actor, submission Submiss
 		if err := p.requireAcknowledged(latest, ticket, completed.SnapshotID, current); err != nil {
 			return Completion{}, err
 		}
-		completed.IntegrationVerified = ticket.CompletionGate == Merged
+		completed.IntegrationVerified = bound || ticket.CompletionGate == Merged
 		if completed.IntegrationVerified {
 			completed.IntegrationTarget = deliveryTarget(current.Repository)
+		}
+	}
+	if !bound && ticket.CompletionGate != Merged && len(human) == 0 {
+		if err := p.checkPolicy(&completed, current.Repository, evidence); err != nil {
+			return Completion{}, err
 		}
 	}
 	p.work.completions[completed.ID] = completed
@@ -190,6 +209,7 @@ func (p *Project) Completion(ticketID, id string) (Completion, error) {
 }
 
 func cloneCompletion(value Completion) Completion {
+	value.Decision.EvidenceIDs = slices.Clone(value.Decision.EvidenceIDs)
 	value.Acceptance = slices.Clone(value.Acceptance)
 	value.Result.Artifacts = slices.Clone(value.Result.Artifacts)
 	value.Result.ChangedPaths = slices.Clone(value.Result.ChangedPaths)

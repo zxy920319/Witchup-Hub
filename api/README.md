@@ -465,3 +465,9 @@ No migration is required. Removing the verifier leaves existing observations rea
 Use App.NewMirror with an absolute, private service directory on persistent storage and a single Core writer. Run invokes the target supplier immediately and periodically. Release database transactions before returning targets. Call Fetch directly before verification. Both paths use the same per-repository lock. Only the HTTPS provider URL is accepted in production. Git inherits no user config, hooks, remote aliases or interactive credential helpers. A short-lived scoped credential is supplied to the fetch process through its environment.
 
 The incoming ref is scratch space. Only a commit matching the independently observed provider branch tip advances the local branch. Status reports attempt time, last success, SHA, failure and age-based staleness. On restart freshness is unknown until the first successful fetch. Never use a mirror alone as merge proof or as a backup. Stop the loop to roll back. No database changes or remote writes are involved.
+
+### Completion policy (WU-042)
+
+Project.Complete uses the acknowledged execution snapshot. Code tickets with a stable GitHub binding require the newest applicable provider integration, checks for the current policy revision and Owner acceptance of the frozen submission digest. The resolved snapshot branch can be a parent work branch. Wrap the existing criterion and integration checks in postgres.CompletionReader and use Owners.Confirm from an authenticated Owner session. Missing ledger access fails closed. Historical repositories without GitHub IDs retain their existing gate and receive no provider decision.
+
+General research requires a deliverable and the existing acceptance criteria without a Git requirement. PublishPolicy advances one revision at a time. Decisions retain the preset, revision, accepted digest, time and evidence IDs. No schema change. Reverting policy code does not delete ledger entries.
