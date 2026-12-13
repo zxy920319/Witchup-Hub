@@ -28,6 +28,17 @@ type Entry struct {
 }
 
 func (e Entry) Validate() error {
+	if err := e.validateFields(); err != nil {
+		return err
+	}
+	if e.Kind == RecurringTask {
+		_, err := parseRule(e)
+		return err
+	}
+	return nil
+}
+
+func (e Entry) validateFields() error {
 	if strings.TrimSpace(e.Title) == "" {
 		return errors.New("calendar title required")
 	}
