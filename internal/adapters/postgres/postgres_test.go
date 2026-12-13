@@ -200,6 +200,7 @@ func TestPostgres(t *testing.T) {
 	t.Run("occurrences", func(t *testing.T) { testOccurrences(t, ctx, db, w, owner) })
 	t.Run("repository", func(t *testing.T) {
 		testBindings(t, ctx, db, w, pid)
+		t.Run("changes", func(t *testing.T) { testChanges(t, ctx, db, w, pid, owner, ticket) })
 		t.Run("ledger", func(t *testing.T) { testLedger(t, ctx, db, w, pid, ticket, originalID, snap.Digest) })
 	})
 	t.Run("devices", func(t *testing.T) { testDevices(t, ctx, db, w, pid, owner) })

@@ -477,3 +477,9 @@ General research requires a deliverable and the existing acceptance criteria wit
 Delivery preserves the historical completion and its integration receipt. ObserveChange records an explicit matching revert, history rewrite or configuration change as review_required. Ordinary pushes do not reopen work or erase earlier warnings. The authenticated Owner can record a reasoned validity decision and separate deployment and runtime evidence through ConfirmDelivery. DeliveryHistory retains source, actor, evidence and time. Unknown deployment or runtime stays unknown after merge.
 
 GitHub integration observations retain the provider merge SHA for matching rewritten commits. Earlier receipts without this field use the original result SHA. No migration or external side effect is required.
+
+### Canonical change triage (WU-044)
+
+Compare a verified canonical mirror tip against the previous successful checkpoint with App.Changes. StageChanges records first-parent commits by project, binding revision and SHA. Advance the checkpoint only after staging succeeds. If the provider truncates a comparison, use smaller verified intervals. A history rewrite requires review. Changes matches trusted integration evidence on branch, revision, SHA and PR when available. Owner decisions take precedence. Owners.Triage requires an active session and reason to link a ticket or dismiss a change. Neither path edits specifications.
+
+Migration 00015 appends detections and decisions separately. Export both tables before rolling back. Repeated polls retain prior decisions.

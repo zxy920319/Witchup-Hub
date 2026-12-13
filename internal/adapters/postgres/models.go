@@ -146,6 +146,27 @@ type CalendarSegment struct {
 	Recurrence    string
 }
 
+type CanonicalChange struct {
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	Revision    int64
+	Sha         string
+	Pr          int64
+	Rewritten   bool
+	DetectedAt  pgtype.Timestamptz
+}
+
+type ChangeDecision struct {
+	WorkspaceID uuid.UUID
+	ProjectID   uuid.UUID
+	Revision    int64
+	Sha         string
+	ActorID     uuid.UUID
+	TicketID    pgtype.UUID
+	Reason      string
+	DecidedAt   pgtype.Timestamptz
+}
+
 type CollaborationSession struct {
 	WorkspaceID uuid.UUID
 	ProjectID   uuid.UUID
