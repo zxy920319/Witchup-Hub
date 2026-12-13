@@ -198,6 +198,7 @@ func TestPostgres(t *testing.T) {
 	testOutbox(t, ctx, db, w, pid, owner)
 	t.Run("reminders", func(t *testing.T) { testReminders(t, ctx, db, w, pid, owner) })
 	t.Run("occurrences", func(t *testing.T) { testOccurrences(t, ctx, db, w, owner) })
+	t.Run("repository", func(t *testing.T) { testBindings(t, ctx, db, w, pid) })
 	t.Run("devices", func(t *testing.T) { testDevices(t, ctx, db, w, pid, owner) })
 	t.Run("calendar", func(t *testing.T) { testCalendar(t, ctx, New(db), w, pid, owner, other) })
 	snap.TicketID = uuid.New()

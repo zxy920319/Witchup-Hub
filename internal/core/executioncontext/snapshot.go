@@ -93,6 +93,7 @@ type Dependency struct {
 }
 
 type Repository struct {
+	GitHubID              string   `json:"github_id,omitempty"`
 	ID                    string   `json:"id"`
 	CanonicalURL          string   `json:"canonical_url"`
 	IntegrationBranch     string   `json:"integration_branch"`
