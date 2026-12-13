@@ -251,8 +251,11 @@ func TestOwnerSessions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for n, id := range []uuid.UUID{ticketID, child} {
-				meta := `{"project_id":"` + projectID.String() + `","title":"` + []string{"Parent item", "Child item"}[n] + `","tags":["Design","UI"],"definition":{"description":"Imported details","acceptance":[{"id":"AC-1","text":"Show detail"}]}}`
+			editable := uuid.New()
+			_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES ($1,$2,$3)", store.Workspace, projectID, editable)
+			must(err)
+			for n, id := range []uuid.UUID{ticketID, child, editable} {
+				meta := `{"project_id":"` + projectID.String() + `","title":"` + []string{"Parent item", "Child item", "Edit original"}[n] + `","tags":["Design","UI"],"definition":{"description":"Imported details","acceptance":[{"id":"AC-1","text":"Show detail"}]}}`
 				_, err = pool.Exec(ctx, `INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, store.Workspace, n, id.String(), meta)
 				if err != nil {
 					t.Fatal(err)
@@ -289,6 +292,16 @@ func TestOwnerSessions(t *testing.T) {
 				t.Fatal("browser verification failed", err)
 			}
 			if handler.app != nil {
+				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})
+				must(err)
+				if updated.RowVersion != 2 || !strings.Contains(updated.CanonicalJson, "Revised ticket") || !strings.Contains(updated.CanonicalJson, "Retain evidence") || !strings.Contains(updated.CanonicalJson, "Show detail") {
+					t.Fatal("owner edit and CLI context differ")
+				}
+				var original string
+				must(pool.QueryRow(ctx, "SELECT record->>'title' FROM legacy_records WHERE workspace_id=$1 AND collection='tickets' AND source_id=$2", store.Workspace, editable.String()).Scan(&original))
+				if original != "Edit original" {
+					t.Fatal("changed imported original")
+				}
 				// In the disposable schema, verify rollback cannot drop a populated capture table.
 				if _, err := provider.DownTo(ctx, 16); err == nil {
 					t.Fatal("downgrade lost captures")

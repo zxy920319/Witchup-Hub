@@ -29,10 +29,10 @@ await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"p
 for(const file of ['calendar.html','calendar.css','assets/calendar.js'])await rm(new URL(file,output),{force:true});
 const preview=new URL('../calendar-dist/',import.meta.url);
 await mkdir(preview,{recursive:true});
-for(const file of ['calendar.html','calendar.css'])await cp(new URL(file,source),new URL(file,preview));
+
 await build({configFile:false,publicDir:false,define:{'process.env.NODE_ENV':'"production"'},build:{
- outDir:fileURLToPath(new URL('assets/',preview)),emptyOutDir:false,
- lib:{entry:fileURLToPath(new URL('calendar.tsx',source)),formats:['es'],fileName:()=> 'calendar.js'}
+ outDir:fileURLToPath(preview),emptyOutDir:false,
+ lib:{entry:fileURLToPath(new URL('calendar.tsx',source)),formats:['es'],fileName:()=> 'assets/calendar.js',cssFileName:'calendar'}
 }});
 await import('./pwa.mjs');
 console.log('Built production Projects UI with the approved visual system.');
