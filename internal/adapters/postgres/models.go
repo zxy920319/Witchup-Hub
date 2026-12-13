@@ -76,6 +76,8 @@ type CalendarOccurrence struct {
 	Status         string
 	CompletedAt    pgtype.Timestamptz
 	RowVersion     int64
+	Moved          bool
+	Withdrawn      bool
 }
 
 type CalendarReminder struct {
@@ -88,6 +90,15 @@ type CalendarReminder struct {
 	Channel      string
 	ScheduledAt  pgtype.Timestamptz
 	RowVersion   int64
+}
+
+type CalendarSegment struct {
+	WorkspaceID   uuid.UUID
+	OwnerID       uuid.UUID
+	SeriesID      uuid.UUID
+	EffectiveDate pgtype.Date
+	LocalStart    pgtype.Timestamp
+	Recurrence    string
 }
 
 type CollaborationSession struct {

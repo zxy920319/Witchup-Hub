@@ -192,6 +192,7 @@ func TestPostgres(t *testing.T) {
 	}
 	testWork(t, ctx, db, w, pid, owner, ticket, originalID)
 	testOutbox(t, ctx, db, w, pid, owner)
+	t.Run("occurrences", func(t *testing.T) { testOccurrences(t, ctx, db, w, owner) })
 	t.Run("calendar", func(t *testing.T) { testCalendar(t, ctx, New(db), w, pid, owner, other) })
 	snap.TicketID = uuid.New()
 	expectState(t, q.StoreSnapshot(ctx, snap), "23514")

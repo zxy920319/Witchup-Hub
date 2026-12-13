@@ -12,6 +12,57 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addSeriesSegment = `-- name: AddSeriesSegment :exec
+INSERT INTO calendar_segments(workspace_id,owner_id,series_id,effective_date,local_start,recurrence)
+VALUES ($1,$2,$3,$4,$5,$6)
+`
+
+type AddSeriesSegmentParams struct {
+	WorkspaceID   uuid.UUID
+	OwnerID       uuid.UUID
+	SeriesID      uuid.UUID
+	EffectiveDate pgtype.Date
+	LocalStart    pgtype.Timestamp
+	Recurrence    string
+}
+
+func (q *Queries) AddSeriesSegment(ctx context.Context, arg AddSeriesSegmentParams) error {
+	_, err := q.db.Exec(ctx, addSeriesSegment,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.SeriesID,
+		arg.EffectiveDate,
+		arg.LocalStart,
+		arg.Recurrence,
+	)
+	return err
+}
+
+const advanceSeries = `-- name: AdvanceSeries :execrows
+UPDATE calendar_items SET row_version=row_version+1
+WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$4
+`
+
+type AdvanceSeriesParams struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	ID          uuid.UUID
+	RowVersion  int64
+}
+
+func (q *Queries) AdvanceSeries(ctx context.Context, arg AdvanceSeriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, advanceSeries,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.ID,
+		arg.RowVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createCalendarItem = `-- name: CreateCalendarItem :one
 INSERT INTO calendar_items (workspace_id,owner_id,id,project_id,kind,title,time_zone,local_start,local_end,all_day,recurrence)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version
@@ -66,7 +117,7 @@ func (q *Queries) CreateCalendarItem(ctx context.Context, arg CreateCalendarItem
 
 const createCalendarOccurrence = `-- name: CreateCalendarOccurrence :one
 INSERT INTO calendar_occurrences (workspace_id,owner_id,series_id,id,recurrence_key,scheduled_local,scheduled_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING workspace_id, owner_id, series_id, series_kind, id, recurrence_key, scheduled_local, scheduled_at, status, completed_at, row_version
+VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING workspace_id, owner_id, series_id, series_kind, id, recurrence_key, scheduled_local, scheduled_at, status, completed_at, row_version, moved, withdrawn
 `
 
 type CreateCalendarOccurrenceParams struct {
@@ -102,6 +153,8 @@ func (q *Queries) CreateCalendarOccurrence(ctx context.Context, arg CreateCalend
 		&i.Status,
 		&i.CompletedAt,
 		&i.RowVersion,
+		&i.Moved,
+		&i.Withdrawn,
 	)
 	return i, err
 }
@@ -148,10 +201,34 @@ func (q *Queries) CreateCalendarReminder(ctx context.Context, arg CreateCalendar
 	return i, err
 }
 
+const deleteFutureSegments = `-- name: DeleteFutureSegments :exec
+DELETE FROM calendar_segments WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3
+AND effective_date >= $4
+`
+
+type DeleteFutureSegmentsParams struct {
+	WorkspaceID   uuid.UUID
+	OwnerID       uuid.UUID
+	SeriesID      uuid.UUID
+	EffectiveDate pgtype.Date
+}
+
+func (q *Queries) DeleteFutureSegments(ctx context.Context, arg DeleteFutureSegmentsParams) error {
+	_, err := q.db.Exec(ctx, deleteFutureSegments,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.SeriesID,
+		arg.EffectiveDate,
+	)
+	return err
+}
+
 const editCalendarItem = `-- name: EditCalendarItem :one
 UPDATE calendar_items SET title=$4,time_zone=$5,local_start=$6,local_end=$7,all_day=$8,
     recurrence=$9,project_id=$10,row_version=row_version+1
 WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$11 AND kind=$12
+AND (kind <> 'recurring_task' OR
+     (time_zone=$5 AND local_start=$6 AND all_day=$8 AND recurrence=$9))
 RETURNING workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version
 `
 
@@ -245,6 +322,38 @@ func (q *Queries) EditCalendarReminder(ctx context.Context, arg EditCalendarRemi
 	return i, err
 }
 
+const ensureSlot = `-- name: EnsureSlot :exec
+INSERT INTO calendar_occurrences (workspace_id,owner_id,series_id,id,recurrence_key,scheduled_local,scheduled_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7)
+ON CONFLICT (workspace_id,owner_id,series_id,recurrence_key) DO UPDATE
+SET scheduled_local=excluded.scheduled_local, scheduled_at=excluded.scheduled_at,
+    withdrawn=false,row_version=calendar_occurrences.row_version+1
+WHERE calendar_occurrences.withdrawn
+`
+
+type EnsureSlotParams struct {
+	WorkspaceID    uuid.UUID
+	OwnerID        uuid.UUID
+	SeriesID       uuid.UUID
+	ID             uuid.UUID
+	RecurrenceKey  string
+	ScheduledLocal pgtype.Timestamp
+	ScheduledAt    pgtype.Timestamptz
+}
+
+func (q *Queries) EnsureSlot(ctx context.Context, arg EnsureSlotParams) error {
+	_, err := q.db.Exec(ctx, ensureSlot,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.SeriesID,
+		arg.ID,
+		arg.RecurrenceKey,
+		arg.ScheduledLocal,
+		arg.ScheduledAt,
+	)
+	return err
+}
+
 const getCalendarItem = `-- name: GetCalendarItem :one
 SELECT workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3
 `
@@ -321,10 +430,237 @@ func (q *Queries) ListTicketDue(ctx context.Context, arg ListTicketDueParams) ([
 	return items, nil
 }
 
+const lockSeries = `-- name: LockSeries :one
+SELECT workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3
+AND kind='recurring_task' FOR UPDATE
+`
+
+type LockSeriesParams struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	ID          uuid.UUID
+}
+
+func (q *Queries) LockSeries(ctx context.Context, arg LockSeriesParams) (CalendarItem, error) {
+	row := q.db.QueryRow(ctx, lockSeries, arg.WorkspaceID, arg.OwnerID, arg.ID)
+	var i CalendarItem
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.OwnerID,
+		&i.ID,
+		&i.ProjectID,
+		&i.Kind,
+		&i.Title,
+		&i.TimeZone,
+		&i.LocalStart,
+		&i.LocalEnd,
+		&i.AllDay,
+		&i.Recurrence,
+		&i.CompletedAt,
+		&i.RowVersion,
+	)
+	return i, err
+}
+
+const moveOccurrence = `-- name: MoveOccurrence :one
+UPDATE calendar_occurrences SET scheduled_local=$5,scheduled_at=$6,moved=$7,row_version=row_version+1
+WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND id=$4 AND row_version=$8
+AND status='pending' AND NOT withdrawn RETURNING workspace_id, owner_id, series_id, series_kind, id, recurrence_key, scheduled_local, scheduled_at, status, completed_at, row_version, moved, withdrawn
+`
+
+type MoveOccurrenceParams struct {
+	WorkspaceID    uuid.UUID
+	OwnerID        uuid.UUID
+	SeriesID       uuid.UUID
+	ID             uuid.UUID
+	ScheduledLocal pgtype.Timestamp
+	ScheduledAt    pgtype.Timestamptz
+	Moved          bool
+	RowVersion     int64
+}
+
+func (q *Queries) MoveOccurrence(ctx context.Context, arg MoveOccurrenceParams) (CalendarOccurrence, error) {
+	row := q.db.QueryRow(ctx, moveOccurrence,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.SeriesID,
+		arg.ID,
+		arg.ScheduledLocal,
+		arg.ScheduledAt,
+		arg.Moved,
+		arg.RowVersion,
+	)
+	var i CalendarOccurrence
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.OwnerID,
+		&i.SeriesID,
+		&i.SeriesKind,
+		&i.ID,
+		&i.RecurrenceKey,
+		&i.ScheduledLocal,
+		&i.ScheduledAt,
+		&i.Status,
+		&i.CompletedAt,
+		&i.RowVersion,
+		&i.Moved,
+		&i.Withdrawn,
+	)
+	return i, err
+}
+
+const occurrencesInWindow = `-- name: OccurrencesInWindow :many
+SELECT workspace_id, owner_id, series_id, series_kind, id, recurrence_key, scheduled_local, scheduled_at, status, completed_at, row_version, moved, withdrawn FROM calendar_occurrences
+WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND NOT withdrawn
+AND scheduled_local>=$4 AND scheduled_local<$5
+ORDER BY scheduled_local,id
+`
+
+type OccurrencesInWindowParams struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	SeriesID    uuid.UUID
+	WindowStart pgtype.Timestamp
+	WindowEnd   pgtype.Timestamp
+}
+
+func (q *Queries) OccurrencesInWindow(ctx context.Context, arg OccurrencesInWindowParams) ([]CalendarOccurrence, error) {
+	rows, err := q.db.Query(ctx, occurrencesInWindow,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.SeriesID,
+		arg.WindowStart,
+		arg.WindowEnd,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CalendarOccurrence
+	for rows.Next() {
+		var i CalendarOccurrence
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.OwnerID,
+			&i.SeriesID,
+			&i.SeriesKind,
+			&i.ID,
+			&i.RecurrenceKey,
+			&i.ScheduledLocal,
+			&i.ScheduledAt,
+			&i.Status,
+			&i.CompletedAt,
+			&i.RowVersion,
+			&i.Moved,
+			&i.Withdrawn,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pendingOccurrence = `-- name: PendingOccurrence :one
+SELECT workspace_id, owner_id, series_id, series_kind, id, recurrence_key, scheduled_local, scheduled_at, status, completed_at, row_version, moved, withdrawn FROM calendar_occurrences
+WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND id=$4 AND row_version=$5
+AND status='pending' AND NOT withdrawn FOR UPDATE
+`
+
+type PendingOccurrenceParams struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	SeriesID    uuid.UUID
+	ID          uuid.UUID
+	RowVersion  int64
+}
+
+func (q *Queries) PendingOccurrence(ctx context.Context, arg PendingOccurrenceParams) (CalendarOccurrence, error) {
+	row := q.db.QueryRow(ctx, pendingOccurrence,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.SeriesID,
+		arg.ID,
+		arg.RowVersion,
+	)
+	var i CalendarOccurrence
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.OwnerID,
+		&i.SeriesID,
+		&i.SeriesKind,
+		&i.ID,
+		&i.RecurrenceKey,
+		&i.ScheduledLocal,
+		&i.ScheduledAt,
+		&i.Status,
+		&i.CompletedAt,
+		&i.RowVersion,
+		&i.Moved,
+		&i.Withdrawn,
+	)
+	return i, err
+}
+
+const seriesSegments = `-- name: SeriesSegments :many
+SELECT s.workspace_id, s.owner_id, s.series_id, s.effective_date, s.local_start, s.recurrence FROM calendar_segments s
+WHERE s.workspace_id=$1 AND s.owner_id=$2 AND s.series_id=$3 AND s.effective_date < $4
+AND effective_date >= COALESCE((
+    SELECT max(p.effective_date) FROM calendar_segments p
+    WHERE p.workspace_id=$1 AND p.owner_id=$2 AND p.series_id=$3 AND p.effective_date <= $5
+), '-infinity'::date)
+ORDER BY effective_date
+`
+
+type SeriesSegmentsParams struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	SeriesID    uuid.UUID
+	StopDate    pgtype.Date
+	StartDate   pgtype.Date
+}
+
+func (q *Queries) SeriesSegments(ctx context.Context, arg SeriesSegmentsParams) ([]CalendarSegment, error) {
+	rows, err := q.db.Query(ctx, seriesSegments,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.SeriesID,
+		arg.StopDate,
+		arg.StartDate,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CalendarSegment
+	for rows.Next() {
+		var i CalendarSegment
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.OwnerID,
+			&i.SeriesID,
+			&i.EffectiveDate,
+			&i.LocalStart,
+			&i.Recurrence,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setOccurrenceStatus = `-- name: SetOccurrenceStatus :one
 UPDATE calendar_occurrences SET status=$5,completed_at=$6,row_version=row_version+1
 WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND id=$4 AND row_version=$7
-RETURNING workspace_id, owner_id, series_id, series_kind, id, recurrence_key, scheduled_local, scheduled_at, status, completed_at, row_version
+AND NOT withdrawn AND status='pending' AND $5 IN ('completed','skipped')
+RETURNING workspace_id, owner_id, series_id, series_kind, id, recurrence_key, scheduled_local, scheduled_at, status, completed_at, row_version, moved, withdrawn
 `
 
 type SetOccurrenceStatusParams struct {
@@ -360,6 +696,8 @@ func (q *Queries) SetOccurrenceStatus(ctx context.Context, arg SetOccurrenceStat
 		&i.Status,
 		&i.CompletedAt,
 		&i.RowVersion,
+		&i.Moved,
+		&i.Withdrawn,
 	)
 	return i, err
 }
@@ -436,4 +774,27 @@ func (q *Queries) SetTicketDue(ctx context.Context, arg SetTicketDueParams) (Set
 	var i SetTicketDueRow
 	err := row.Scan(&i.ID, &i.DueDate, &i.RowVersion)
 	return i, err
+}
+
+const withdrawFuture = `-- name: WithdrawFuture :exec
+UPDATE calendar_occurrences SET withdrawn=true,row_version=row_version+1
+WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND recurrence_key>$4
+AND status='pending' AND NOT moved AND NOT withdrawn
+`
+
+type WithdrawFutureParams struct {
+	WorkspaceID   uuid.UUID
+	OwnerID       uuid.UUID
+	SeriesID      uuid.UUID
+	RecurrenceKey string
+}
+
+func (q *Queries) WithdrawFuture(ctx context.Context, arg WithdrawFutureParams) error {
+	_, err := q.db.Exec(ctx, withdrawFuture,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.SeriesID,
+		arg.RecurrenceKey,
+	)
+	return err
 }

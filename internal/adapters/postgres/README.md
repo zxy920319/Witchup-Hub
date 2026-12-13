@@ -47,6 +47,34 @@ Migration 00005 adds a nullable civil due date to ticket_work. Existing tickets 
 
 For independent entries use AddEntry and ChangeEntry with an authorized workspace and owner. Validate project visibility separately before attaching an optional project. The entry kind stays fixed. Civil timestamps use UTC as a container for wall-clock fields plus a separate IANA zone. All-day ends are exclusive. Only personal tasks complete directly. A recurring task stores the series rule, and each occurrence keeps an original recurrence key independent of its resolved instant. Reminder references must match the same owner and item.
 
-Treat pgx.ErrNoRows on an edit as a failed write. After checking authorization, reload GetWork or GetCalendarItem and surface a version conflict for a stale client. Never retry by silently substituting the latest version. Expand a loaded recurring item with CalendarItem.Expand as described in [the recurrence contract](../../core/calendar/README.md). Exception handling, delivery and UI are separate work.
+Treat pgx.ErrNoRows on an edit as a failed write. After checking authorization, reload GetWork or GetCalendarItem and surface a version conflict for a stale client. Never retry by silently substituting the latest version. Expand a loaded recurring item with CalendarItem.Expand as described in [the recurrence contract](../../core/calendar/README.md). Use SeriesScope.Agenda for persisted schedules with exceptions. Delivery and UI are separate work.
 
 Apply migrations before using the regenerated ticket queries. For rollback stop writers, back up due dates and calendar data, revert the binary and roll back 00005 together. Down drops calendar data and due dates. The disposable TestPostgres suite exercises up, down and reapply.
+
+## Occurrence edits (WU-049, CAL-02)
+
+Use an authorized SeriesScope. Agenda generates missing rows in a bounded window
+under a series lock, then returns visible occurrences by scheduled local date.
+The supported rules yield one original slot per civil date. The date key and
+series identify that slot across time changes. Two independent slots may land
+on one day after a move. An all-day occurrence has no scheduled instant.
+
+SetOccurrenceStatus completes or skips only a pending occurrence at the supplied
+version. Completion requires an instant. Reschedule checks both the occurrence
+and series versions. A single move changes the schedule while retaining the
+original key. A FutureRule starts a new rule on the selected original date,
+including that date in its count. The time may change. The zone and all-day
+mode remain fixed. Use a single move for a different date.
+
+A replacement supersedes later rule boundaries. Earlier slots, terminal states
+and other manual moves remain intact. Later generated pending rows are hidden
+until Agenda reuses matching keys. Reminder consumers must check visibility,
+status and version before delivery. Generic ChangeEntry can update series
+metadata but cannot replace the schedule across history.
+
+Migration 00006 adds segments, move and withdrawal flags, and permits an absent
+instant for all-day rows. Stop writers and back up the database before upgrade.
+For rollback after edits restore the pre-upgrade backup and matching binary.
+Down is for disposable databases only. It discards rule boundaries and flags,
+and supplies UTC midnight for old readers requiring a timestamp. This loses
+exception semantics and must not be used to schedule deliveries.
