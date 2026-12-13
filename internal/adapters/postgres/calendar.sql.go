@@ -63,9 +63,151 @@ func (q *Queries) AdvanceSeries(ctx context.Context, arg AdvanceSeriesParams) (i
 	return result.RowsAffected(), nil
 }
 
+const archiveCalendarItem = `-- name: ArchiveCalendarItem :one
+UPDATE calendar_items SET archived=true,row_version=row_version+1
+WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$4 AND NOT archived
+RETURNING id
+`
+
+type ArchiveCalendarItemParams struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	ID          uuid.UUID
+	RowVersion  int64
+}
+
+func (q *Queries) ArchiveCalendarItem(ctx context.Context, arg ArchiveCalendarItemParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, archiveCalendarItem,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.ID,
+		arg.RowVersion,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const calendarSeries = `-- name: CalendarSeries :many
+SELECT i.workspace_id, i.owner_id, i.id, i.project_id, i.kind, i.title, i.time_zone, i.local_start, i.local_end, i.all_day, i.recurrence, i.completed_at, i.row_version, i.archived FROM calendar_items i WHERE i.workspace_id=$1 AND i.owner_id=$2 AND NOT i.archived
+AND (i.project_id IS NULL OR i.project_id=$3) AND i.kind='recurring_task'
+AND (i.local_start<$4 OR EXISTS (
+    SELECT 1 FROM calendar_occurrences o WHERE o.workspace_id=i.workspace_id AND o.owner_id=i.owner_id
+    AND o.series_id=i.id AND o.moved AND NOT o.withdrawn AND o.scheduled_local<$4
+    AND o.scheduled_local>=$5
+))
+ORDER BY i.id
+`
+
+type CalendarSeriesParams struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	ProjectID   pgtype.UUID
+	WindowEnd   pgtype.Timestamp
+	WindowStart pgtype.Timestamp
+}
+
+func (q *Queries) CalendarSeries(ctx context.Context, arg CalendarSeriesParams) ([]CalendarItem, error) {
+	rows, err := q.db.Query(ctx, calendarSeries,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.ProjectID,
+		arg.WindowEnd,
+		arg.WindowStart,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CalendarItem
+	for rows.Next() {
+		var i CalendarItem
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.OwnerID,
+			&i.ID,
+			&i.ProjectID,
+			&i.Kind,
+			&i.Title,
+			&i.TimeZone,
+			&i.LocalStart,
+			&i.LocalEnd,
+			&i.AllDay,
+			&i.Recurrence,
+			&i.CompletedAt,
+			&i.RowVersion,
+			&i.Archived,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const calendarSingles = `-- name: CalendarSingles :many
+SELECT workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version, archived FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND NOT archived
+AND (project_id IS NULL OR project_id=$3) AND kind<>'recurring_task'
+AND local_start<$4
+AND (local_start>=$5 OR local_end>$5)
+ORDER BY local_start,id
+`
+
+type CalendarSinglesParams struct {
+	WorkspaceID uuid.UUID
+	OwnerID     uuid.UUID
+	ProjectID   pgtype.UUID
+	WindowEnd   pgtype.Timestamp
+	WindowStart pgtype.Timestamp
+}
+
+func (q *Queries) CalendarSingles(ctx context.Context, arg CalendarSinglesParams) ([]CalendarItem, error) {
+	rows, err := q.db.Query(ctx, calendarSingles,
+		arg.WorkspaceID,
+		arg.OwnerID,
+		arg.ProjectID,
+		arg.WindowEnd,
+		arg.WindowStart,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CalendarItem
+	for rows.Next() {
+		var i CalendarItem
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.OwnerID,
+			&i.ID,
+			&i.ProjectID,
+			&i.Kind,
+			&i.Title,
+			&i.TimeZone,
+			&i.LocalStart,
+			&i.LocalEnd,
+			&i.AllDay,
+			&i.Recurrence,
+			&i.CompletedAt,
+			&i.RowVersion,
+			&i.Archived,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createCalendarItem = `-- name: CreateCalendarItem :one
 INSERT INTO calendar_items (workspace_id,owner_id,id,project_id,kind,title,time_zone,local_start,local_end,all_day,recurrence)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version, archived
 `
 
 type CreateCalendarItemParams struct {
@@ -111,6 +253,7 @@ func (q *Queries) CreateCalendarItem(ctx context.Context, arg CreateCalendarItem
 		&i.Recurrence,
 		&i.CompletedAt,
 		&i.RowVersion,
+		&i.Archived,
 	)
 	return i, err
 }
@@ -226,10 +369,10 @@ func (q *Queries) DeleteFutureSegments(ctx context.Context, arg DeleteFutureSegm
 const editCalendarItem = `-- name: EditCalendarItem :one
 UPDATE calendar_items SET title=$4,time_zone=$5,local_start=$6,local_end=$7,all_day=$8,
     recurrence=$9,project_id=$10,row_version=row_version+1
-WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$11 AND kind=$12
+WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$11 AND kind=$12 AND NOT archived
 AND (kind <> 'recurring_task' OR
      (time_zone=$5 AND local_start=$6 AND all_day=$8 AND recurrence=$9))
-RETURNING workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version
+RETURNING workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version, archived
 `
 
 type EditCalendarItemParams struct {
@@ -277,6 +420,7 @@ func (q *Queries) EditCalendarItem(ctx context.Context, arg EditCalendarItemPara
 		&i.Recurrence,
 		&i.CompletedAt,
 		&i.RowVersion,
+		&i.Archived,
 	)
 	return i, err
 }
@@ -355,7 +499,7 @@ func (q *Queries) EnsureSlot(ctx context.Context, arg EnsureSlotParams) error {
 }
 
 const getCalendarItem = `-- name: GetCalendarItem :one
-SELECT workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3
+SELECT workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version, archived FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3
 `
 
 type GetCalendarItemParams struct {
@@ -381,13 +525,14 @@ func (q *Queries) GetCalendarItem(ctx context.Context, arg GetCalendarItemParams
 		&i.Recurrence,
 		&i.CompletedAt,
 		&i.RowVersion,
+		&i.Archived,
 	)
 	return i, err
 }
 
 const listTicketDue = `-- name: ListTicketDue :many
 SELECT id, due_date, row_version FROM ticket_work
-WHERE workspace_id=$1 AND project_id=$2
+WHERE workspace_id=$1 AND project_id=$2 AND state<>'cancelled'
   AND due_date >= $3 AND due_date < $4
 ORDER BY due_date, id
 `
@@ -431,8 +576,8 @@ func (q *Queries) ListTicketDue(ctx context.Context, arg ListTicketDueParams) ([
 }
 
 const lockSeries = `-- name: LockSeries :one
-SELECT workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3
-AND kind='recurring_task' FOR UPDATE
+SELECT workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version, archived FROM calendar_items WHERE workspace_id=$1 AND owner_id=$2 AND id=$3
+AND kind='recurring_task' AND NOT archived FOR UPDATE
 `
 
 type LockSeriesParams struct {
@@ -458,6 +603,7 @@ func (q *Queries) LockSeries(ctx context.Context, arg LockSeriesParams) (Calenda
 		&i.Recurrence,
 		&i.CompletedAt,
 		&i.RowVersion,
+		&i.Archived,
 	)
 	return i, err
 }
@@ -704,8 +850,8 @@ func (q *Queries) SetOccurrenceStatus(ctx context.Context, arg SetOccurrenceStat
 
 const setPersonalTaskCompletion = `-- name: SetPersonalTaskCompletion :one
 UPDATE calendar_items SET completed_at=$4,row_version=row_version+1
-WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$5 AND kind='personal_task'
-RETURNING workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version
+WHERE workspace_id=$1 AND owner_id=$2 AND id=$3 AND row_version=$5 AND kind='personal_task' AND NOT archived
+RETURNING workspace_id, owner_id, id, project_id, kind, title, time_zone, local_start, local_end, all_day, recurrence, completed_at, row_version, archived
 `
 
 type SetPersonalTaskCompletionParams struct {
@@ -739,13 +885,14 @@ func (q *Queries) SetPersonalTaskCompletion(ctx context.Context, arg SetPersonal
 		&i.Recurrence,
 		&i.CompletedAt,
 		&i.RowVersion,
+		&i.Archived,
 	)
 	return i, err
 }
 
 const setTicketDue = `-- name: SetTicketDue :one
 UPDATE ticket_work SET due_date=$4, row_version=row_version+1
-WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$5
+WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$5 AND state<>'cancelled'
 RETURNING id, due_date, row_version
 `
 

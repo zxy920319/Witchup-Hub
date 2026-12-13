@@ -42,6 +42,11 @@ func run(ctx context.Context, addr string) error {
 	if err != nil {
 		return err
 	}
+	handler, cleanup, err := calendarPreview(ctx, handler)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -50,7 +55,7 @@ func run(ctx context.Context, addr string) error {
 		IdleTimeout:       30 * time.Second,
 	}
 
-	slog.Info("Core listening", "address", listener.Addr().String(), "storage", "memory fixture")
+	slog.Info("Core listening", "address", listener.Addr().String(), "calendar_preview", os.Getenv("WITCHUP_CALENDAR_DATABASE") != "")
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 

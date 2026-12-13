@@ -48,6 +48,15 @@ type AuditHead struct {
 	Position    int64
 }
 
+type CalendarDeliveryAttempt struct {
+	JobID      uuid.UUID
+	Attempt    int32
+	StartedAt  pgtype.Timestamptz
+	FinishedAt pgtype.Timestamptz
+	Outcome    string
+	Receipt    string
+}
+
 type CalendarItem struct {
 	WorkspaceID uuid.UUID
 	OwnerID     uuid.UUID
@@ -62,6 +71,7 @@ type CalendarItem struct {
 	Recurrence  pgtype.Text
 	CompletedAt pgtype.Timestamptz
 	RowVersion  int64
+	Archived    bool
 }
 
 type CalendarOccurrence struct {
@@ -237,6 +247,7 @@ type OutboxJob struct {
 	LeaseToken         pgtype.UUID
 	LeaseUntil         pgtype.Timestamptz
 	Version            int64
+	DispatchStarted    bool
 }
 
 type Project struct {

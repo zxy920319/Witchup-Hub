@@ -20,7 +20,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,coalesce(sqlc.narg(due)::timestamptz,clock_times
 SELECT * FROM outbox_jobs WHERE workspace_id=$1 AND project_id=$2 AND topic=$3 AND delivery_key=$4;
 
 -- name: RecoverJobs :execrows
--- A crashed sender may have reached the provider. Never repeat an unsafe send.
+-- Expired calendar preparation is known unsent. After dispatch, never repeat an unsafe send.
 WITH due AS (
     SELECT j.id FROM outbox_jobs j WHERE j.workspace_id=$1 AND j.project_id=$2
       AND ((j.state='leased' AND j.lease_until<=statement_timestamp())
@@ -28,7 +28,11 @@ WITH due AS (
     ORDER BY j.id LIMIT 100 FOR UPDATE SKIP LOCKED
 )
 UPDATE outbox_jobs j SET
-    state=CASE WHEN j.state='leased' AND (NOT j.provider_idempotent
+    state=CASE WHEN j.state='leased' AND j.topic='calendar.reminder' AND NOT j.dispatch_started
+               THEN CASE WHEN j.attempts>=j.max_attempts THEN 'dead'
+                           WHEN j.deadline<=statement_timestamp() THEN 'missed'
+                           ELSE 'pending' END
+               WHEN j.state='leased' AND (NOT j.provider_idempotent
                      OR j.attempts>=j.max_attempts OR j.deadline<=statement_timestamp()) THEN 'unknown'
                WHEN j.deadline<=statement_timestamp() THEN 'missed'
                ELSE 'pending' END,
@@ -39,12 +43,13 @@ FROM due WHERE j.id=due.id;
 WITH candidate AS (
     SELECT j.id FROM outbox_jobs j
     WHERE j.workspace_id=$1 AND j.project_id=$2 AND j.state='pending'
+      AND (j.topic='calendar.reminder')=sqlc.arg(calendar_only)::boolean
       AND j.available_at<=statement_timestamp()
       AND (j.deadline IS NULL OR j.deadline>statement_timestamp())
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE SKIP LOCKED
 )
 UPDATE outbox_jobs j SET state='leased',attempts=j.attempts+1,version=j.version+1,
-    lease_token=gen_random_uuid(),
+    lease_token=gen_random_uuid(),dispatch_started=(j.topic<>'calendar.reminder'),
     lease_until=clock_timestamp()+sqlc.arg(lease_ms)::bigint * interval '1 millisecond'
 FROM candidate WHERE j.id=candidate.id RETURNING j.*;
 

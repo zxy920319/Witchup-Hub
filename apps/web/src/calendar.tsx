@@ -1,0 +1,665 @@
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+type Entry = {
+  ID: string;
+  Occurrence: string | null;
+  Version: number;
+  SlotVersion: number;
+  Kind: "event" | "personal_task" | "recurring_task" | "ticket";
+  Title: string;
+  Start: string;
+  End: string;
+  Zone: string;
+  Rule: string;
+  Original: string;
+  Status: string;
+  Delivery?: string;
+  AllDay: boolean;
+  Project: boolean;
+};
+const zh = navigator.language.startsWith("zh");
+const t = (en: string, cn: string) => (zh ? cn : en);
+document.documentElement.lang = zh ? "zh-CN" : "en";
+const kinds = {
+  event: t("Event", "事件"),
+  personal_task: t("Task", "任务"),
+  recurring_task: t("Recurring", "重复任务"),
+  ticket: t("Ticket", "工单"),
+};
+const views = [
+  t("Today", "今天"),
+  t("Agenda", "日程"),
+  t("Week", "周"),
+  t("Month", "月"),
+];
+const date = (key: string) => new Date(key + "T12:00:00Z");
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+function localToday() {
+  const now = new Date();
+  return iso(new Date(now.getTime() - now.getTimezoneOffset() * 60000));
+}
+function shift(key: string, n: number) {
+  const d = date(key);
+  d.setUTCDate(d.getUTCDate() + n);
+  return iso(d);
+}
+function monday(key: string) {
+  return shift(key, -((date(key).getUTCDay() + 6) % 7));
+}
+function label(key: string, options: Intl.DateTimeFormatOptions) {
+  return date(key).toLocaleDateString(zh ? "zh-CN" : "en-GB", {
+    ...options,
+    timeZone: "UTC",
+  });
+}
+function fresh(day: string): Entry {
+  return {
+    ID: "00000000-0000-0000-0000-000000000000",
+    Occurrence: null,
+    Version: 0,
+    SlotVersion: 0,
+    Kind: "event",
+    Title: "",
+    Start: day + "T09:00",
+    End: "",
+    Zone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    Rule: "",
+    Original: "",
+    Status: "pending",
+    AllDay: false,
+    Project: false,
+  };
+}
+const keyOf = (r: Entry) => r.Occurrence || r.ID;
+function Editor({
+  entry,
+  save,
+  close,
+  error,
+  busy,
+}: {
+  entry: Entry;
+  save: (action: string, row: Entry) => void;
+  close: () => void;
+  error: string;
+  busy: boolean;
+}) {
+  const [r, set] = useState(entry);
+  const patch = (data: Partial<Entry>) => set({ ...r, ...data });
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const [future, setFuture] = useState(false);
+  const ticket = r.Kind === "ticket",
+    slot = !!r.Occurrence;
+  const action = ticket
+    ? "due"
+    : slot
+      ? future
+        ? "future"
+        : "move"
+      : r.Version
+        ? "edit"
+        : "create";
+  const inputType = r.AllDay ? "date" : "datetime-local";
+  const fmt = (s: string) => (r.AllDay ? s.slice(0, 10) : s);
+  const canChange = !slot || entry.Status === "pending";
+  return (
+    <dialog ref={dialog} onCancel={close} aria-labelledby="editor-title">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(action, r);
+        }}
+      >
+        <header>
+          <h2 id="editor-title">
+            {r.Version ? t("Edit", "编辑") : t("New entry", "新建日程")}
+          </h2>
+          <button type="button" onClick={close} aria-label={t("Close", "关闭")}>
+            ×
+          </button>
+        </header>
+        {!r.Version && (
+          <label>
+            {t("Type", "类型")}
+            <select
+              value={r.Kind}
+              onChange={(e) =>
+                patch({
+                  Kind: e.target.value as Entry["Kind"],
+                  End: "",
+                  Rule: e.target.value === "recurring_task" ? "FREQ=DAILY" : "",
+                })
+              }
+            >
+              {(["event", "personal_task", "recurring_task"] as const).map(
+                (k) => (
+                  <option key={k} value={k}>
+                    {kinds[k]}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+        )}
+        {ticket ? (
+          <strong>{entry.Title}</strong>
+        ) : slot ? (
+          <details>
+            <summary>{entry.Title}</summary>
+            <label>
+              {t("Series title", "系列标题")}
+              <input
+                value={r.Title}
+                maxLength={200}
+                onChange={(e) => patch({ Title: e.target.value })}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={busy || !r.Title.trim()}
+              onClick={() => save("rename", r)}
+            >
+              {t("Rename series", "重命名系列")}
+            </button>
+          </details>
+        ) : (
+          <label>
+            {t("Title", "标题")}
+            <input
+              required
+              maxLength={200}
+              value={r.Title}
+              onChange={(e) => patch({ Title: e.target.value })}
+            />
+          </label>
+        )}
+        {!ticket && !slot && (
+          <div className="pair">
+            <label>
+              <input
+                type="checkbox"
+                checked={r.AllDay}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  patch({
+                    AllDay: on,
+                    Start: r.Start.slice(0, 10) + (on ? "" : "T09:00"),
+                    End: "",
+                  });
+                }}
+              />
+              {t("All day", "全天")}
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={r.Project}
+                onChange={(e) => patch({ Project: e.target.checked })}
+              />
+              {t("Project", "项目")}
+            </label>
+          </div>
+        )}
+        {slot && canChange && (
+          <label>
+            {t("Apply to", "修改范围")}
+            <select
+              value={future ? "future" : "move"}
+              onChange={(e) => {
+                const all = e.target.value === "future";
+                setFuture(all);
+                patch({
+                  Start: all ? r.Original + r.Start.slice(10) : entry.Start,
+                });
+              }}
+            >
+              <option value="move">
+                {t("Only this occurrence", "仅本次")}
+              </option>
+              <option value="future">
+                {t("This and future occurrences", "本次及以后")}
+              </option>
+            </select>
+          </label>
+        )}
+        {canChange && (
+          <label>
+            {ticket ? t("Due date", "截止日期") : t("Start", "开始")}
+            <input
+              required={!ticket}
+              type={inputType}
+              step="any"
+              min={future ? r.Original + (r.AllDay ? "" : "T00:00") : undefined}
+              max={
+                future
+                  ? r.Original + (r.AllDay ? "" : "T23:59:59.999")
+                  : undefined
+              }
+              value={fmt(r.Start)}
+              onChange={(e) => patch({ Start: e.target.value })}
+            />
+          </label>
+        )}
+        {r.Kind === "event" && (
+          <label>
+            {r.AllDay
+              ? t("End date (exclusive)", "结束日期（不含当天）")
+              : t("End", "结束")}
+            <input
+              type={inputType}
+              step="any"
+              value={fmt(r.End)}
+              onChange={(e) => patch({ End: e.target.value })}
+            />
+          </label>
+        )}
+        {!ticket && !slot && (
+          <label>
+            {t("Time zone", "时区")}
+            <input
+              required
+              value={r.Zone}
+              onChange={(e) => patch({ Zone: e.target.value })}
+            />
+          </label>
+        )}
+        {r.Kind === "recurring_task" && (!slot || future) && (
+          <>
+            <label>
+              {t("Repeat rule", "重复规则")}
+              <input
+                required
+                list="rules"
+                value={r.Rule}
+                onChange={(e) => patch({ Rule: e.target.value })}
+              />
+            </label>
+            <datalist id="rules">
+              {["DAILY", "WEEKLY", "MONTHLY"].map((f) => (
+                <option key={f} value={"FREQ=" + f} />
+              ))}
+            </datalist>
+            {future && (
+              <small>
+                {t(
+                  "Keep the original date. Change the time or rule.",
+                  "保留原日期，可修改时间或规则。",
+                )}
+              </small>
+            )}
+          </>
+        )}
+        {entry.Version > 0 &&
+          !ticket &&
+          !entry.AllDay &&
+          entry.Status === "pending" &&
+          !entry.Delivery && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => save("remind", entry)}
+            >
+              {t(
+                "Queue test reminder at saved start",
+                "按已保存时间加入测试提醒队列",
+              )}
+            </button>
+          )}
+        {error && <p role="alert">{error}</p>}
+        <footer>
+          {!!r.Version && !ticket && (
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    slot
+                      ? t("Delete the entire series?", "删除整个系列？")
+                      : t("Delete this entry?", "删除这条日程？"),
+                  )
+                )
+                  save("delete", entry);
+              }}
+            >
+              {slot ? t("Delete series", "删除系列") : t("Delete", "删除")}
+            </button>
+          )}
+          {canChange && (
+            <button className="primary" disabled={busy}>
+              {t("Save", "保存")}
+            </button>
+          )}
+        </footer>
+      </form>
+    </dialog>
+  );
+}
+
+function Calendar() {
+  const [token, login] = useState("");
+  const [day, select] = useState(localToday);
+  const [view, setView] = useState(1);
+  const [filter, filterBy] = useState("all");
+  const [entries, show] = useState<Entry[]>([]);
+  const [edit, open] = useState<Entry | null>(null);
+  const [error, warn] = useState("");
+  const [busy, wait] = useState(false);
+  const [reload, refresh] = useState(0);
+  const [loaded, setLoaded] = useState("");
+  const today = localToday();
+  const first =
+    view === 3
+      ? monday(day.slice(0, 8) + "01")
+      : view === 2
+        ? monday(day)
+        : day;
+  const days = Array.from({ length: [1, 14, 7, 42][view] }, (_, i) =>
+    shift(first, i),
+  );
+  const requestKey = first + "-" + reload;
+  const loading = loaded !== requestKey;
+  const auth = { Authorization: "Bearer " + token };
+  const fail = t(
+    "Could not load the calendar. Try again.",
+    "日历加载失败，请重试。",
+  );
+  useEffect(() => {
+    if (!token) return;
+    const ctrl = new AbortController();
+    setLoaded("");
+    show([]);
+    fetch("/calendar/data?from=" + first, {
+      headers: auth,
+      signal: ctrl.signal,
+    })
+      .then(async (res) => {
+        if (res.status === 401) {
+          login("");
+          warn(t("Invalid access token", "访问令牌无效"));
+          return;
+        }
+        if (!res.ok) throw Error();
+        const data: Entry[] = await res.json();
+        if (!ctrl.signal.aborted)
+          show(data.sort((a, b) => a.Start.localeCompare(b.Start)));
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) warn(fail);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoaded(requestKey);
+      });
+    return () => ctrl.abort();
+  }, [first, token, reload]);
+  async function save(Action: string, Row: Entry) {
+    if (busy) return;
+    wait(true);
+    warn("");
+    try {
+      const res = await fetch("/calendar/data", {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ Action, Row }),
+      });
+      if (res.status === 409) {
+        warn(
+          t(
+            "Changed on another device. Close and reopen to review the latest version.",
+            "其他设备已修改。请关闭并重新打开，查看最新版本。",
+          ),
+        );
+        refresh((n) => n + 1);
+        return;
+      }
+      if (res.status === 422) {
+        warn(
+          t(
+            "Check the dates, time zone and repeat rule.",
+            "请检查日期、时区和重复规则。",
+          ),
+        );
+        return;
+      }
+      if (!res.ok) throw Error();
+      open(null);
+      refresh((n) => n + 1);
+    } catch {
+      warn(
+        t(
+          "Save not confirmed. Reload before retrying.",
+          "未确认保存，请刷新后再试。",
+        ),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  if (!token)
+    return (
+      <form
+        className="access"
+        onSubmit={(e) => {
+          e.preventDefault();
+          warn("");
+          login(String(new FormData(e.currentTarget).get("token")));
+          e.currentTarget.reset();
+        }}
+      >
+        <strong>Witchup</strong>
+        <h1>{t("Calendar", "日历")}</h1>
+        <label>
+          {t("Owner preview token", "预览访问令牌")}
+          <input name="token" autoComplete="off" type="password" required />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button className="primary">{t("Open calendar", "打开日历")}</button>
+      </form>
+    );
+  function navigate(n: number) {
+    if (view === 3) {
+      const d = date(day);
+      d.setUTCMonth(d.getUTCMonth() + n, 1);
+      select(iso(d));
+    } else select(shift(day, n * days.length));
+  }
+  function editor(r: Entry) {
+    warn("");
+    open(r);
+  }
+  const filtered = entries.filter(
+    (r) => filter === "all" || (r.Project ? "project" : "personal") === filter,
+  );
+  const undated = filtered.filter((r) => !r.Start);
+  const byDay = days.map((d) =>
+    filtered.filter(
+      (r) =>
+        r.Start &&
+        (r.Start.slice(0, 10) === d ||
+          (r.Start.slice(0, 10) < d && r.End > d + "T00:00:00")),
+    ),
+  );
+  function card(r: Entry) {
+    const done = r.Status === "completed" || r.Status === "skipped";
+    return (
+      <article key={keyOf(r)} className={r.Kind + (done ? " done" : "")}>
+        <button className="summary" onClick={() => editor(r)}>
+          <strong>{r.Title}</strong>
+          <small>
+            {kinds[r.Kind]} ·{" "}
+            {r.AllDay
+              ? t("All day", "全天")
+              : r.Start.slice(11, 16) + " " + r.Zone}
+            {r.Delivery && " · " + t("Reminder", "提醒") + " / " + r.Delivery}
+            {done
+              ? " · " +
+                (r.Status === "completed"
+                  ? t("Done", "已完成")
+                  : t("Skipped", "已跳过"))
+              : ""}
+          </small>
+        </button>
+        {(r.Kind === "personal_task" || (r.Occurrence && !done)) && (
+          <button
+            disabled={busy}
+            onClick={() => save(done ? "reopen" : "complete", r)}
+          >
+            {done ? t("Reopen", "重新打开") : t("Done", "完成")}
+          </button>
+        )}
+        {r.Occurrence && !done && (
+          <button disabled={busy} onClick={() => save("skip", r)}>
+            {t("Skip", "跳过")}
+          </button>
+        )}
+      </article>
+    );
+  }
+  return (
+    <>
+      <header className="top">
+        <div>
+          <strong className="brand">Witchup</strong>
+          <h1>{t("Calendar", "日历")}</h1>
+        </div>
+        <button className="primary" onClick={() => editor(fresh(day))}>
+          ＋ {t("New entry", "新建日程")}
+        </button>
+      </header>
+      <nav>
+        {views.map((v, i) => (
+          <button
+            key={v}
+            aria-pressed={i === view}
+            onClick={() => {
+              setView(i);
+              if (i === 0) select(today);
+            }}
+          >
+            {v}
+          </button>
+        ))}
+        <select
+          aria-label={t("Filter", "筛选")}
+          value={filter}
+          onChange={(e) => filterBy(e.target.value)}
+        >
+          <option value="all">{t("All calendars", "所有日历")}</option>
+          <option value="personal">{t("Personal", "个人")}</option>
+          <option value="project">{t("Project", "项目")}</option>
+        </select>
+      </nav>
+      <header className="period">
+        <button
+          aria-label={t("Previous", "上一页")}
+          onClick={() => navigate(-1)}
+        >
+          ‹
+        </button>
+        <h2>
+          {label(day, {
+            year: "numeric",
+            month: "long",
+            day: view === 3 ? undefined : "numeric",
+          })}
+        </h2>
+        <button aria-label={t("Next", "下一页")} onClick={() => navigate(1)}>
+          ›
+        </button>
+        <button
+          aria-label={t("Refresh", "刷新")}
+          onClick={() => {
+            warn("");
+            refresh((n) => n + 1);
+          }}
+        >
+          ↻
+        </button>
+      </header>
+      {!edit && error && <p role="alert">{error}</p>}
+      {loading ? (
+        <p role="status">{t("Loading…", "正在加载…")}</p>
+      ) : (
+        <>
+          {view === 3 && (
+            <div className="month">
+              {days.map((d, i) => (
+                <button
+                  key={d}
+                  className={
+                    (d === today ? "today " : "") +
+                    (d.slice(0, 7) !== day.slice(0, 7) ? "outside" : "")
+                  }
+                  aria-label={d + " · " + byDay[i].length}
+                  onClick={() => {
+                    select(d);
+                    setView(0);
+                  }}
+                >
+                  {i < 7 && <small>{label(d, { weekday: "short" })}</small>}
+                  <b>{Number(d.slice(8))}</b>
+                  {byDay[i].slice(0, 2).map((r) => (
+                    <span className={r.Kind} key={keyOf(r)}>
+                      {r.Title}
+                    </span>
+                  ))}
+                  {byDay[i].length > 0 && <em>{byDay[i].length}</em>}
+                </button>
+              ))}
+            </div>
+          )}
+          {view !== 3 && (
+            <section className={view === 2 ? "week" : "agenda"}>
+              {days.map((d, i) =>
+                view === 1 && !byDay[i].length ? null : (
+                  <section key={d}>
+                    <h3 className={d === today ? "today" : ""}>
+                      <button onClick={() => editor(fresh(d))}>
+                        {label(d, {
+                          weekday: "short",
+                          day: "numeric",
+                          month: "short",
+                        })}{" "}
+                        ＋
+                      </button>
+                    </h3>
+                    {byDay[i].map(card)}
+                  </section>
+                ),
+              )}
+              {!byDay.some((a) => a.length) && (
+                <p>{t("Nothing scheduled", "暂无日程")}</p>
+              )}
+            </section>
+          )}
+          {!!undated.length && (
+            <details>
+              <summary>
+                {t("Tickets without a date", "未排期工单")} · {undated.length}
+              </summary>
+              {undated.map(card)}
+            </details>
+          )}
+        </>
+      )}
+      {edit && (
+        <Editor
+          entry={edit}
+          save={save}
+          close={() => {
+            open(null);
+            warn("");
+          }}
+          error={error}
+          busy={busy}
+        />
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("calendar")!).render(<Calendar />);

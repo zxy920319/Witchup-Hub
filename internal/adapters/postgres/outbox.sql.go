@@ -13,7 +13,7 @@ import (
 )
 
 const getJob = `-- name: GetJob :one
-SELECT id, workspace_id, project_id, command_id, topic, delivery_key, payload, provider_idempotent, max_attempts, attempts, available_at, deadline, state, lease_token, lease_until, version FROM outbox_jobs WHERE workspace_id=$1 AND project_id=$2 AND topic=$3 AND delivery_key=$4
+SELECT id, workspace_id, project_id, command_id, topic, delivery_key, payload, provider_idempotent, max_attempts, attempts, available_at, deadline, state, lease_token, lease_until, version, dispatch_started FROM outbox_jobs WHERE workspace_id=$1 AND project_id=$2 AND topic=$3 AND delivery_key=$4
 `
 
 type GetJobParams struct {
@@ -48,6 +48,7 @@ func (q *Queries) GetJob(ctx context.Context, arg GetJobParams) (OutboxJob, erro
 		&i.LeaseToken,
 		&i.LeaseUntil,
 		&i.Version,
+		&i.DispatchStarted,
 	)
 	return i, err
 }
@@ -60,7 +61,11 @@ WITH due AS (
     ORDER BY j.id LIMIT 100 FOR UPDATE SKIP LOCKED
 )
 UPDATE outbox_jobs j SET
-    state=CASE WHEN j.state='leased' AND (NOT j.provider_idempotent
+    state=CASE WHEN j.state='leased' AND j.topic='calendar.reminder' AND NOT j.dispatch_started
+               THEN CASE WHEN j.attempts>=j.max_attempts THEN 'dead'
+                           WHEN j.deadline<=statement_timestamp() THEN 'missed'
+                           ELSE 'pending' END
+               WHEN j.state='leased' AND (NOT j.provider_idempotent
                      OR j.attempts>=j.max_attempts OR j.deadline<=statement_timestamp()) THEN 'unknown'
                WHEN j.deadline<=statement_timestamp() THEN 'missed'
                ELSE 'pending' END,
@@ -73,7 +78,7 @@ type RecoverJobsParams struct {
 	ProjectID   uuid.UUID
 }
 
-// A crashed sender may have reached the provider. Never repeat an unsafe send.
+// Expired calendar preparation is known unsent. After dispatch, never repeat an unsafe send.
 func (q *Queries) RecoverJobs(ctx context.Context, arg RecoverJobsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, recoverJobs, arg.WorkspaceID, arg.ProjectID)
 	if err != nil {
@@ -175,7 +180,7 @@ UPDATE outbox_jobs AS job SET
     available_at=clock_timestamp()+$7::bigint * interval '1 millisecond',
     lease_token=NULL,lease_until=NULL,version=version+1
 FROM locked WHERE job.id=locked.id AND locked.lease_until>clock_timestamp()
-RETURNING job.id, job.workspace_id, job.project_id, job.command_id, job.topic, job.delivery_key, job.payload, job.provider_idempotent, job.max_attempts, job.attempts, job.available_at, job.deadline, job.state, job.lease_token, job.lease_until, job.version
+RETURNING job.id, job.workspace_id, job.project_id, job.command_id, job.topic, job.delivery_key, job.payload, job.provider_idempotent, job.max_attempts, job.attempts, job.available_at, job.deadline, job.state, job.lease_token, job.lease_until, job.version, job.dispatch_started
 `
 
 type finishJobParams struct {
@@ -217,6 +222,7 @@ func (q *Queries) finishJob(ctx context.Context, arg finishJobParams) (OutboxJob
 		&i.LeaseToken,
 		&i.LeaseUntil,
 		&i.Version,
+		&i.DispatchStarted,
 	)
 	return i, err
 }
@@ -225,24 +231,31 @@ const leaseJob = `-- name: leaseJob :one
 WITH candidate AS (
     SELECT j.id FROM outbox_jobs j
     WHERE j.workspace_id=$1 AND j.project_id=$2 AND j.state='pending'
+      AND (j.topic='calendar.reminder')=$4::boolean
       AND j.available_at<=statement_timestamp()
       AND (j.deadline IS NULL OR j.deadline>statement_timestamp())
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE SKIP LOCKED
 )
 UPDATE outbox_jobs j SET state='leased',attempts=j.attempts+1,version=j.version+1,
-    lease_token=gen_random_uuid(),
+    lease_token=gen_random_uuid(),dispatch_started=(j.topic<>'calendar.reminder'),
     lease_until=clock_timestamp()+$3::bigint * interval '1 millisecond'
-FROM candidate WHERE j.id=candidate.id RETURNING j.id, j.workspace_id, j.project_id, j.command_id, j.topic, j.delivery_key, j.payload, j.provider_idempotent, j.max_attempts, j.attempts, j.available_at, j.deadline, j.state, j.lease_token, j.lease_until, j.version
+FROM candidate WHERE j.id=candidate.id RETURNING j.id, j.workspace_id, j.project_id, j.command_id, j.topic, j.delivery_key, j.payload, j.provider_idempotent, j.max_attempts, j.attempts, j.available_at, j.deadline, j.state, j.lease_token, j.lease_until, j.version, j.dispatch_started
 `
 
 type leaseJobParams struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	LeaseMs     int64
+	WorkspaceID  uuid.UUID
+	ProjectID    uuid.UUID
+	LeaseMs      int64
+	CalendarOnly bool
 }
 
 func (q *Queries) leaseJob(ctx context.Context, arg leaseJobParams) (OutboxJob, error) {
-	row := q.db.QueryRow(ctx, leaseJob, arg.WorkspaceID, arg.ProjectID, arg.LeaseMs)
+	row := q.db.QueryRow(ctx, leaseJob,
+		arg.WorkspaceID,
+		arg.ProjectID,
+		arg.LeaseMs,
+		arg.CalendarOnly,
+	)
 	var i OutboxJob
 	err := row.Scan(
 		&i.ID,
@@ -261,6 +274,7 @@ func (q *Queries) leaseJob(ctx context.Context, arg leaseJobParams) (OutboxJob, 
 		&i.LeaseToken,
 		&i.LeaseUntil,
 		&i.Version,
+		&i.DispatchStarted,
 	)
 	return i, err
 }
