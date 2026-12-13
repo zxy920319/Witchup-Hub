@@ -10,18 +10,20 @@ const Prefix = "/remote/v1/"
 const Version = "1"
 
 type Request struct {
-	Project   uuid.UUID       `json:"project_id"`
-	Native    string          `json:"native_id"`
-	Ticket    uuid.UUID       `json:"ticket_id,omitempty"`
-	Version   int64           `json:"row_version,omitempty"`
-	Key       uuid.UUID       `json:"request_id,omitempty"`
-	Snapshot  uuid.UUID       `json:"snapshot_id,omitempty"`
-	Execution uuid.UUID       `json:"execution_id,omitempty"`
-	Workspace json.RawMessage `json:"workspace_report,omitempty"`
-	Summary   string          `json:"summary,omitempty"`
+	Evidence  map[string]string `json:"evidence,omitempty"`
+	Project   uuid.UUID         `json:"project_id"`
+	Native    string            `json:"native_id"`
+	Ticket    uuid.UUID         `json:"ticket_id,omitempty"`
+	Version   int64             `json:"row_version,omitempty"`
+	Key       uuid.UUID         `json:"request_id,omitempty"`
+	Snapshot  uuid.UUID         `json:"snapshot_id,omitempty"`
+	Execution uuid.UUID         `json:"execution_id,omitempty"`
+	Workspace json.RawMessage   `json:"workspace_report,omitempty"`
+	Summary   string            `json:"summary,omitempty"`
 }
 
 type Response struct {
+	Assigned   bool            `json:"assigned_to_caller,omitempty"`
 	Evidence   json.RawMessage `json:"evidence,omitempty"`
 	Provenance string          `json:"provenance,omitempty"`
 	LocalPath  string          `json:"local_path,omitempty"`

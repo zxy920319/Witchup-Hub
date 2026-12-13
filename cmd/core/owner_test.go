@@ -200,6 +200,7 @@ func TestOwnerSessions(t *testing.T) {
 	}
 	first, second := list(a), list(b)
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
+	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
 	other := db.Owners{Pool: pool, Workspace: uuid.New()}
@@ -246,7 +247,7 @@ func TestOwnerSessions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = pool.Exec(ctx, "INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}')", store.Workspace)
+			_, err = pool.Exec(ctx, "INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}') ON CONFLICT DO NOTHING", store.Workspace)
 			if err != nil {
 				t.Fatal(err)
 			}
