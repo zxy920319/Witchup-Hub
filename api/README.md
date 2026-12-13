@@ -471,3 +471,9 @@ The incoming ref is scratch space. Only a commit matching the independently obse
 Project.Complete uses the acknowledged execution snapshot. Code tickets with a stable GitHub binding require the newest applicable provider integration, checks for the current policy revision and Owner acceptance of the frozen submission digest. The resolved snapshot branch can be a parent work branch. Wrap the existing criterion and integration checks in postgres.CompletionReader and use Owners.Confirm from an authenticated Owner session. Missing ledger access fails closed. Historical repositories without GitHub IDs retain their existing gate and receive no provider decision.
 
 General research requires a deliverable and the existing acceptance criteria without a Git requirement. PublishPolicy advances one revision at a time. Decisions retain the preset, revision, accepted digest, time and evidence IDs. No schema change. Reverting policy code does not delete ledger entries.
+
+### Historical and current delivery (WU-043)
+
+Delivery preserves the historical completion and its integration receipt. ObserveChange records an explicit matching revert, history rewrite or configuration change as review_required. Ordinary pushes do not reopen work or erase earlier warnings. The authenticated Owner can record a reasoned validity decision and separate deployment and runtime evidence through ConfirmDelivery. DeliveryHistory retains source, actor, evidence and time. Unknown deployment or runtime stays unknown after merge.
+
+GitHub integration observations retain the provider merge SHA for matching rewritten commits. Earlier receipts without this field use the original result SHA. No migration or external side effect is required.

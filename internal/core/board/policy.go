@@ -25,6 +25,7 @@ type Policy struct {
 	Revision uint64
 }
 type Decision struct {
+	IntegratedSHA  string
 	Policy         Policy
 	EvidenceIDs    []string
 	AcceptedDigest string
@@ -110,6 +111,9 @@ func evaluate(policy Policy, s evidence.Subject, submission Submission, entries 
 		}
 		if dimension == evidence.Acceptance && o.Digest != receipt.AcceptedDigest {
 			return Decision{}, ErrPolicy
+		}
+		if dimension == evidence.Integration {
+			receipt.IntegratedSHA = o.IntegratedSHA
 		}
 		receipt.EvidenceIDs = append(receipt.EvidenceIDs, chosen.ID)
 	}

@@ -47,7 +47,11 @@ func (i Integration) Verify(ctx context.Context, s evidence.Subject, d evidence.
 	if validSHA(merge) && validSHA(tip) {
 		id += fmt.Sprintf("#%s/%s/%s", t.Method, merge, tip)
 	}
-	return i.App.observation(s, d, id, result, detail), nil
+	v := i.App.observation(s, d, id, result, detail)
+	if result == evidence.Pass {
+		v.Observation.IntegratedSHA = merge
+	}
+	return v, nil
 }
 
 func (i Integration) check(ctx context.Context) (evidence.Outcome, string, string) {
