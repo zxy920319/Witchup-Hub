@@ -1,0 +1,31 @@
+# Private ARM64 package (WU-057)
+
+From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=witchup:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. Record the commit and image ID. Transfer the saved image and matching PostgreSQL 17 Alpine ARM64 image over SSH. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, React workspace and calendar bundles. Only the authenticated Core surface and its login page are enabled here. The legacy desktop app and preview credentials are excluded. PWA routing is tracked in WU-058.
+
+## Prepare a fresh host
+
+Use Linux with Compose v2 and a dedicated mounted SSD. Check `findmnt -T "$PI_ROOT"` and the underlying device before startup. Require the mount before Docker starts at boot. Never create an empty replacement on the SD card. Use a new directory outside the checkout for each environment. Use the root compose.yaml only for development. Do not mount its data, secrets or .env into this stack.
+
+Set IMAGE, PI_ROOT (absolute), PI_WORKSPACE (UUID matching the intended workspace) and PI_ORIGIN (for example https://device.example.ts.net:9443). Keep the environment file outside Git. Set up these paths under PI_ROOT with restricted parent traversal.
+
+* postgres/ is an empty data directory owned by uid 70, mode 0700. Existing databases require a verified restore or migration plan.
+* admin is a random database admin password file readable only by uid 70. The app gets no admin secret. PostgreSQL uses peer authentication over a private socket volume, accepts no TCP, and maps uid 65534 to the non-superuser nobody. Never share the socket volume or Docker access with other services.
+* tls/cert.pem and tls/key.pem are a matching certificate chain and private key for the Tailscale DNS name, readable by Core uid 65534. Restrict key access and renew the certificate before expiry, then restart Core.
+
+From this directory, with those four non-secret variables exported, use:
+
+```sh
+docker compose config -q
+docker compose up -d --wait db
+docker compose run --rm --no-deps core migrate
+docker compose up -d --wait core
+docker compose exec -T core /core healthcheck
+```
+
+Migrations run explicitly against the selected database. Before upgrades take a verified backup and stop writers. Import or provision the authorized workspace and owner separately before enrollment. Do not run bootstrap against an unverified target. A healthy endpoint checks connectivity, not completed data import.
+
+## Tailnet only
+
+Check `tailscale serve status` and `tailscale funnel status`. Choose an unused tailnet-only port permitted by the ACL. Do not replace an existing route. After approval, for port 9443 run `tailscale serve --bg --tcp=9443 tcp://127.0.0.1:29457`. Use raw TCP so Core handles TLS, Host and origin checks. Confirm the new port is tailnet-only, test /api/v1/health/ready and /owner/ over HTTPS from an allowed peer, and check that no public route points to this listener. Never use Funnel for Core.
+
+Remove only this new mapping with `tailscale serve --tcp=9443 off`. Stop this stack with `docker compose down`, retaining the SSD and volumes. Before new writes, revert to the verified previous image and matching backup if needed. After new writes freeze both sides and reconcile the delta before any rollback. Never enable two production writers.

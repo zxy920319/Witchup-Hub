@@ -1,0 +1,68 @@
+name: witchup-pi
+x-logging: &logs
+  driver: json-file
+  options:
+    max-size: 5m
+    max-file: "3"
+services:
+  db:
+    image: postgres:17-alpine
+    platform: linux/arm64
+    network_mode: none
+    restart: unless-stopped
+    logging: *logs
+    command: ["postgres", "-c", "listen_addresses=", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_DB: witchup
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin
+    volumes:
+      - type: bind
+        source: ${PI_ROOT:?dedicated SSD directory}/postgres
+        target: /var/lib/postgresql/data
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PI_ROOT}/admin
+        target: /run/secrets/admin
+        read_only: true
+        bind: {create_host_path: false}
+      - ./init.sql:/docker-entrypoint-initdb.d/10-core.sql:ro
+      - socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(cat /proc/1/comm)\" = postgres && pg_isready -U postgres -d witchup"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  core:
+    image: ${IMAGE:?use the tested ARM64 image}
+    platform: linux/arm64
+    network_mode: host
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logs
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      WITCHUP_CORE_ADDR: 127.0.0.1:29457
+      WITCHUP_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=witchup sslmode=disable pool_max_conns=8"
+      WITCHUP_OWNER_WORKSPACE: ${PI_WORKSPACE:?explicit workspace UUID}
+      WITCHUP_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
+      WITCHUP_OWNER_CERT: /tls/cert.pem
+      WITCHUP_OWNER_KEY: /tls/key.pem
+    volumes:
+      - socket:/var/run/postgresql:ro
+      - type: bind
+        source: ${PI_ROOT}/tls
+        target: /tls
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "/core", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+volumes:
+  socket: {}

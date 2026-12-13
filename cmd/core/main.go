@@ -21,6 +21,21 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "migrate":
+			if migrateOwner(ctx) != nil {
+				slog.Error("owner migration failed")
+				os.Exit(1)
+			}
+			return
+		case "healthcheck":
+			if ready(ctx) != nil {
+				os.Exit(1)
+			}
+			return
+		}
+	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 2 || os.Args[1] != "bootstrap-owner" {
 			slog.Error("unknown command")

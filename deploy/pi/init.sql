@@ -1,0 +1,6 @@
+-- Local peer auth maps the Core container's uid 65534 to Alpine's nobody.
+CREATE ROLE nobody LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+REVOKE ALL ON DATABASE witchup FROM PUBLIC;
+GRANT CONNECT ON DATABASE witchup TO nobody;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE, CREATE ON SCHEMA public TO nobody;
