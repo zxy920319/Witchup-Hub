@@ -459,3 +459,9 @@ An unavailable read produces unknown. Revalidate a moved base before retrying. N
 GitHub Checks requires a server-pinned head and policy revision. Bind required run names to App IDs and commit status contexts to creator IDs. Only completed success on the exact commit satisfies a run. The newest status per context wins. Missing, ambiguous, pending, skipped, incomplete or unavailable results cannot satisfy a policy. The first 100 status records are inspected. Older contexts outside that window remain unknown. Evidence stores the policy revision, commit link and digest. Local reports and manual confirmations cannot become provider results.
 
 No migration is required. Removing the verifier leaves existing observations readable.
+
+### Bare Git mirror (WU-041)
+
+Use App.NewMirror with an absolute, private service directory on persistent storage and a single Core writer. Run invokes the target supplier immediately and periodically. Release database transactions before returning targets. Call Fetch directly before verification. Both paths use the same per-repository lock. Only the HTTPS provider URL is accepted in production. Git inherits no user config, hooks, remote aliases or interactive credential helpers. A short-lived scoped credential is supplied to the fetch process through its environment.
+
+The incoming ref is scratch space. Only a commit matching the independently observed provider branch tip advances the local branch. Status reports attempt time, last success, SHA, failure and age-based staleness. On restart freshness is unknown until the first successful fetch. Never use a mirror alone as merge proof or as a backup. Stop the loop to roll back. No database changes or remote writes are involved.
