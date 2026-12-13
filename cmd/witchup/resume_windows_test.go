@@ -21,6 +21,10 @@ func TestResume(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Windows CI can expose TEMP through a short name or junction.
+	// Bind the fixture to the same canonical checkout expected in production.
+	home, err := filepath.EvalSymlinks(home)
+	must(err)
 	dir := filepath.Join(home, "Work & Test")
 	must(os.Mkdir(dir, 0700))
 	a := action{Device: uuid.New(), Session: uuid.New(), Native: uuid.NewString(), Directory: dir, Binary: filepath.Join(home, "codex.exe")}
@@ -89,8 +93,9 @@ func TestResume(t *testing.T) {
 			results <- err
 		}()
 	}
-	if (<-results == nil) == (<-results == nil) {
-		t.Fatal("expected one successful consumer")
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatalf("expected one successful consumer, got %v and %v", first, second)
 	}
 	uri, err = issueAction(home, a)
 	must(err)

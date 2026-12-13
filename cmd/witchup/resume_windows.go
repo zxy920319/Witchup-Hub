@@ -141,12 +141,19 @@ func takeAction(dir, uri string, now time.Time) (action, error) {
 		return action{}, unavailable
 	}
 	file := actionFile(dir, id)
-	used := file + "." + uuid.NewString()
-	if os.Rename(file, used) != nil {
+	// Opening for exclusive read and deletion is a single kernel operation.
+	// Only the winner can read the action, even if it exits before returning.
+	name, err := windows.UTF16PtrFromString(file)
+	if err != nil {
 		return action{}, unavailable
 	}
-	defer os.Remove(used)
-	data, err := os.ReadFile(used)
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.DELETE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_DELETE_ON_CLOSE|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return action{}, unavailable
+	}
+	f := os.NewFile(uintptr(h), file)
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 1<<20))
 	if err != nil {
 		return action{}, unavailable
 	}
