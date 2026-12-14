@@ -12,7 +12,13 @@ type Change = {
   URL: string;
   SHA: string;
   Merged: string | null;
-  Data: { Title: string; Body: string; Base: string; Head: string };
+  Data: {
+    Sections?: Record<string, string>;
+    Title: string;
+    Body: string;
+    Base: string;
+    Head: string;
+  };
   Notes: { At: string; Actor: string; Body: string }[];
 };
 const base = "/app/board/workspace";
@@ -276,7 +282,30 @@ export function ProjectChanges({
                 "以下为作者记录。检查、发布、部署和运行状态未独立核实。",
               )}
             </small>
-            <pre>{x.Data.Body || t("Not recorded", "未记录")}</pre>
+            {x.Data.Sections ? (
+              <>
+                {Object.entries({
+                  Problem: t("Problem", "问题"),
+                  Outcome: t("Outcome", "最终行为"),
+                  Decisions: t("Decisions", "取舍"),
+                  Verification: t("Verification", "验证"),
+                  Next: t("Next", "后续想法"),
+                }).map(([key, title]) => (
+                  <div key={key}>
+                    <strong>{title}</strong>
+                    <pre>
+                      {x.Data.Sections?.[key] || t("Not recorded", "未记录")}
+                    </pre>
+                  </div>
+                ))}
+                <details>
+                  <summary>{t("Original PR description", "PR 原文")}</summary>
+                  <pre>{x.Data.Body}</pre>
+                </details>
+              </>
+            ) : (
+              <pre>{x.Data.Body || t("Not recorded", "未记录")}</pre>
+            )}
             {x.Merged && (
               <DeliveryFacts
                 row={x}

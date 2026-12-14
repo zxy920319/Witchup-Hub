@@ -16,6 +16,7 @@ type Fact = {
 };
 export type Revision = { ID: string; Actor: string; At: string; Fact: Fact };
 type Row = {
+  Data?: { Sections?: Record<string, string> };
   Facts: Revision[];
   ID: string;
   URL: string;
@@ -210,6 +211,21 @@ export function DeliveryFacts({
                 )}
                 <label>
                   {t("Ticket", "票据")}
+                  {tickets
+                    .filter((x) =>
+                      row.Data?.Sections?.Work?.split(
+                        /[^A-Za-z0-9_-]+/,
+                      ).includes(x.Key),
+                    )
+                    .map((x) => (
+                      <button
+                        type="button"
+                        key={x.ID}
+                        onClick={() => choose(x.ID)}
+                      >
+                        {t("Suggested from PR", "PR 中提到")} · {x.Key}
+                      </button>
+                    ))}
                   <select
                     name="Ticket"
                     required
