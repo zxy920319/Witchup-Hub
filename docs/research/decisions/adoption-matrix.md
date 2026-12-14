@@ -11,4 +11,11 @@
 | R-LIFE-05 | 人类 Done 模型、ORM、角色层照搬 | REJECT | 不符合 evidence-driven orchestration |
 | R-LIFE-06 | 提交后事件替代持久 outbox | REJECT | 不应削弱已存在的原子持久化能力 |
 
-依据：[Task Lifecycle](../references/vikunja/task-lifecycle.md)。所有结论来自静态阅读；未执行测试或完成生产 wiring 审计。
+| R-REC-01 | 保留 civil recurrence 和独立 occurrence | ADOPT | 当前无需替换 recurrence library；保持执行记录 |
+| R-REC-02 | 有界计算、溢出和历史材料化成本 | ADAPT | 参考 Vikunja 回归测试，测量 Pi 4 冷热查询、锁等待 |
+| R-REC-03 | Missed occurrence、补齐及提醒合同 | ADAPT | 验证无 UI 读取、重启及重复完成，不自动补发过期通知 |
+| R-REC-04 | Series 与 occurrence 并发 fencing | ADAPT | 真实 DB 并发测试 archive/future edit vs completion，先确认语义 |
+| R-REC-05 | Completion-relative maintenance / 完整 RRULE | DEFER | 独立策略及身份模型待需求明确 |
+| R-REC-06 | 固定秒数与原地重开替代日历实例 | REJECT | 本地墙钟语义及执行历史不能丢失 |
+
+依据：[Task Lifecycle](../references/vikunja/task-lifecycle.md)、[Recurrence](../references/vikunja/recurrence.md)。所有结论来自静态阅读；未执行测试或完成生产 wiring 审计。
