@@ -42518,8 +42518,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "task_version",
-          "reason"
+          "task_version"
         ],
         "properties": {
           "task_version": {
