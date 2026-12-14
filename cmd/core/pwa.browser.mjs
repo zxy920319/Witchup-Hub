@@ -353,6 +353,10 @@ export async function testApp(browser, origin, password) {
   }, editBody);
   assert.deepEqual(refused, [403, 409, 409, 204, 409]);
   await page.keyboard.press("Escape");
+  // Closing the native dialog schedules a React update to the deep link.
+  // Reload only once the route no longer asks to reopen the edited card.
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.waitForURL((url) => !/[?&]ticket=/.test(url.hash));
   await page.reload();
   await page
     .getByRole("button", { name: /Revised ticket.*Access.*P1/ })
@@ -436,7 +440,15 @@ export async function testApp(browser, origin, password) {
   await page.getByLabel("New ticket").press("Enter");
   await page.getByRole("button", { name: "Discard draft" }).waitFor();
   page.once("dialog", (dialog) => dialog.accept());
+  // The old rows remain visible while abandon() refreshes the project.
+  const refreshed = page.waitForResponse((response) =>
+    response.request().method() === "GET" &&
+    /^\/app\/board\/[a-f0-9-]{36}$/.test(new URL(response.url()).pathname) &&
+    response.ok()
+  );
   await page.getByRole("button", { name: "Discard draft" }).click();
+  await refreshed;
+  await page.locator('input[aria-label="New ticket"]:read-write').waitFor();
   await page.getByText("Parent item", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("New ticket").inputValue(), "");
   assert.ok(await page.getByLabel("New ticket").isEditable());

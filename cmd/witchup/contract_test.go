@@ -1,14 +1,41 @@
 package main
 
 import (
+	"encoding/json"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/zxy920319/witchup/internal/remote"
 )
+
+func TestManagementLimits(t *testing.T) {
+	draft := strings.Repeat("中文", 2048)
+	large := strings.Repeat("文", 400000)
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in remote.Request
+		if json.NewDecoder(r.Body).Decode(&in) != nil || in.Summary != draft {
+			t.Error("draft changed")
+		}
+		w.Header().Set("Witchup-Version", remote.Version)
+		json.NewEncoder(w).Encode(map[string]any{"device_id": uuid.New(), "session_id": uuid.New(), "context": large})
+	}))
+	defer s.Close()
+	p := profile{Origin: s.URL, Project: uuid.New(), Native: "native", Token: "fixture", Roots: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})}
+	out, err := p.call("manage", remote.Request{Summary: draft})
+	if err != nil || len(out.Context) != len(large)+2 {
+		t.Fatalf("long round trip: %v", err)
+	}
+	for _, action := range []string{"manage", "report"} {
+		_, err := p.call(action, remote.Request{Summary: strings.Repeat("a", int(remote.RequestLimit(action)))})
+		if err == nil || !strings.Contains(err.Error(), "exceeds") {
+			t.Fatalf("%s limit: %v", action, err)
+		}
+	}
+}
 
 func TestRemoteContract(t *testing.T) {
 	for _, s := range []string{"http://test", "https://user@test", "https://test/", "https://test?token=x", "https://test#fragment", "https://test/path"} {

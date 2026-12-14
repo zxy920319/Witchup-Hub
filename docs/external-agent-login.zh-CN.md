@@ -2,6 +2,10 @@
 
 ## Windows Go CLI
 
+代码卡准备时须先验证 GitHub 绑定。仅保存仓库地址不能用于交付验证。仓库改名时核对 GitHub 数字 ID，更新项目地址后在变更日志中重新连接。启动时 `workspace_report` 包含 `github_id`（数字）、`branch`、`target_branch`、`base_commit`、`checkout` 和 `dirty`（布尔值），并如实报告工作区状态。
+
+`manage` 的 JSON 请求含会话和项目字段最多 2 MiB，其他请求为 4096 字节。响应上限 32 MiB，大项目可按 `object_id` 查询 history。旧服务的管理回执可能缺少设备 ID。遇到响应无效，先核对对象及版本，再决定是否原键重试。
+
 从仓库根目录执行 `go build -o witchup.exe ./cmd/witchup`。在当前 Codex 会话中运行 `.\witchup.exe doctor` 核对授权。CLI 使用当前 CODEX_THREAD_ID 和 Windows DPAPI，不能借用另一会话的配置。
 
 新连接由 Owner 通过 Hub 授权。用 `witchup config <HTTPS来源> <项目UUID> [CA证书路径]` 配置新会话。已有配置时先核对状态，重新配置会替换当前连接。通过受保护的标准输入向 `witchup login` 提供该会话的授权，禁止把凭据写进参数、仓库或聊天。运行 `witchup status` 和 `witchup overview` 核对连接。未授权时保留现有安装，不能复用桌面令牌。

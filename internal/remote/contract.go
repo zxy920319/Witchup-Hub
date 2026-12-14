@@ -9,6 +9,16 @@ import (
 const Prefix = "/remote/v1/"
 const Version = "1"
 
+const ResponseLimit = 32 << 20
+
+// RequestLimit includes the project and native session added by the CLI.
+func RequestLimit(action string) int64 {
+	if action == "manage" {
+		return 2 << 20
+	}
+	return 4096
+}
+
 type Merge struct {
 	Contribution string `json:"contribution,omitempty"`
 	PR           int64  `json:"pr"`
