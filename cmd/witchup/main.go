@@ -50,8 +50,11 @@ func (p profile) call(action string, in remote.Request) (remote.Response, error)
 	client := http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	in.Project, in.Native = p.Project, p.Native
 	b, err := json.Marshal(in)
-	if err != nil || len(b) > 4096 {
+	if err != nil {
 		return out, invalid
+	}
+	if limit := remote.RequestLimit(action); int64(len(b)) > limit {
+		return out, fmt.Errorf("%s request exceeds %d bytes including session metadata", action, limit)
 	}
 	req, err := http.NewRequest("POST", p.Origin+remote.Prefix+action, bytes.NewReader(b))
 	if err != nil {
@@ -72,7 +75,10 @@ func (p profile) call(action string, in remote.Request) (remote.Response, error)
 	if res.StatusCode != 200 {
 		return out, fmt.Errorf("Core returned HTTP %d", res.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(res.Body, remote.ResponseLimit+1))
+	if len(body) > remote.ResponseLimit {
+		return out, fmt.Errorf("%s response exceeds %d bytes; use a narrower query and reconcile writes before retrying", action, remote.ResponseLimit)
+	}
 	if err != nil || json.Unmarshal(body, &out) != nil || out.Session == uuid.Nil || out.Device == uuid.Nil {
 		return remote.Response{}, errors.New("invalid Core response")
 	}
@@ -208,8 +214,12 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		action = "status"
 	case "status", "overview":
 	case "manage", "history", "evidence", "context", "claim", "start", "report", "complete", "block", "resume", "ack", "handoff", "retarget":
-		b, err := io.ReadAll(io.LimitReader(stdin, 4097))
-		if err != nil || len(b) > 4096 {
+		limit := remote.RequestLimit(action)
+		b, err := io.ReadAll(io.LimitReader(stdin, limit+1))
+		if int64(len(b)) > limit {
+			return fmt.Errorf("%s input exceeds %d bytes", action, limit)
+		}
+		if err != nil {
 			return invalid
 		}
 		dec := json.NewDecoder(bytes.NewReader(b))
