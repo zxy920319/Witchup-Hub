@@ -8,7 +8,7 @@
 | 主题 | 状态 | 文档 |
 |---|---|---|
 | Task Lifecycle | 首轮静态研究完成，未运行测试 | [报告](references/vikunja/task-lifecycle.md) |
-| Recurrence | 待研究 | — |
+| Recurrence | 首轮静态研究完成，未运行测试 | [报告](references/vikunja/recurrence.md) |
 | Reminder | 待研究 | — |
 | Persistence / Concurrent Writes | 待深入研究 | — |
 | Events / Testing | 待研究 | — |
@@ -30,3 +30,5 @@
 2026-12-13 首轮研究：Witchup ec4f63f64345fe033d5b79f7f01c39487a7748c4；Vikunja 7f6bf00e41c39ffd7b4f4404a4c35ec196e57956。两者 main 均已推进；没有进行完整提交差异审计。
  
 Witchup 已出现 Calendar recurrence、occurrence 与持久化实现，因此旧技术候选不是当前实现事实。研究与功能交付并行；以每次读取的源码为准。
+
+2026-12-14 第二轮研究：Witchup f9f0cbc4bdefa4c993e0a71bd4ebbac43c44b536；Vikunja 3928390332ebaf3ff37a90932f56c0f16142a543。Witchup 仓库已重命名为 zxy920319/Witchup-Hub（稳定 repository ID 1478474222），仍使用原研究分支。下一主题 Reminder；重点关注无 UI 读取时的重复提醒、补齐和去重。
