@@ -67,6 +67,15 @@ export async function testApp(browser, origin, password) {
     panel.getByText("Save project").click(),
   ]);
   await panel.getByText(/Import a merged PR/).waitFor();
+  const resourcesPanel=panel.getByText("Resources, tools and follow-ups");
+  await resourcesPanel.click();
+  await panel.getByLabel("Record type").selectOption("attachment");
+  await panel.getByLabel("Source or verification evidence").fill("fixture");
+  await panel.getByLabel(/File up to/).setInputFiles({name:"notes.txt",mimeType:"text/plain",buffer:Buffer.from("proof")});
+  await panel.getByText("Save record",{exact:true}).click();
+  await panel.getByText(/notes.txt · Attachment/).click();
+  assert.equal(await panel.getByText("Download file",{exact:true}).getAttribute("href"),"data:application/octet-stream;base64,cHJvb2Y=");
+  await resourcesPanel.click();
   const link = await panel.getByText("Export Markdown").getAttribute("href");
   assert.equal(
     await page.evaluate(async (path) => (await fetch(path)).text(), link),

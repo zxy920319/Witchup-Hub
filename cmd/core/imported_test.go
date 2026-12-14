@@ -166,6 +166,8 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			must(err)
 		}
 	}
+
+	send("manage", token, remote.Request{Kind: "approved", Object: uuid.New(), Key: uuid.New()}, 400)
 	before := send("context", token, remote.Request{Ticket: next}, 200)
 	send("claim", token, remote.Request{Ticket: next, Version: before.Version, Snapshot: *before.Snapshot, Key: uuid.New()}, 409)
 	c := send("context", token, remote.Request{Ticket: ticket}, 200)
@@ -278,6 +280,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	scopeRead(false)
 	must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error { return db.StopAsIs(ctx, tx, w, p, next, reviewer, start.Version, "") }))
 	scopeRead(true)
+	testRecords(t, h, reviewer, p, ticket)
 	testCodeTicket(t, ctx, h, reviewer, p, send, token, owner)
 	var passed, total int
 	must(h.store.Pool.QueryRow(ctx, `SELECT count(ac->>'evidence'),count(*) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(criteria) ac WHERE st.ticket_id=$1`, next).Scan(&passed, &total))
