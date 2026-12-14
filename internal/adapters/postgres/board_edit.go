@@ -14,15 +14,16 @@ import (
 	"github.com/zxy920319/witchup/internal/core/repository"
 )
 
-// BoardEdits returns only explicit owner writes. Reading a context also creates
+// BoardEdits returns explicit owner and authorized planning writes. Reading a context also creates
 // snapshots, so latest-by-time alone cannot authorize an edit. Receipts bind
 // the authenticated command to its immutable result in the same transaction.
 const BoardEdits = `SELECT DISTINCT ON (s.ticket_id) s.ticket_id, s.canonical_json::json->'ticket' AS ticket
  FROM command_receipts cr JOIN context_snapshots s
  ON s.workspace_id=cr.workspace_id AND s.project_id=cr.project_id AND s.id::text=cr.etag
- JOIN actors a ON a.workspace_id=cr.workspace_id AND a.id=cr.actor_id AND a.role='owner'
- WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND cr.session_id IS NULL
- AND cr.operation='POST /app/board/edit/'||s.ticket_id::text
+ JOIN actors a ON a.workspace_id=cr.workspace_id AND a.id=cr.actor_id
+ WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND (
+ (a.role='owner' AND cr.session_id IS NULL AND cr.operation='POST /app/board/edit/'||s.ticket_id::text)
+ OR (cr.session_id IS NOT NULL AND cr.operation='POST /remote/v1/manage/task/'||s.ticket_id::text))
  ORDER BY s.ticket_id,(s.canonical_json::json->'ticket'->>'task_version')::bigint DESC`
 
 // BoardLinks overlays explicit moves on the immutable import.
