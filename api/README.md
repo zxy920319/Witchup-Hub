@@ -1,5 +1,20 @@
 # Core HTTP contract
 
+## Project calendar over witchup manage
+
+Use kind `calendar` with optional item `object_id` and a fresh request_id
+for project-only rows including archived entries and local-preview delivery
+states. Requires calendar:read. Mutations require separate calendar:write,
+stable request_id for retries, item object_id and current row_version after creation.
+For create_entry/edit_entry send task with Kind, Title, Zone, Start, optional
+End, AllDay and Recurrence. Use RFC3339 Z as a civil time container and
+an explicit IANA Zone. cancel_entry archives the item.
+create_reminder takes task.Due as an RFC3339 instant and Occurrence for
+a materialized recurring slot. edit_reminder and cancel_reminder require
+task.Reminder and JobVersion from the pending job. Replacement atomically
+retires the old job (dead) and returns a new reminder ID. Preview delivery
+uses three attempts within 24 hours. No external notification is implied.
+
 [OpenAPI](openapi.json) describes the health endpoints, the project name preview and reusable v1 error and conditional-write components. The request URI selects the API version. A different version returns HTTP 404 with `UNSUPPORTED_API_VERSION` in the standard error envelope. Clients can report this error without retrying.
 
 Regenerate the checked-in Go client with `go generate ./internal/coreclient`. Run `go test ./...` to exercise the generated client against the live handler, including storage failure and unknown versions.
