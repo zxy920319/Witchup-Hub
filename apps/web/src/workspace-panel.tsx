@@ -353,6 +353,31 @@ export function WorkspacePanel({
                   csrf={csrf}
                   repository={activity?.repos[0]?.name}
                   onBound={() => void load(p.id)}
+                  onSpec={(title, url, id) => {
+                    change("");
+                    compare(0);
+                    expose("");
+                    warn("");
+                    edit({
+                      id: crypto.randomUUID(),
+                      kind: "spec",
+                      title: title.slice(0, 180),
+                      body: [
+                        t("## Existing delivery", "## 已有成果"),
+                        url,
+                        "#board?project=" + p.id + "&change=" + id,
+                        "",
+                        t("## Remaining work", "## 后续工作"),
+                        "",
+                        t("## Acceptance criteria", "## 验收条件"),
+                        "",
+                      ].join("\n"),
+                      archived: false,
+                      row_version: 0,
+                      published: null,
+                      revisions: [],
+                    });
+                  }}
                   disabled={dirty}
                   archived={p.archived}
                 />

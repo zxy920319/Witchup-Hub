@@ -22,6 +22,7 @@ export function ProjectChanges({
   repository,
   archived,
   onBound,
+  onSpec,
   disabled,
 }: {
   project: string;
@@ -29,6 +30,7 @@ export function ProjectChanges({
   repository?: string;
   archived: boolean;
   onBound: () => void;
+  onSpec: (title: string, url: string, id: string) => void;
   disabled: boolean;
 }) {
   const url = base + "/changes/" + encodeURIComponent(project);
@@ -213,6 +215,16 @@ export function ProjectChanges({
                     ? t("Closed without merge", "关闭未合并")
                     : t("Open", "尚未合并")}
             </summary>
+            {x.Status === "merged" && !archived && (
+              <button
+                disabled={disabled || busy}
+                onClick={() =>
+                  onSpec(x.Data.Title || "PR #" + x.Number, x.URL, x.ID)
+                }
+              >
+                {t("Draft spec from delivery", "从成果起草规格")}
+              </button>
+            )}
             <button
               onClick={() =>
                 void navigator.clipboard

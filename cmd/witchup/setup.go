@@ -46,7 +46,7 @@ func templates(p projectSetup) map[string]string {
 	if len(p.Principles) == 0 {
 		charter += "No charter adopted.\n"
 	}
-	return map[string]string{"PROJECT.md": "# " + p.Name + "\n\n" + p.Goal + "\n\n## Status\n\n## Run\n\n## Results\n\n## Limits\n\n## Next\n", "CHARTER.md": charter, "docs/CHANGELOG.md": "# Change Log\n\nExport merged deliveries from the project in Witchup.\n"}
+	return map[string]string{"PROJECT.md": "# " + p.Name + "\n\n" + p.Goal + "\n\n## Status\n\n## Run\n\n## Results\n\n## Limits\n\n## Next\n\n## Working agreements\n\nStart with the requested outcome. Brainstorming, specifications and tickets are optional unless requested. Keep linked ticket requirements and project permissions. When collaboration grows, link the original merged change and record each contribution separately. Verify results and report deployment independently.\n", "CHARTER.md": charter, "docs/CHANGELOG.md": "# Change Log\n\nExport merged deliveries from the project in Witchup.\n"}
 }
 func runTool(dir, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
