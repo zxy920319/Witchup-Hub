@@ -1,3 +1,4 @@
+import { ProjectCharter } from "./project-charter";
 import { suggestProject } from "./project-setup";
 import { ProjectChanges } from "./project-changes";
 import { useEffect, useRef, useState } from "react";
@@ -319,6 +320,14 @@ export function WorkspacePanel({
               {!!p.row_version && (
                 <>
                   <h3>{p.name}</h3>
+                  {!p.archived && (
+                    <ProjectCharter
+                      key={p.id}
+                      project={p.id}
+                      projects={projects}
+                      csrf={csrf}
+                    />
+                  )}
                   <p>{p.description || t("Goal not recorded", "目标未记录")}</p>
                 </>
               )}

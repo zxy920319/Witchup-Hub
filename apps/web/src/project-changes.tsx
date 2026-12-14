@@ -2,7 +2,9 @@ import { useEffect, useState, useRef } from "react";
 import { t } from "./pwa-language";
 import "./project-changes.css";
 
+import { DeliveryFacts, type Revision } from "./delivery-facts";
 type Change = {
+  Facts: Revision[];
   ID: string;
   Repo: number;
   Number: number;
@@ -126,7 +128,10 @@ export function ProjectChanges({
           <label>
             {repo
               ? t("GitHub pull request", "GitHub PR 链接")
-              : t("Connect a public GitHub repository", "连接 GitHub 公开仓库")}
+              : t(
+                  "GitHub owner/repository or authorized App id:123",
+                  "GitHub 仓库 owner/repo 或已授权的 App 仓库 id:123",
+                )}
             <input
               value={value}
               required
@@ -174,6 +179,9 @@ export function ProjectChanges({
             x.Data.Body,
             x.SHA,
             ...x.Notes.map((n) => n.Body),
+            ...x.Facts.map((r) =>
+              [r.Fact.Subject, r.Fact.Summary, r.Fact.Criterion].join(" "),
+            ),
           ]
             .join(" ")
             .toLowerCase()
@@ -233,6 +241,16 @@ export function ProjectChanges({
               )}
             </small>
             <pre>{x.Data.Body || t("Not recorded", "未记录")}</pre>
+            {x.Merged && (
+              <DeliveryFacts
+                row={x}
+                rows={items}
+                project={project}
+                save={save}
+                disabled={busy}
+                archived={archived}
+              />
+            )}
             {x.Notes.map((n, i) => (
               <div key={i}>
                 <small>

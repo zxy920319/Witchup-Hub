@@ -37,14 +37,20 @@ func SignedPull(secret, body []byte, signature string) (PRSource, error) {
 }
 
 // Select recently updated PRs, never treating a list response as proof of merge.
-func Recent(ctx context.Context, remote repository.Remote, since time.Time, visit func(PRSource) error) error {
+func (a *App) Recent(ctx context.Context, remote repository.Remote, since time.Time, visit func(PRSource) error) error {
 	if !remote.Valid() {
 		return ErrInvalid
 	}
 	for page := 1; page <= 100; page++ {
 		var pulls []Pull
 		path := fmt.Sprintf("repos/%s/pulls?state=all&sort=updated&direction=desc&per_page=50&page=%d", remote.FullName, page)
-		if err := public(ctx, path, &pulls); err != nil {
+		var err error
+		if a.Selected(remote.ID) {
+			err = a.get(ctx, remote.ID, path, &pulls)
+		} else {
+			err = public(ctx, path, &pulls)
+		}
+		if err != nil {
 			return err
 		}
 		for _, pr := range pulls {

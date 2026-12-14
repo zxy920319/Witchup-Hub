@@ -20,7 +20,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
-	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "complete": authority.ExecutionComplete}[action]
+	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "complete": authority.ExecutionComplete}[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -31,7 +31,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in remote.Request
-	if !readBody(w, r, &in) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && in.Ticket == uuid.Nil {
+	if !readBody(w, r, &in) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && action != "overview" && in.Ticket == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
@@ -83,6 +83,20 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	if action == "overview" {
+		o, e := s.overview(ctx, in.Project)
+		if e != nil {
+			w.WriteHeader(404)
+			return
+		}
+		out.Context, e = json.Marshal(o)
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		json.NewEncoder(w).Encode(out)
 		return
 	}
 	if action == "status" {

@@ -218,6 +218,69 @@ func TestDeliveryPostgres(t *testing.T) {
 	if after[0] != ids[0] || after[1] != ids[2] || after[2] != ids[1] {
 		t.Fatal(ids, after)
 	}
+	fact := changeFact{Kind: "link", Ticket: captureID, Summary: "Contribution", Coverage: "partial", Evidence: link}
+	record := func(id uuid.UUID) error {
+		raw, _ := json.Marshal(fact)
+		return server.recordFact(ctx, owner, panelCommand{Project: p, ID: id, Body: rows[0].ID.String(), Note: string(raw)})
+	}
+	linkID := uuid.New()
+	must(record(linkID))
+	must(record(linkID))
+	if record(uuid.New()) == nil {
+		t.Fatal("stale update")
+	}
+	fact.Kind = "unlink"
+	fact.Previous = linkID
+	must(record(uuid.New()))
+	fact.Kind = "link"
+	fact.Previous = uuid.Nil
+	fact.Ticket = uuid.New()
+	if record(uuid.New()) == nil {
+		t.Fatal("foreign ticket")
+	}
+	if !strings.Contains(get("md"), "Contribution") || !strings.Contains(get("md"), "unlink") {
+		t.Fatal("missing history")
+	}
+	doc := uuid.New()
+	_, err = pool.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,'spec','Charter','Principle')", ws, p, doc)
+	must(err)
+	_, err = q.Publish(ctx, db.PublishParams{WorkspaceID: ws, ProjectID: p, ID: doc, RowVersion: 1, ActorID: owner, ChangeNote: "initial"})
+	must(err)
+	raw, _ := json.Marshal(map[string]any{"Project": p, "Doc": doc, "Revision": 1})
+	adopt := panelCommand{ID: uuid.New(), Project: p, Body: string(raw), Note: "explicit opt-in"}
+	must(server.adopt(ctx, owner, adopt))
+	must(server.adopt(ctx, owner, adopt))
+	other := uuid.New()
+	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: other, ProjectKey: "SECOND", Name: "Other", DefaultTicketType: "general"})
+	must(err)
+	untouched, err := server.overview(ctx, other)
+	must(err)
+	if string(untouched.Principles) != "[]" {
+		t.Fatal("unrelated charter inherited")
+	}
+	adopt.Project = other
+	adopt.ID = uuid.New()
+	must(server.adopt(ctx, owner, adopt))
+	inherited, err := server.overview(ctx, other)
+	must(err)
+	if !strings.Contains(string(inherited.Principles), "inherited") || len(inherited.Recent) != 0 {
+		t.Fatal("incorrect project context")
+	}
+	o, err := server.overview(ctx, p)
+	must(err)
+	if len(o.Recent) != 1 || o.Recent[0].ID != rows[0].ID {
+		t.Fatal("overview mismatch")
+	}
+	if os.Getenv("WITCHUP_LIVE_PR74") == "yes" {
+		_, err = pool.Exec(ctx, "INSERT INTO delivery_sync(workspace_id,project_id,revision,cursor_at) VALUES($1,$2,1,'2026-12-14T10:19:00Z')", ws, p)
+		must(err)
+		must(server.syncProject(ctx, p))
+		must(server.reconcile(ctx, panelCommand{Project: p, ID: uuid.New()}))
+		out := get("md")
+		if strings.Count(out, "### [PR #74]") != 1 || !strings.Contains(out, "3ee298bf5c6ee173acc3f057593ca2b273fdf385") {
+			t.Fatal("missing verified PR #74")
+		}
+	}
 	_, err = provider.DownTo(ctx, 18)
 	must(err)
 	_, err = provider.Up(ctx)

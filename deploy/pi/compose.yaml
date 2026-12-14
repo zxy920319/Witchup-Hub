@@ -46,6 +46,7 @@ services:
     depends_on:
       db: {condition: service_healthy}
     environment:
+      WITCHUP_SYNC_PROJECT: ${WITCHUP_SYNC_PROJECT:-}
       WITCHUP_CORE_ADDR: 127.0.0.1:29457
       WITCHUP_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=witchup sslmode=disable pool_max_conns=8"
       WITCHUP_OWNER_PROJECT: ${PI_PROJECT:?explicit project UUID}

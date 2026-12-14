@@ -8,10 +8,59 @@ import (
 	"github.com/zxy920319/witchup/internal/adapters/githubapp"
 	"github.com/zxy920319/witchup/internal/core/repository"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 )
 
+// Only opt-in projects are reconciled. A failed pass never advances the cursor.
+func (s *ownerServer) syncProject(ctx context.Context, id uuid.UUID) error {
+	pool, ws := s.store.Pool, s.store.Workspace
+	var enabled bool
+	if err := pool.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2", ws, id).Scan(&enabled); err != nil || !enabled {
+		return pgx.ErrNoRows
+	}
+	rows, err := pool.Query(ctx, `SELECT i.delivery_id,i.github_id,i.full_name,i.pr FROM delivery_inbox i
+ JOIN (SELECT github_id FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1)b ON b.github_id=i.github_id
+ WHERE i.workspace_id=$1 AND i.completed_at IS NULL ORDER BY i.received_at LIMIT 20`, ws, id)
+	if err != nil {
+		return err
+	}
+	type item struct {
+		ID   uuid.UUID
+		Repo int64
+		Name string
+		PR   int64
+	}
+	entries, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+	if err != nil {
+		return err
+	}
+	for _, i := range entries {
+		src := githubapp.PRSource{Remote: repository.Remote{ID: i.Repo, FullName: i.Name}, Number: i.PR}
+		if err = s.ingest(ctx, i.ID, src, s.github.ReadPull); err != nil {
+			return err
+		}
+	}
+	return s.reconcile(ctx, panelCommand{Project: id, ID: uuid.New()})
+}
+func (s *ownerServer) followMerges(ctx context.Context, id uuid.UUID) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		task, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		err := s.syncProject(task, id)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("GitHub sync incomplete; retained previous cursor")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
 func (s *ownerServer) githubEvent(w http.ResponseWriter, r *http.Request) {
 	if len(s.hookKey) < 32 || r.Method != "POST" || !single(r, "X-GitHub-Event", "pull_request") || len(r.Header.Values("X-Hub-Signature-256")) != 1 {
 		w.WriteHeader(403)
@@ -28,7 +77,7 @@ func (s *ownerServer) githubEvent(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	if err = s.ingest(r.Context(), delivery, src, (*githubapp.App)(nil).ReadPull); err != nil {
+	if err = s.ingest(r.Context(), delivery, src, s.github.ReadPull); err != nil {
 		w.WriteHeader(503)
 		return
 	}
@@ -80,6 +129,13 @@ func (s *ownerServer) reconcile(ctx context.Context, c panelCommand) error {
 	if err := pool.QueryRow(ctx, activeBinding, ws, c.Project).Scan(&rev, &remote.ID, &remote.FullName); err != nil {
 		return err
 	}
+	if s.github != nil && s.github.Selected(remote.ID) {
+		current, e := s.github.Lookup(ctx, remote.ID)
+		if e != nil {
+			return e
+		}
+		remote.FullName = current.FullName
+	}
 	start := time.Now().UTC()
 	var since time.Time
 	// A new connection does not authorize an unbounded history import.
@@ -87,12 +143,12 @@ func (s *ownerServer) reconcile(ctx context.Context, c panelCommand) error {
  FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 AND revision=$3`, ws, c.Project, rev).Scan(&since); err != nil {
 		return err
 	}
-	err := githubapp.Recent(ctx, remote, since.Add(-10*time.Minute), func(src githubapp.PRSource) error {
+	err := s.github.Recent(ctx, remote, since.Add(-10*time.Minute), func(src githubapp.PRSource) error {
 		return s.importChange(ctx, uuid.Nil, panelCommand{Action: "import", Project: c.Project, ID: uuid.NewSHA1(c.ID, []byte(src.URL())), Body: src.URL()}, func(ctx context.Context, chosen githubapp.PRSource) (githubapp.Pull, error) {
 			if chosen.Remote.ID != src.Remote.ID {
 				return githubapp.Pull{}, githubapp.ErrInvalid
 			}
-			return (*githubapp.App)(nil).ReadPull(ctx, chosen)
+			return s.github.ReadPull(ctx, chosen)
 		})
 	})
 	if err != nil {

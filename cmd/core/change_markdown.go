@@ -34,6 +34,17 @@ func renderChanges(rows []changeRow) string {
 		block(c.Data.Head + " → " + c.Data.Base)
 		b.WriteString("检查、发布、部署与运行状态未独立核实。未说明的动机、取舍和后续事项均为未记录。\n\n#### PR 原文\n")
 		block(c.Data.Body)
+		for _, rev := range c.Facts {
+			f := rev.Fact
+			fmt.Fprintf(&b, "#### 来源记录 · %s · %s · %s · %s\n", f.Kind, rev.ID, rev.Actor, rev.At.UTC().Format(time.RFC3339))
+			if f.Kind == "link" || f.Kind == "unlink" {
+				fmt.Fprintf(&b, "Ticket %s · v%d\n", f.Ticket, f.Version)
+			}
+			if f.Kind == "rollback" {
+				fmt.Fprintf(&b, "[原交付](#change-%s)\n", f.Reverts)
+			}
+			block(strings.Join([]string{f.Subject, f.Criterion, f.Coverage, f.Environment, f.SHA, f.Summary, f.Evidence}, " · "))
+		}
 		for _, n := range c.Notes {
 			fmt.Fprintf(&b, "#### 补充说明 · %s · %s\n", n.At.UTC().Format(time.RFC3339), n.Actor)
 			block(n.Body)

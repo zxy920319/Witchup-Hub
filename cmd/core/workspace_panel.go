@@ -31,7 +31,20 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
 		var result []byte
 		var err error
-		if strings.HasPrefix(path, "/specs/") {
+		if strings.HasPrefix(path, "/overview/") {
+			id, parse := uuid.Parse(strings.TrimPrefix(path, "/overview/"))
+			if parse != nil {
+				w.WriteHeader(400)
+				return
+			}
+			o, e := s.overview(ctx, id)
+			if e != nil {
+				w.WriteHeader(404)
+				return
+			}
+			json.NewEncoder(w).Encode(o)
+			return
+		} else if strings.HasPrefix(path, "/specs/") {
 			id, parse := uuid.Parse(strings.TrimPrefix(path, "/specs/"))
 			if parse != nil {
 				w.WriteHeader(400)
@@ -111,7 +124,11 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		return
 	}
 	var err error
-	if c.Action == "sync" && c.ID != uuid.Nil {
+	if c.Action == "charter" {
+		err = s.adopt(ctx, owner, c)
+	} else if c.Action == "fact" {
+		err = s.recordFact(ctx, owner, c)
+	} else if c.Action == "sync" && c.ID != uuid.Nil {
 		err = s.reconcile(ctx, c)
 	} else if c.Action == "bind" || c.Action == "import" || c.Action == "annotate" {
 		err = s.writeChange(ctx, owner, c)

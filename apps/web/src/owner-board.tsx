@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import "./owner-board.css";
+import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
 import mark from "./assets/witchup.svg?raw";
 import { stages, unfinishedParents } from "./board-model";
@@ -1692,6 +1693,13 @@ export function OwnerBoard({
                 <h2>{t("Progress", "执行进度")}</h2>
                 <p>{current.Progress}</p>
               </>
+            )}
+            {!draft && (
+              <TicketContributions
+                key={"contributions-"+current.ID}
+                ticket={current.ID}
+                project={project}
+              />
             )}
             {!!current.Criteria?.length && (
               <section className="detail-review">

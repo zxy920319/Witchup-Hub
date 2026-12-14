@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/zxy920319/witchup/internal/adapters/githubapp"
 	"io"
 	"log/slog"
 	"net/http"
@@ -39,6 +40,7 @@ var ownerHTML []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	github       *githubapp.App
 	hookKey      []byte
 	tailnet      *tailnetOwner
 	app          *installedCalendar
