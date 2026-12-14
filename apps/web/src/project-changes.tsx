@@ -20,6 +20,7 @@ export function ProjectChanges({
   project,
   csrf,
   repository,
+  lastSync,
   archived,
   onBound,
   onSpec,
@@ -28,6 +29,7 @@ export function ProjectChanges({
   project: string;
   csrf: string;
   repository?: string;
+  lastSync?: string;
   archived: boolean;
   onBound: () => void;
   onSpec: (title: string, url: string, id: string) => void;
@@ -87,6 +89,7 @@ export function ProjectChanges({
         );
         return false;
       }
+      if (action === "sync") onBound();
       if (action === "bind") {
         setRepo(body);
         onBound();
@@ -122,7 +125,16 @@ export function ProjectChanges({
           {t("Export Markdown", "导出 Markdown")}
         </a>
       </header>
-      {repo && <small>GitHub · {repo}</small>}
+      {repo && (
+        <small>
+          GitHub · {repo} ·{" "}
+          {lastSync
+            ? t("Last successful sync", "最近同步成功") +
+              " " +
+              new Date(lastSync).toLocaleString()
+            : t("No successful sync recorded", "尚无成功同步记录")}
+        </small>
+      )}
       {repo && !archived && (
         <button
           disabled={disabled || busy}

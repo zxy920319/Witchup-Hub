@@ -61,7 +61,13 @@ type Activity = {
     bound: boolean;
     tickets: string[];
   }[];
-  repos: { name: string; branch: string; method: string; revision: number }[];
+  repos: {
+    success?: string;
+    name: string;
+    branch: string;
+    method: string;
+    revision: number;
+  }[];
   reports: Report[];
   feeds: { id: string; at: string }[];
   files: { id: string; type: string; sha: string; size: number }[];
@@ -365,6 +371,7 @@ export function WorkspacePanel({
                   project={p.id}
                   csrf={csrf}
                   repository={activity?.repos[0]?.name}
+                  lastSync={activity?.repos[0]?.success}
                   onBound={() => void load(p.id)}
                   onSpec={(title, url, id) => {
                     change("");

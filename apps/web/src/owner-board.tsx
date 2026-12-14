@@ -902,6 +902,13 @@ export function OwnerBoard({
           </div>
           <div className="actions">
             <button
+              className="change-shortcut"
+              disabled={!project || busy || offline || loading || !!title}
+              onClick={() => manage(true)}
+            >
+              {t("Change log", "交付记录")}
+            </button>
+            <button
               disabled={busy || offline || loading}
               onClick={() => reload((v) => v + 1)}
             >

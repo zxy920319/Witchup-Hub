@@ -68,7 +68,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
  LEFT JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.id)=(cs.workspace_id,cs.project_id,cs.binding_id)
  LEFT JOIN live_device_sessions live ON (live.workspace_id,live.project_id,live.id)=(cs.workspace_id,cs.project_id,cs.id)
  WHERE cs.workspace_id=$1 AND cs.project_id=$2),'[]'),
- 'repos',coalesce((SELECT json_agg(json_build_object('name',full_name,'branch',canonical_branch,'method',merge_method,'revision',revision) ORDER BY revision DESC) FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2),'[]'),
+ 'repos',coalesce((SELECT json_agg(json_build_object('success',(SELECT success_at FROM delivery_sync s WHERE s.workspace_id=b.workspace_id AND s.project_id=b.project_id AND s.revision=b.revision),'name',full_name,'branch',canonical_branch,'method',merge_method,'revision',revision) ORDER BY revision DESC) FROM active_repository_bindings b WHERE workspace_id=$1 AND project_id=$2),'[]'),
  'reports',coalesce((SELECT json_agg(json_build_object('id',id,'revision',revision,'title',report->>'title','body',report->>'body','at',recorded_at) ORDER BY recorded_at DESC) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2),'[]'),
  'feeds',coalesce((SELECT json_agg(json_build_object('id',id,'at',created_at) ORDER BY created_at DESC) FROM calendar_feeds WHERE workspace_id=$1 AND project_id=$2 AND owner_id=$3 AND revoked_at IS NULL),'[]'),
  'files',coalesce((SELECT json_agg(json_build_object('id',id,'type',media_type,'size',byte_length,'sha',sha256)) FROM legacy_attachments WHERE workspace_id=$1 AND project_id=$2),'[]'),

@@ -1106,3 +1106,8 @@
   background: #fff2de;
   padding: 12px;
 }
+
+.board-page .actions .change-shortcut { white-space: nowrap; }
+@media (max-width: 600px) {
+  .board-page .actions .change-shortcut { font-size: 12px; padding-inline: 5px; }
+}
