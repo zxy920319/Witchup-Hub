@@ -277,6 +277,19 @@ stored draft. Never resend its body as the change note. Re-read after success.
 Migration 00036 adds spec:publish. Revoke these grants before downgrade.
 Existing draft access does not confer publication rights.
 
+For remote board edits use `manage` with `kind: "task"`, a fresh request ID,
+the card ID as object_id and its current row_version (zero for creation).
+Send the full editable task including Title, Description, Priority and Tags.
+Set Move and Parent together for a child or send Move with a null Parent to
+return a leaf to the root. State accepts todo, backlog or cancelled. Archived
+is a boolean. Planning edits cannot reopen a closed ancestor. Preserve the
+original request on unknown delivery. On 409 refresh before another edit.
+
+History returns parent_id, archived and rank. For Placement use the ordered
+IDs from unfiltered history for the same parent and state as Expected, plus
+Anchor and After. Include the moving card in Expected. Placement leaves the
+task version unchanged. Re-read history after sorting.
+
 Require read. Optional project scopes are plan:write, spec:publish, claim, execution:start,
 execution:report, execution:complete, instruction:publish and review:write.
 Only an explicit project:create grants workspace project creation. It gives

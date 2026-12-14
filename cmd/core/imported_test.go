@@ -213,6 +213,64 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 	}
 
+	t.Run("headless board", func(t *testing.T) {
+		parent, a, b := uuid.New(), uuid.New(), uuid.New()
+		write := func(id uuid.UUID, version int64, extra map[string]any, status int) int64 {
+			extra["Title"] = "Headless " + id.String()
+			extra["Tags"] = []string{"Headless"}
+			body, err := json.Marshal(extra)
+			must(err)
+			req := remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: version, Task: body}
+			send("manage", reader, req, 403)
+			return send("manage", token, req, status).Version
+		}
+		read := func(id uuid.UUID, parent *uuid.UUID, version int64, state string, archived bool) {
+			var data struct {
+				Tasks []struct {
+					ID       uuid.UUID
+					Parent   *uuid.UUID `json:"parent_id"`
+					Version  int64
+					State    string
+					Archived bool
+				}
+			}
+			must(json.Unmarshal(send("history", token, remote.Request{Object: id}, 200).Context, &data))
+			if len(data.Tasks) != 1 {
+				t.Fatal("missing card")
+			}
+			card := data.Tasks[0]
+			if card.ID != id || card.Version != version || card.State != state || card.Archived != archived || (card.Parent == nil) != (parent == nil) || parent != nil && *card.Parent != *parent {
+				t.Fatalf("unexpected readback %+v", card)
+			}
+		}
+		vp := write(parent, 0, map[string]any{}, 200)
+		va := write(a, 0, map[string]any{"Move": true, "Parent": parent}, 200)
+		vb := write(b, 0, map[string]any{}, 200)
+		vb = write(b, vb, map[string]any{"Move": true, "Parent": parent}, 200)
+		read(b, &parent, vb, "todo", false)
+		write(parent, vp, map[string]any{"Move": true, "Parent": a}, 409)
+		write(a, va-1, map[string]any{"State": "cancelled"}, 409)
+		write(a, va, map[string]any{"State": "done"}, 400)
+		va = write(a, va, map[string]any{"Rank": 10}, 200)
+		order := map[string]any{"Placement": map[string]any{"Expected": []uuid.UUID{b, a}, "Anchor": b}}
+		if write(a, va, order, 200) != va {
+			t.Fatal("sort advanced version")
+		}
+		write(a, va, order, 409)
+		va = write(a, va, map[string]any{"Archived": true}, 200)
+		read(a, &parent, va, "todo", true)
+		va = write(a, va, map[string]any{"Archived": false}, 200)
+		va = write(a, va, map[string]any{"State": "cancelled"}, 200)
+		read(a, &parent, va, "cancelled", false)
+		va = write(a, va, map[string]any{"State": "todo", "Move": true}, 200)
+		read(a, nil, va, "todo", false)
+		// Owner creation may reopen a completed parent. A planning grant must not.
+		exec("UPDATE ticket_work SET state='done' WHERE project_id=$1 AND id=$2", p, parent)
+		write(uuid.New(), 0, map[string]any{"Move": true, "Parent": parent}, 409)
+		read(parent, nil, vp, "done", false)
+		exec("DELETE FROM board_positions WHERE project_id=$1", p)
+		exec("DELETE FROM owner_captures WHERE project_id=$1 AND id=ANY($2)", p, []uuid.UUID{parent, a, b})
+	})
 	send("manage", token, remote.Request{Kind: "approved", Object: uuid.New(), Key: uuid.New()}, 400)
 	before := send("context", token, remote.Request{Ticket: next}, 200)
 	send("claim", token, remote.Request{Ticket: next, Version: before.Version, Snapshot: *before.Snapshot, Key: uuid.New()}, 409)

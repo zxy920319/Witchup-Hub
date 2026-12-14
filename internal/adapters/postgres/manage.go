@@ -20,7 +20,14 @@ func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (js
  WHERE x.workspace_id=$1 AND x.project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR x.ticket_id=$4)),
  'records',(SELECT coalesce(json_agg(r ORDER BY created_at),'[]') FROM project_records r WHERE workspace_id=$1 AND project_id=$2 AND ($4::uuid='00000000-0000-0000-0000-000000000000'::uuid OR id=$4) AND kind<>'attachment' AND (recipient IS NULL OR recipient=$3 OR session_id=$3)),
  'documents',(SELECT coalesce(json_agg(d),'[]') FROM documents d WHERE workspace_id=$1 AND project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR id=$4)),
- 'tasks',(SELECT coalesce(json_agg(json_build_object('id',t.id,'version',t.row_version,'state',t.state,'title',coalesce(e.ticket->>'title',l.record->>'title',c.title))),'[]') FROM ticket_work t LEFT JOIN edits e ON e.ticket_id=t.id LEFT JOIN owner_captures c USING(workspace_id,project_id,id) LEFT JOIN legacy_records l ON l.workspace_id=$1 AND l.collection='tickets' AND l.source_id=t.id::text WHERE t.workspace_id=$1 AND t.project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR t.id=$4)),
+ 'tasks',(SELECT coalesce(json_agg(json_build_object(
+ 'id',w.id,'version',w.row_version,'state',w.state,'title',coalesce(ed.ticket->>'title',r.record->>'title',c.title),
+ 'parent_id',l.parent_ticket_id,'archived',coalesce((ed.ticket->>'board_archive')::boolean,false) OR coalesce((r.record->>'archived')::boolean,false),
+ 'rank',`+EffectiveRank+`) ORDER BY `+PositionOrder+`),'[]')
+ FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id LEFT JOIN board_links l ON l.ticket_id=w.id
+ LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
+ LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
+ `+PositionJoin+` WHERE w.workspace_id=$1 AND w.project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR w.id=$4)),
  'sessions',(SELECT coalesce(json_agg(json_build_object('id',id,'ended_at',ended_at)),'[]') FROM collaboration_sessions WHERE workspace_id=$1 AND project_id=$2))`, w, p, s, id).Scan(&raw)
 	return raw, err
 }
@@ -37,6 +44,7 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 	}
 	var err error
 	var reply Reply
+	advance := int64(1)
 	switch in.Kind {
 	case "publish_spec", "publish_instruction":
 		if v == 0 || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 || in.Title != "" || len(in.Task) != 0 {
@@ -52,8 +60,13 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 		_, err = q.Publish(ctx, PublishParams{WorkspaceID: w, ProjectID: p, ID: id, RowVersion: v, ActorID: c.ActorID, ChangeNote: in.Summary})
 	case "task":
 		var e BoardEdit
-		if json.Unmarshal(in.Task, &e) != nil || e.Archived != nil || e.Placement != nil || e.State != "" || e.Move || e.Parent != nil {
+		if json.Unmarshal(in.Task, &e) != nil {
 			return bad()
+		}
+		if e.Placement != nil {
+			if v == 0 || e.Archived != nil || e.State != "" || e.Plan != nil || e.Due != nil {
+				return bad()
+			}
 		}
 		e.ID, e.Project, e.Request, e.Version, e.Create = id, p, c.Key, max(1, v), v == 0
 		if !e.Valid() {
@@ -65,7 +78,11 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 			}
 			v = 1
 		}
-		reply, _, err = q.ApplyBoardEdit(ctx, w, e)
+		reply, _, err = q.applyBoardEdit(ctx, w, e, false)
+		if e.Placement != nil {
+			// Placement only changes presentation metadata.
+			advance = 0
+		}
 	case "spec", "instruction":
 		if in.Kind == "spec" && strings.TrimSpace(in.Title) == "" || in.Kind == "instruction" && in.Title != "" {
 			return bad()
@@ -111,6 +128,6 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 		return Reply{}, nil, err
 	}
 	reply.Status = 200
-	reply.Body, _ = json.Marshal(remote.Response{Session: s, State: in.Kind, Version: v + 1})
+	reply.Body, _ = json.Marshal(remote.Response{Session: s, State: in.Kind, Version: v + advance})
 	return reply, nil, nil
 }
