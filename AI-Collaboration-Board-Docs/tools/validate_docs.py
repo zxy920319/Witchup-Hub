@@ -5,6 +5,8 @@ import json
 import re
 import sys
 
+from build_docs import package_files
+
 ROOT = Path(__file__).resolve().parents[1]
 errors=[]
 def check(ok, message):
@@ -12,7 +14,7 @@ def check(ok, message):
 def load(name):
     return json.loads((ROOT/name).read_text(encoding='utf-8'))
 
-markdown=list(ROOT.rglob('*.md'))
+markdown=[p for p in package_files() if p.suffix == '.md']
 for path in markdown:
     text=path.read_text(encoding='utf-8')
     check(text.count('```')%2==0, 'Unbalanced code fence: '+str(path.relative_to(ROOT)))
@@ -129,7 +131,7 @@ if manifest_path.exists():
     manifest=load('package-manifest.json')
     records=manifest['files']
     listed={record['file'] for record in records}
-    actual={p.relative_to(ROOT).as_posix() for p in ROOT.rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix!='.pyc' and p.name!='package-manifest.json'}
+    actual={p.relative_to(ROOT).as_posix() for p in package_files() if p.name!='package-manifest.json'}
     check(len(listed)==len(records),'Duplicate manifest entries')
     check(listed==actual,'Manifest coverage mismatch: '+str(sorted(listed^actual)))
     check(manifest.get('counts')=={'requirements':len(requirements),'acceptance_cases':len(at),'implementation_tickets':len(tickets),'api_operations':len(machine_routes)},'Manifest counts mismatch')

@@ -391,8 +391,8 @@
     },
     {
       "file": "tools/build_docs.py",
-      "bytes": 4819,
-      "sha256": "8b2b789ea27a56ed7ff9619e1c72580a31fc026935daaa4db6dd9407738a78b4"
+      "bytes": 5004,
+      "sha256": "d978fc6091de3ec295e9faf458fb778c6cf1fc727640f20838a5d0108d10f260"
     },
     {
       "file": "tools/test_contract_audit.py",
@@ -401,8 +401,8 @@
     },
     {
       "file": "tools/validate_docs.py",
-      "bytes": 9404,
-      "sha256": "240a43d83f6716de20a7455822811b7028a82a13062a3dfdb7a40f3071bfd459"
+      "bytes": 9397,
+      "sha256": "c9b0d26e2600c11f951f37d1cb9f89785d381337af10f93095d2fcdd0229d1d6"
     }
   ]
 }
