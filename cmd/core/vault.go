@@ -117,14 +117,14 @@ func (s *ownerServer) vaultClient(w http.ResponseWriter, r *http.Request) {
 		Device  uuid.UUID
 		Project *uuid.UUID
 		Agents  []string
-		Events  []json.RawMessage
+		Events  []vaultEvent
 	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(token) != 43 || len(r.Header.Values("Authorization")) != 1 {
 		w.WriteHeader(401)
 		return
 	}
-	if !readBody(w, r, &in) || len(in.Agents) > 1 || len(in.Agents) == 1 && (in.Agents[0] != "codex" || in.Project == nil) {
+	if !readLimited(w, r, &in, 32768) || len(in.Events) > 50 || len(in.Agents) > 1 || len(in.Agents) == 1 && (in.Agents[0] != "codex" || in.Project == nil) {
 		w.WriteHeader(400)
 		return
 	}
@@ -150,7 +150,7 @@ func (s *ownerServer) vaultClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply := map[string]any{"device": in.Device, "ack": []string{}}
-	if len(in.Events) > 0 {
+	if vaultReceive(ctx, tx, ws, in.Device, in.Events, reply) != nil {
 		w.WriteHeader(409)
 		return
 	}

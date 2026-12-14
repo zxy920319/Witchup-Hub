@@ -159,10 +159,13 @@ func setOwnerCookie(w http.ResponseWriter, token string) {
 }
 
 func readBody(w http.ResponseWriter, r *http.Request, value any) bool {
+	return readLimited(w, r, value, 4096)
+}
+func readLimited(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
 	if !single(r, "Content-Type", "application/json") {
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	return dec.Decode(value) == nil && dec.Decode(new(any)) == io.EOF
 }
@@ -246,7 +249,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	boardRead := s.app != nil && r.Method == "GET" && (r.URL.Path == boardPath || strings.HasPrefix(r.URL.Path, boardPath+"/"))
-	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath || r.URL.Path == boardPath+"/edit" || r.URL.Path == boardPath+"/workspace" || r.URL.Path == boardPath+"/vault" || r.URL.Path == boardPath+"/vault/dispatch")
+	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath || r.URL.Path == boardPath+"/edit" || r.URL.Path == boardPath+"/workspace" || r.URL.Path == boardPath+"/vault" || r.URL.Path == boardPath+"/vault/dispatch" || r.URL.Path == boardPath+"/vault/control")
 	appRead := s.app != nil && r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/app/data/")
 	appWrite := s.app != nil && r.Method == "POST" && r.URL.Path == "/app/data"
 	route := r.Method + " " + r.URL.Path

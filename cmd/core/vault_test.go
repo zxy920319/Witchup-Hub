@@ -62,7 +62,9 @@ func TestVaultPostgres(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
 		w := httptest.NewRecorder()
-		if path == "dispatch" {
+		if path == "control" {
+			s.vaultHistory(w, r, owner)
+		} else if path == "dispatch" {
 			s.vaultDispatch(w, r, owner)
 		} else if path == "owner" {
 			s.vaultOwner(w, r, owner)
@@ -99,6 +101,62 @@ func TestVaultPostgres(t *testing.T) {
 	call("dispatch", "", order, 409)
 	order.File = "../secret"
 	call("dispatch", "", order, 400)
+	execID := request["id"].(string)
+	post := func(state string) vaultEvent {
+		return vaultEvent{uuid.New(), uuid.MustParse(execID), task, p, state, 1700000000}
+	}
+	batch := []vaultEvent{post("requested"), post("once"), post("starting"), post("running")}
+	sync["events"] = batch
+	for range 2 {
+		if len(call(vaultPath+"sync", token, sync, 200)["ack"].([]any)) != 4 {
+			t.Fatal("missing ack")
+		}
+	}
+	control := func(action string) {
+		call("control", "", map[string]string{"id": execID, "action": action}, 200)
+		if call(vaultPath+"sync", token, sync, 200)[action] != execID {
+			t.Fatal("control not delivered")
+		}
+	}
+	control("pause")
+	sync["events"] = []vaultEvent{post("paused")}
+	call(vaultPath+"sync", token, sync, 200)
+	control("resume")
+	sync["events"] = []vaultEvent{post("running")}
+	call(vaultPath+"sync", token, sync, 200)
+	control("stop")
+	sync["events"] = []vaultEvent{post("residual")}
+	call(vaultPath+"sync", token, sync, 200)
+	history := func(expected string, count int) {
+		w := httptest.NewRecorder()
+		s.board(w, httptest.NewRequest("GET", boardPath+"/vault/history/"+task.String(), nil), owner)
+		var runs []struct {
+			State  string
+			Events []any
+		}
+		must(json.Unmarshal(w.Body.Bytes(), &runs))
+		if len(runs) != 1 || runs[0].State != expected || len(runs[0].Events) != count {
+			t.Fatal("invalid timeline", w.Code, runs)
+		}
+	}
+	history("residual", 7)
+	control("stop")
+	sync["events"] = []vaultEvent{post("stopped")}
+	call(vaultPath+"sync", token, sync, 200)
+	history("stopped", 8)
+	bad := post("finished")
+	bad.Task = uuid.New()
+	sync["events"] = []vaultEvent{bad}
+	call(vaultPath+"sync", token, sync, 409)
+	for _, state := range []string{"denied", "finished"} {
+		order.ID = uuid.New()
+		order.File = "README.md"
+		call("dispatch", "", order, 200)
+		execID = order.ID.String()
+		sync["events"] = []vaultEvent{post(state)}
+		call(vaultPath+"sync", token, sync, 200)
+	}
+
 	call("owner", "", map[string]any{"device": device, "action": "revoke"}, 200)
 	call(vaultPath+"sync", token, sync, 410)
 }

@@ -1,3 +1,4 @@
+import { History } from "./vault-history";
 import { useEffect, useState, useRef } from "react";
 import { Device, vaultAPI } from "./vault";
 import { t } from "./pwa-language";
@@ -146,6 +147,7 @@ export function VaultTask({ csrf, project, task, title }: TaskProps) {
         </form>
       )}
       <p role="status">{message}</p>
+      <History task={task} csrf={csrf} />
     </details>
   );
 }

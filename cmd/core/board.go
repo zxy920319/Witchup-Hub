@@ -42,6 +42,10 @@ type boardCard struct {
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, workspace := r.Context(), s.store.Pool, s.store.Workspace
 	w.Header().Set("Content-Type", "application/json")
+	if (r.Method == "POST" && r.URL.Path == boardPath+"/vault/control") || (r.Method == "GET" && strings.HasPrefix(r.URL.Path, boardPath+"/vault/history/")) {
+		s.vaultHistory(w, r, owner)
+		return
+	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/vault/dispatch" {
 		s.vaultDispatch(w, r, owner)
 		return
