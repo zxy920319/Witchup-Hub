@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
-const browser = await chromium.launch({ channel: "msedge", headless: true });
+const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome", headless: true });
 const errors = [];
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 async function open(width) {

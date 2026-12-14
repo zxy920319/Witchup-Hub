@@ -1,20 +1,16 @@
-Current authorized work: [后台与 Codex CLI 第一阶段实施及验收缺口](implementation-records/2026-12-09-background-codex-cli.md) (AICOLLABORATION-037; draft delivery, not accepted). Current requirements remain in Witchup.
-
-Current ticket closeout is [32 done](implementation-records/2026-12-08-ticket-closeout.md). The following archived-round boundaries are historical.
-
 # Documentation map
 
-[外部会话登录与身份核对](external-agent-login.zh-CN.md) describes the external participant CLI login and status workflow.
+Current development starts with [Witchup Hub](../README.md), [Core and deployment contracts](../api/README.md), and [remote CLI access](external-agent-login.zh-CN.md). Current published requirements and task records live in Witchup.
 
-This round is [archived and stopped](implementation-records/2026-12-07-round-archive.md).
+## Historical product records
 
-Current execution boundary: [2026-12-07全项目范围冻结与归档](implementation-records/2026-12-07-scope-freeze-and-archive.md). All existing tickets are frozen against scope expansion; no new ticket or feature work. Finish only this round's verification and archive, then stop. Later features require a new explicit user instruction.
+The sections below describe prior releases and decisions. Resolve archived code, prototype and evidence paths in the [pre-retirement tree](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final). Earlier execution boundaries apply to the historical rounds they describe.
 
-## Read current sources first
+## Desktop baseline sources
 
 1. Root [PRODUCT.md](../PRODUCT.md) explains the current product boundaries.
    The [2026-12-01 local application and session design](2026-12-01-local-session-design.md) records the confirmed double-click installer, embedded Codex conversation and user-triggered continuation of the same AI session. These directions supersede historical hosted-service prerequisites; their implementation and remaining acceptance are tracked in the current ticket ledger and scope-freeze record.
-2. Root [DESIGN.md](../DESIGN.md), the [prototype README](../prototypes/collaboration-hifi/README.md), [screens](../prototypes/collaboration-hifi/SCREENS.md) and [interactions](../prototypes/collaboration-hifi/INTERACTIONS.md) describe the latest UI. Projects and nested boards use To do / In progress / Done; retrospective work remains attached to its source and indexed as documents.
+2. Root [DESIGN.md](../DESIGN.md), the [prototype README](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final/prototypes/collaboration-hifi/README.md), [screens](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final/prototypes/collaboration-hifi/SCREENS.md) and [interactions](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final/prototypes/collaboration-hifi/INTERACTIONS.md) describe the archived desktop UI. Projects and nested boards use To do / In progress / Done; retrospective work remains attached to its source and indexed as documents.
 3. [ADR-0006](../AI-Collaboration-Board-Docs/docs/adr/0006-scoped-retrospective-documents.md) and [ADR-0007](../AI-Collaboration-Board-Docs/docs/adr/0007-platform-project-instruction-authority.md) amend earlier retrospective and instruction-authority assumptions.
 4. The [MVP source](../AI-Collaboration-Board-Docs/docs/15-collaboration-mvp.md), [UX design](superpowers/specs/2026-11-30-collaboration-workspace-ux-design.md), [architecture](../AI-Collaboration-Board-Docs/docs/06-architecture.md) and historical specification package supply the full context. Read older conflicting details as history, not as overrides of newer decisions.
 
@@ -34,7 +30,7 @@ See the [implementation plan](superpowers/plans/2026-11-30-repository-foundation
 
 ## 2026-12-01 执行进展
 
-[DEV-21/23实证与依赖记录](2026-12-01-dev21-dev23-evidence.md)及[DEV-22/项目后端报告](../experiments/dev-22/README.md)记录本轮真实执行。干净机验证按用户要求跳过；本地SQLite与项目服务已运行，完整产品UI、安装整合和provider业务连接仍未完成。
+[DEV-21/23实证与依赖记录](2026-12-01-dev21-dev23-evidence.md)及[DEV-22/项目后端报告](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final/experiments/dev-22/README.md)记录本轮真实执行。干净机验证按用户要求跳过；本地SQLite与项目服务已运行，完整产品UI、安装整合和provider业务连接仍未完成。
 
 Projects、嵌套卡与owner任务准备已连接实际SQLite；运行 `npm run dev` 打开原生入口。实际运行状态与未完成验收见[当前证据](2026-12-01-dev21-dev23-evidence.md)。
 

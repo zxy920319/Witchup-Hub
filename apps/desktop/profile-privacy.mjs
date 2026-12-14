@@ -1,9 +1,0 @@
-import {lstatSync,readFileSync,realpathSync,mkdirSync,existsSync,writeFileSync,renameSync,unlinkSync,openSync,fsyncSync,closeSync} from 'node:fs';
-import {resolve,join} from 'node:path';
-import {randomUUID} from 'node:crypto';
-/** Fixed preferences only, before launching this app's private browser profile. */
-export function disableProfilePasswordSaving(directory){
- const root=resolve(directory),marker=join(root,'.acb-data');if(!existsSync(marker)||lstatSync(root).isSymbolicLink()||realpathSync(root).toLowerCase()!==root.toLowerCase()||!lstatSync(marker).isFile()||lstatSync(marker).isSymbolicLink()||readFileSync(marker,'utf8')!=='AI-Collaboration-Board local data\n')throw Error('UNMANAGED_BROWSER_PROFILE');
- const folder=join(root,'Default');mkdirSync(folder,{recursive:true,mode:0o700});if(lstatSync(folder).isSymbolicLink()||realpathSync(folder).toLowerCase()!==folder.toLowerCase())throw Error('UNMANAGED_BROWSER_PROFILE');const target=join(folder,'Preferences');let settings={};if(existsSync(target)){const info=lstatSync(target);if(!info.isFile()||info.isSymbolicLink()||info.size>4*1024*1024)throw Error('INVALID_BROWSER_PREFERENCES');settings=JSON.parse(readFileSync(target,'utf8'));if(!settings||typeof settings!=='object'||Array.isArray(settings)||settings.profile&&typeof settings.profile!=='object')throw Error('INVALID_BROWSER_PREFERENCES');}
- settings.credentials_enable_service=false;settings.credentials_enable_autosignin=false;settings.profile={...settings.profile,password_manager_enabled:false};const temporary=join(folder,'acb-preferences-'+randomUUID()+'.tmp');try{const fd=openSync(temporary,'wx',0o600);try{writeFileSync(fd,JSON.stringify(settings));fsyncSync(fd);}finally{closeSync(fd);}renameSync(temporary,target);}finally{if(existsSync(temporary))unlinkSync(temporary);}
-}

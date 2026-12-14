@@ -3,10 +3,10 @@ import {cancelledRuns,historicalClaims,offlineLimit} from '../../internal/adapte
 import {containsCredential} from '../../internal/adapters/legacy/credential-scan.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
-import {migrations} from '../../apps/api/src/local/store.ts';
-import {readExportSnapshot, exportBundle, validateExportImages} from '../../apps/api/src/local/export-read.ts';
-import {validateImportGraph} from '../../apps/api/src/local/import-graph.ts';
-import {exportTableInventory} from '../../apps/api/src/local/export-inventory.ts';
+import {migrations} from '../../internal/adapters/legacy/sqlite/store.ts';
+import {readExportSnapshot, exportBundle, validateExportImages} from '../../internal/adapters/legacy/sqlite/export-read.ts';
+import {validateImportGraph} from '../../internal/adapters/legacy/sqlite/import-graph.ts';
+import {exportTableInventory} from '../../internal/adapters/legacy/sqlite/export-inventory.ts';
 
 function snapshot(path, projectId) {
   if (projectId !== undefined && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(projectId)) throw Error('project');

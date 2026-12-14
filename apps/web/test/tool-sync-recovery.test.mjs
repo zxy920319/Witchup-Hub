@@ -1,8 +1,0 @@
-import assert from 'node:assert/strict';
-import {test} from 'node:test';
-import {matchingToolIntent,validToolIntent} from '../src/tool-sync-recovery.js';
-const id='12345678-1234-4234-8234-123456789012',session='12345678-1234-4234-8234-123456789013',key='12345678-1234-4234-8234-123456789014',entry='12345678-1234-4234-8234-123456789015';
-const intent={id,etag:'"v2"',project_id:id,session_id:session,operation_key:key,manifest_revision:2,entries:[{id:entry,kind:'skill',name:'Original <pin>',version:'1.0',source:'https://example.com/skill',content_sha256:'a'.repeat(64)}],state:'unknown',created_at:'2026-12-07T12:00:00Z',updated_at:'2026-12-07T12:00:01Z',sync_result:null,error_code:'TOOL_SYNC_UNKNOWN'};
-const operation={path:`/projects/${id}/tools/sync`,key,body:JSON.stringify({session_id:session,manifest_revision:2,entry_ids:[entry],authorization:'owner_once'})};
-test('recovery matches the original project/session/key/revision/selection without mutating its pin snapshot',()=>{const before=JSON.stringify(intent);assert.equal(validToolIntent(intent),true);assert.equal(matchingToolIntent(operation,[intent]),intent);for(const patch of [{project_id:session},{session_id:id},{operation_key:entry},{manifest_revision:3},{entries:[]}])assert.equal(matchingToolIntent(operation,[{...intent,...patch}]),null);assert.equal(JSON.stringify(intent),before);});
-test('malformed or unsupported reconciliation results never authorize a new installation',()=>{for(const patch of [{state:'ready'},{sync_result:{}},{state:'completed',sync_result:null},{entries:[{...intent.entries[0],content_sha256:'invalid'}]},{etag:null},{id:'bad'},{error_code:[] }])assert.equal(validToolIntent({...intent,...patch}),false);assert.equal(validToolIntent(null),false);});

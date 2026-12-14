@@ -2,82 +2,39 @@
 
 # Witchup Hub
 
-A human-guided workspace for coordinating multiple external AI sessions: shared instructions, specifications, task ownership, decisions, evidence and retrospectives. The platform records collaboration and supports explicit user-triggered native Codex operations; it does not autonomously schedule agents.
+Witchup keeps project decisions, tasks and delivery evidence together. The Go service stores durable state in PostgreSQL. The React PWA is served by Core. Windows agents use the Go CLI.
 
-**Status: working local development app.** Projects, classification trees, nested cards, SQLite persistence, owner pairing, durable private drafts, task preparation, published Specs/Instructions, authenticated sessions, authoritative context snapshots, versioned tool requirements, atomic execution ownership, accepted results, explicit parent closure independent review/delivery provenance, source-linked retrospectives, owner-reviewed candidates and confirmed improvement tickets are implemented. Embedded Codex conversation/provider events and production packaging remain in development. See the [current development snapshot](docs/2026-12-03-development-snapshot.md) and [initial evidence record](docs/2026-12-01-dev21-dev23-evidence.md).
+## Develop
 
-**Product direction, 2026-12-01:** double-click local installation and embedded Codex conversation. The installer and protocol experiments have actual evidence; the independent clean Windows machine test was skipped at the user's request and remains unverified.
-
-## Start locally
-
-Requires Windows, Node.js 24 or 26, npm, installed Microsoft Edge or Google Chrome, and Python 3 for documentation checks.
+Use Go 1.26.8, Node.js 24 or 26, and Python 3.
 
 ```sh
 npm ci --ignore-scripts
+npm run check
 npm run dev
 ```
 
-The native launcher builds the app, starts a private SQLite service on a random loopback port, pairs its private browser context and opens Projects. It keeps drafts in the owner's application data directory. No database or Docker installation is required. Closing the workbench stops its service; an unexpected service exit closes the browser context.
+With no owner configuration the development server exposes a memory-backed preview at `127.0.0.1:8080`. Check `/api/v1/health/ready`. See [Core configuration](api/README.md) for owner mode, HTTPS and database settings. The [Pi build](deploy/pi/build.sh) packages the Go binary and [PWA](apps/web/README.md).
 
-To inspect the preserved visual prototype separately:
+- [CLI and native session access](docs/external-agent-login.zh-CN.md)
+- [Project guidance and historical records](docs/README.md)
+- [Offline SQLite migration](cmd/legacy-import/README.md)
+- [Isolated Hub database restore](deploy/pi/workspace-transfer.sh)
+- [Pi recovery including private files](deploy/pi/recovery.sh)
 
-```sh
-npm run dev:reference -w @witchup/web
-```
+## Verification
 
-The prototype remains an independent in-memory design reference. `npm run dev:api` is a private-stdin bootstrap service entry, intended for the launcher rather than a standalone authenticated browser session. Historical PostgreSQL Compose files are retained as infrastructure history; they are not prerequisites for this app.
+`npm run check` builds the PWA and Go packages, runs Go, web, migration and MagicMirror tests, then checks the historical specification. Integration cases opt in. Use a disposable PostgreSQL 17 database via `WITCHUP_TEST_POSTGRES`. See [CI](.github/workflows/go-core.yml) for browser, migration and restore flags. The Windows remote CLI test runs with Docker Linux containers and `WITCHUP_TEST_REMOTE=1`.
 
-## Go Core development preview
+## Reference the former desktop product
 
-Run the headless health skeleton with Go 1.26.8.
-
-```sh
-go run ./cmd/core
-go test ./...
-```
-
-The service defaults to `127.0.0.1:8080`. Set `WITCHUP_CORE_ADDR` to a loopback IP and port to override it. Port `0` selects a free port, which is printed on startup. The endpoints are `/api/v1/health/live` and `/api/v1/health/ready`. Readiness probes a process-local memory fixture. The preview has no database connection or launcher dependency.
-
-## Documentation and design
-
-- [witchup brand assets and compatibility](docs/branding.md)
-
-- [Documentation map and source precedence](docs/README.md)
-- [Product boundaries](PRODUCT.md) and [visual design system](DESIGN.md)
-- [Current MVP source](AI-Collaboration-Board-Docs/docs/15-collaboration-mvp.md)
-- [Full specification reading copy](AI-Collaboration-Board-Docs/FULL-SPEC.md)
-- [ADR decisions](AI-Collaboration-Board-Docs/docs/adr/) and [32 development tickets](AI-Collaboration-Board-Docs/docs/tickets/)
-- [High-fidelity prototype guide](prototypes/collaboration-hifi/README.md), [screens](prototypes/collaboration-hifi/SCREENS.md), [interactions](prototypes/collaboration-hifi/INTERACTIONS.md)
-- [Foundation scope and verification](docs/foundation-status.md)
-
-The 0.14 specification reconciles the earlier tickets and API with the local application decisions. Development follows the machine-readable ticket dependencies and evidence gates; existing infrastructure and the prototype are not treated as completed product features. Earlier four-column, hosted-registration and competing knowledge-authority descriptions are superseded history.
-
-## Layout and checks
-
-```text
-apps/api/                      TypeScript Fastify local API, SQLite and owner authorization
-apps/web/                      Production Projects, nested boards and durable draft UI
-apps/desktop/                  Private native launcher and browser lifecycle
-packages/contracts/            Infrastructure types; future generated business contracts
-AI-Collaboration-Board-Docs/   PRD, specifications, ADRs, draft tickets, contracts and tooling
-docs/                          Current design decisions and foundation records
-prototypes/                    Preserved high-fidelity visual reference
-experiments/                   Earlier low-fidelity and local hook experiments
-```
+[witchup-legacy-final](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final) preserves the complete tree at `9a44915`, including the Node API, Electron installer, CLI, design prototypes and historical tests. Inspect files without changing branches.
 
 ```sh
-npm run check
-npm run docs:build
-npm run docs:check
+git fetch origin tag witchup-legacy-final
+git show witchup-legacy-final:apps/api/src/local/store.ts
+git ls-tree -r --name-only witchup-legacy-final -- apps/desktop
+git grep -n "parent_ticket_id" witchup-legacy-final -- apps/api/src
 ```
 
-`check` runs type checking, HTTP/configuration tests, builds and documentation validation. CI is configured to repeat these Windows-native checks on Node24 and26; remote CI execution is not claimed by local test results. The production UI currently uses native HTML/CSS/JavaScript modules and the approved visual assets; the design prototype is preserved separately. The React baseline remains a future implementation decision, not a claim that React is already present.
-
-MIT licensed. Third-party fonts, icons and photographs retain their own licenses; see [attribution](THIRD_PARTY_NOTICES.md). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
-
-
-### Local AI headless access
-
-Authorize the local AI for a project in Witchup, then run `witchup --profile local-ai login` once and enter the **AI tool credential** in the hidden prompt. The Windows CLI encrypts the authorization using DPAPI. Reuse `witchup --profile local-ai status` and other commands across conversations and process restarts; no session registration or manual pairing is needed. Witchup must be running to serve its local API; no browser interaction is needed for subsequent CLI calls.
-
-The CLI automatically uses native session IDs from `CODEX_THREAD_ID`, `CLAUDE_CODE_SESSION_ID`, `GEMINI_SESSION_ID` or `DSH_SESSION_ID`, or `WITCHUP_SESSION_ID` supplied by an adapter. Without one it uses a stable profile default binding. `WITCHUP_PROJECT` selects a project when the authorization has multiple grants. Native IDs keep audit and pending command state separate; unavailable native IDs share the default binding. New AI authorizations remain valid until revoked; existing authorizations retain their original expiry. Existing session-only profiles remain supported; reconfigure them once with an AI tool credential to enable automatic binding across conversations.
+Use current Witchup instructions for behavior. Keep the archived code available for design comparisons and migration investigation. The tag contains tracked files only. Installed databases, credentials and user files stay on their original machines.

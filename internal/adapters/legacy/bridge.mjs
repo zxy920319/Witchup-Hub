@@ -4,11 +4,11 @@ import {containsCredential} from './credential-scan.mjs';
 import {cancelledRuns,historicalClaims,migrationSchemas,offlineLimit} from './migration-history.mjs';
 import Fastify from 'fastify';
 import {readFileSync} from 'node:fs';
-import {CommandError} from '../../../apps/api/src/local/commands.ts';
-import {exportSchemas} from '../../../apps/api/src/local/export-schema.ts';
-import {validateImportGraph} from '../../../apps/api/src/local/import-graph.ts';
-import {projectMarkdown} from '../../../apps/api/src/local/export-project.ts';
-import {validateImage} from '../../../apps/api/src/local/image.ts';
+import {CommandError} from './sqlite/commands.ts';
+import {exportSchemas} from './sqlite/export-schema.ts';
+import {validateImportGraph} from './sqlite/import-graph.ts';
+import {projectMarkdown} from './sqlite/export-project.ts';
+import {validateImage} from './sqlite/image.ts';
 
 const raw = readFileSync(0);
 const mode = process.argv[2];

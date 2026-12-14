@@ -1,0 +1,9 @@
+{
+  "name": "@witchup/legacy-codec",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "fastify": "5.12.8",
+    "sharp": "0.35.6"
+  }
+}

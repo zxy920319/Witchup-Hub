@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import Fastify from 'fastify';
-import {exportSchemas} from '../../../apps/api/src/local/export-schema.ts';
-import {derivedAssignments} from '../../../apps/api/src/local/export-derived.ts';
+import {exportSchemas} from './sqlite/export-schema.ts';
+import {derivedAssignments} from './sqlite/export-derived.ts';
 import {historicalClaims, migrationSchemas} from './migration-history.mjs';
 
 function example() {

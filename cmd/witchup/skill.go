@@ -70,7 +70,7 @@ profile. Never print or request credentials. Read witchup context before claimin
 a ticket. Confirm the scope, dependencies and workspace with the owner as needed.
 `
 
-const skillCurrent = skillV1 + `
+const skillV2 = skillV1 + `
 Pass one JSON object on stdin. For context provide ticket_id. For claim include
 the same ticket_id plus snapshot_id and row_version from context and a fresh
 request_id UUID. Claim only establishes assignment. Use start with updated
@@ -79,6 +79,16 @@ the workspace. Confirm the active execution before modifying files. Use report
 with ticket_id, snapshot_id, execution_id, current row_version, summary and a
 new request_id. Progress does not close work. Retry uncertain writes with the
 original ID and payload. On conflict reread context. On revoked access stop.
+`
+
+const skillCurrent = skillV2 + `
+For project planning use overview and history. Use manage only with plan:write.
+Read context again after claim and after a handoff or retarget. Use block for
+an actual blocker and ack after reviewing changed requirements. Submit complete
+with evidence keyed by acceptance ID. For repository work verify pushed commits
+and a merged PR on the effective target, then include merges with pr, head,
+result and contribution. Read context again to verify completion. Keep local
+desktop tickets in their original system until the owner migrates them.
 `
 
 var modified = errors.New("unmanaged or modified Skill preserved")
@@ -124,7 +134,7 @@ func manageSkill(home, action string, w io.Writer) error {
 			_, err = fmt.Fprintln(w, "already current")
 			return err
 		}
-		if action != "update" || !bytes.Equal(data, []byte(skillV1)) {
+		if action != "update" || (!bytes.Equal(data, []byte(skillV1)) && !bytes.Equal(data, []byte(skillV2))) {
 			return modified
 		}
 		// Move aside before exclusive creation. A concurrent editor's changes
