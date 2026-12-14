@@ -29,6 +29,7 @@ export async function testApp(browser, origin, password) {
   await page.getByRole("button", { name: "Menu" }).click();
   await page.getByText("Projects & documents").click();
   const panel = page.locator(".workspace-panel");
+  await panel.getByText("Archive project").waitFor();
   await panel.getByText("＋ New project").click();
   await panel.getByLabel("Start with one sentence").fill("Sample project");
   assert.equal(await panel.getByLabel("Project key").inputValue(), "SP");

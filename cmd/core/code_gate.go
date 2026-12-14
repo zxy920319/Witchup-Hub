@@ -48,13 +48,16 @@ func (s *ownerServer) codeGate(ctx context.Context, q *db.Queries, t db.RemoteCo
 		if err != nil {
 			return nil, err
 		}
-		if e.SessionID != sid || e.TicketID != t.ID || e.SnapshotID != in.Snapshot || e.State != "active" || !r.Check(in.Summary, in.Evidence) || len(in.Merges) == 0 || len(in.Merges) > 10 {
+		if e.SessionID != sid || e.TicketID != t.ID || e.State != "active" || !r.Check(in.Summary, in.Evidence) || len(in.Merges) == 0 || len(in.Merges) > 10 {
 			return nil, db.ErrInvalidCommand
+		}
+		if _, err = q.CheckRun(ctx, t, sid, in.Execution, in.Snapshot); err != nil {
+			return nil, err
 		}
 		raw = e.WorkspaceReport
 	}
 	var c codeCheckout
-	if json.Unmarshal(raw, &c) != nil || c.Repo != b.Remote.ID || c.Branch != branch || c.Target != target || !shaPattern.MatchString(c.Base) || strings.Trim(c.Base, "0") == "" || strings.TrimSpace(c.Path) == "" || c.Dirty == nil || *c.Dirty {
+	if json.Unmarshal(raw, &c) != nil || c.Repo != b.Remote.ID || c.Branch != branch || action == "start" && c.Target != target || !shaPattern.MatchString(c.Base) || strings.Trim(c.Base, "0") == "" || strings.TrimSpace(c.Path) == "" || c.Dirty == nil || *c.Dirty {
 		return nil, db.ErrInvalidCommand
 	}
 	if action == "start" {

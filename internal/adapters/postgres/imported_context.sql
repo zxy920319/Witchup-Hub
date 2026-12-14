@@ -42,9 +42,9 @@ WITH RECURSIVE edits AS (/*board_edits*/), board_links AS (/*board_links*/), lin
 )
 SELECT w.state,w.row_version,
  json_build_object(
- 'ticket',coalesce(a.edited,json_build_object('id',w.id,'project_id',w.project_id,'key',a.t->>'key',
+ 'ticket',(SELECT CASE WHEN change.target IS NULL THEN original ELSE jsonb_set(original::jsonb,'{target_branch}',to_jsonb(change.target))::json END FROM (SELECT coalesce(a.edited,json_build_object('id',w.id,'project_id',w.project_id,'key',a.t->>'key',
  'title',a.t->>'title','type',a.t->>'type','task_version',a.t->'task_version',
- 'completion_gate',a.t->>'completion_gate','definition',a.t->'definition','work_branch',a.t->'work_branch')),
+ 'completion_gate',a.t->>'completion_gate','definition',a.t->'definition','work_branch',a.t->'work_branch')) original) source LEFT JOIN LATERAL (SELECT target FROM run_events WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND target IS NOT NULL ORDER BY version DESC LIMIT 1) change ON true),
  'ancestors',coalesce((SELECT json_agg(json_build_object('ticket_id',t->>'id','definition',t->'definition',
  'task_version',t->'task_version') ORDER BY depth DESC) FROM cards WHERE depth>0),'[]'::json),
  'instruction',(SELECT row_to_json(i) FROM published i WHERE kind='instruction'),

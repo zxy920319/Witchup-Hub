@@ -1,0 +1,7 @@
+# Remote execution changes
+
+Use the usual v1 ticket, snapshot, version, execution and request identifiers and a nonempty summary on stdin. Reread context after each operation. The Hub preserves the original workspace report and every decision in board activity.
+
+- block requires execution:report. resume and ack require execution:start. A changed snapshot requires explicit ack after review.
+- retarget requires plan:write on the executing session. Supply target_branch and explain the change in summary. Read context, then ack the new snapshot. The old branch no longer counts for delivery.
+- handoff requires execution:start. Supply recipient_session_id of a different live project session. The old run ends permanently. The recipient reads context and starts with its own grant and checkout.

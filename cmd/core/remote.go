@@ -20,7 +20,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
-	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "complete": authority.ExecutionComplete}[action]
+	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart, "handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete}[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -169,6 +169,18 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal([]byte(current.CanonicalJson), &requirements) != nil {
 			return db.Reply{}, nil, db.ErrInvalidCommand
 		}
+		switch action {
+		case "block", "resume", "handoff", "ack", "retarget":
+			state, err := q.ControlRun(ctx, target, sid, action, in, requirements)
+			if err != nil {
+				return db.Reply{}, nil, err
+			}
+			out.State = state
+			out.Version++
+			out.Snapshot = nil
+			body, err := json.Marshal(out)
+			return db.Reply{Status: 200, Body: body}, nil, err
+		}
 		if requirements.Ready != nil && (!*requirements.Ready || (!requirements.Leaf && action != "complete")) {
 			return db.Reply{}, nil, pgx.ErrNoRows
 		}
@@ -215,7 +227,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			if in.Execution == uuid.Nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 {
 				return db.Reply{}, nil, db.ErrInvalidCommand
 			}
-			_, err = q.RecordProgress(ctx, db.RecordProgressParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: in.Version, ExecutionID: in.Execution, RequestID: in.Key, Summary: in.Summary, SnapshotID: in.Snapshot})
+			initial, checkErr := q.CheckRun(ctx, target, sid, in.Execution, in.Snapshot)
+			if checkErr != nil {
+				return db.Reply{}, nil, checkErr
+			}
+			_, err = q.RecordProgress(ctx, db.RecordProgressParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: in.Version, ExecutionID: in.Execution, RequestID: in.Key, Summary: in.Summary, SnapshotID: initial})
 			if err == nil {
 				err = q.PartialChecks(ctx, target, in.Execution, in.Key, requirements, in.Evidence)
 			}
