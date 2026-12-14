@@ -82,7 +82,7 @@ func TestRemoteFixture(t *testing.T) {
 	}
 	s, device := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), os.Getenv("TEST_DIR"))
 	grants := db.Grants{Owners: store, Keys: h.keys}
-	_, token, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: s, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport}, Expires: time.Now().Add(time.Hour)})
+	_, token, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{CodexDevice: true, Session: s, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport}, Expires: time.Now().Add(time.Hour)})
 	must(err)
 	peerSession, _ := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), "/opt/isolated-peer")
 	_, peerToken, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: peerSession, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim}, Expires: time.Now().Add(time.Hour)})

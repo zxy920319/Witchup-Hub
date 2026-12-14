@@ -110,6 +110,18 @@ func TestRemoteWindows(t *testing.T) {
 	}
 	call("", "", "config", origin, data.Project.String(), cert)
 	login := call(data.Token, "", "login")
+	if !login.CodexDevice {
+		t.Fatal("device grant not reported")
+	}
+	initial := native
+	second := uuid.NewString()
+	native = second
+	another := call("", "", "status")
+	if another.Session == login.Session || another.Device != login.Device || call("", "", "status").Session != another.Session {
+		t.Fatal("independent stable thread expected")
+	}
+	call("", "", "doctor")
+	native = initial
 	session := profile{Origin: origin, Native: native, Roots: data.Cert, Token: data.Token, Project: data.Project}
 	other := session
 	other.Token = data.Peer
@@ -161,6 +173,12 @@ func TestRemoteWindows(t *testing.T) {
 	}
 	binding, err = session.call("resume-check", remote.Request{})
 	must(err)
+	native = second
+	foreign := invoke("context", "")
+	if foreign.Execution != nil || foreign.Assigned {
+		t.Fatal("sibling inherited task")
+	}
+	native = initial
 	if !binding.Busy {
 		t.Fatal("active writer not detected")
 	}
@@ -184,6 +202,9 @@ func TestRemoteWindows(t *testing.T) {
 		t.Fatal("failed revocation or duplicate report")
 	}
 	call("", "401", "status")
+	native = second
+	call("", "401", "status")
+	native = initial
 	alive, err := peer("status", remote.Request{})
 	must(err)
 	if alive.Device == login.Device || alive.Device == uuid.Nil {

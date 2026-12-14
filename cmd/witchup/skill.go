@@ -48,7 +48,7 @@ func doctor(dir, native string, w io.Writer) error {
 		}
 	}
 	if dir != "" && native != "" {
-		if p, err := load(profilePath(dir, native)); err == nil && p.Native == native && p.Token != "" {
+		if p, err := threadProfile(dir, native); err == nil && p.Native == native && p.Token != "" {
 			info.Grant = "unverified"
 			if _, err := p.call("status", remote.Request{}); err == nil {
 				info.Grant = "verified"

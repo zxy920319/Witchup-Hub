@@ -69,6 +69,7 @@ type ProjectOption struct {
 	Key  string    `json:"key"`
 }
 type DeviceOption struct {
+	Ended    bool      `json:"ended"`
 	ID       uuid.UUID `json:"id"`
 	Session  uuid.UUID `json:"session_id"`
 	Project  uuid.UUID `json:"project_id"`
@@ -80,6 +81,7 @@ type DeviceOption struct {
 	Path     string    `json:"local_path"`
 }
 type GrantOption struct {
+	Shared  bool      `json:"codex_device"`
 	ID      uuid.UUID `json:"id"`
 	Session uuid.UUID `json:"session_id"`
 	Scopes  []string  `json:"scopes"`
@@ -104,11 +106,13 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
- FROM live_device_sessions s JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
+		rows, err = tx.Query(ctx, `SELECT s.ended_at IS NOT NULL,d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
+ FROM collaboration_sessions s JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
  JOIN agent_instances i ON (i.workspace_id,i.device_id,i.id)=(s.workspace_id,s.device_id,s.profile_id)
  JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.device_id,b.id)=(s.workspace_id,s.project_id,s.device_id,s.binding_id)
- WHERE s.workspace_id=$1 ORDER BY d.label,d.id,s.id`, g.Workspace)
+ WHERE s.workspace_id=$1 AND d.revoked_at IS NULL AND EXISTS (SELECT FROM actors a WHERE a.workspace_id=s.workspace_id AND a.id=s.actor_id AND NOT a.disabled AND a.role='agent')
+ AND (s.ended_at IS NULL OR EXISTS(SELECT FROM agent_grants g WHERE (g.workspace_id,g.project_id,g.session_id)=(s.workspace_id,s.project_id,s.id) AND g.codex_device AND g.revoked_at IS NULL AND g.expires_at>now()))
+ ORDER BY d.label,d.id,s.started_at`, g.Workspace)
 		if err != nil {
 			return err
 		}
@@ -116,9 +120,11 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT g.id,g.session_id,g.scopes,g.expires_at FROM agent_grants g
- JOIN live_device_sessions s ON (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id)
- WHERE g.workspace_id=$1 AND g.revoked_at IS NULL AND g.expires_at>now() ORDER BY g.issued_at DESC`, g.Workspace)
+		rows, err = tx.Query(ctx, `SELECT g.codex_device,g.id,g.session_id,g.scopes,g.expires_at FROM agent_grants g
+ JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id)
+ JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
+ JOIN actors a ON (a.workspace_id,a.id)=(s.workspace_id,s.actor_id)
+ WHERE g.workspace_id=$1 AND d.revoked_at IS NULL AND NOT a.disabled AND (g.codex_device OR s.ended_at IS NULL) AND g.revoked_at IS NULL AND g.expires_at>now() ORDER BY g.issued_at DESC`, g.Workspace)
 		if err != nil {
 			return err
 		}

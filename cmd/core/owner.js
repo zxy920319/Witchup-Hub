@@ -207,6 +207,10 @@ function openSettings(action, heading, description, button, csrf, target) {
   for (const [group, active] of [[enroll,action==='devices'],[permissions,action==='grants']]) {
     group.hidden = group.disabled = !active;
   }
+  const shared=form.elements.namedItem('codex_device');
+  const hours=form.elements.namedItem('hours');
+  shared.onchange=()=>{hours.disabled=shared.checked;hours.closest('label').hidden=shared.checked};
+  shared.onchange();
   title.textContent = heading;
   detail.textContent = description;
   problem.textContent = '';
@@ -226,7 +230,7 @@ function openSettings(action, heading, description, button, csrf, target) {
     } else if (action === 'grants') {
       body = {project_id:target.project_id, session_id:target.session_id,
         scopes:['read',...values.getAll('scope')],
-        expires_at:new Date(Date.now()+Number(values.get('hours'))*3600000).toISOString()};
+        ...(values.has('codex_device')?{codex_device:true}:{expires_at:new Date(Date.now()+Number(values.get('hours'))*3600000).toISOString()})};
     } else body = {id:target.id};
     saving = submit.disabled = cancel.disabled = true;
     try {
@@ -267,7 +271,11 @@ function renderDevices(data,csrf) {
   if (!projects.size) devices.append(element('p',t('Create a project before registering devices.','请先创建项目，再登记设备。')));
   else if (!data.devices.length) devices.append(element('small',t('No active devices.','暂无有效设备。')));
   if (!data.can_issue) devices.append(element('small',t('Token issuance is disabled on this server.','此服务器尚未启用令牌签发。')));
+  const shown=new Set();
   for (const d of data.devices) {
+    if(shown.has(d.id)) continue;
+    shown.add(d.id);
+    const threads=data.devices.filter(x=>x.id===d.id);
     const card = element('article','','device');
     const head = element('header');
     const name = d.label + ' · ' + d.id.slice(0,8);
@@ -284,17 +292,25 @@ function renderDevices(data,csrf) {
     details.append(element('summary',d.provider+' / '+d.profile+' · '+project),
       element('small',d.local_path+' · '+d.branch),element('small',t('Session · ','会话 · ')+d.native_id),
       element('small',t('Project · ','项目 · ')+d.project_id));
+    for(const thread of threads.slice(1)) details.append(element('small',t('Session · ','会话 · ')+thread.native_id));
     card.append(head,details);
-    for (const g of data.grants.filter(g=>g.session_id===d.session_id)) {
+    for (const g of data.grants.filter(g=>threads.some(x=>x.session_id===g.session_id))) {
       const row = element('div','','grant');
       const info = element('div',g.scopes.map(s=>scopeLabels[s]||s).join(' · '));
-      info.append(element('small',g.id.slice(0,8)+t(' · Expires ',' · 到期时间 ')+new Date(g.expires_at).toLocaleString()));
+      const expiry=new Date(g.expires_at);
+      const audience=g.codex_device?t('All Codex chats','全部 Codex 对话'):t('Session','会话')+' '+threads.find(x=>x.session_id===g.session_id).native_id;
+      info.append(element('small',audience+' · '+g.id.slice(0,8)+(expiry.getUTCFullYear()===9999?t(' · Until revoked',' · 直到撤销'):t(' · Expires ',' · 到期时间 ')+expiry.toLocaleString())));
       row.append(info,revoke('grants/revoke',t('Revoke token','撤销令牌'),name+' / '+g.id.slice(0,8),g));
       card.append(row);
     }
-    if (data.can_issue && projects.has(d.project_id)) {
+    const active=threads.filter(x=>!x.ended);
+    if (active.length && data.can_issue && projects.has(d.project_id)) {
+      const session=element('select');
+      session.setAttribute('aria-label',t('Codex session for grant','授权所用的 Codex 会话'));
+      for(const thread of active) session.add(new Option(thread.native_id,thread.session_id));
+      if(active.length>1) card.append(session);
       const issue = element('button',t('Grant access','授予权限'));
-      issue.onclick = () => openSettings('grants',t('Grant access','授予权限'),name+' · '+project,t('Issue token','签发令牌'),csrf,d);
+      issue.onclick = () => openSettings('grants',t('Grant access','授予权限'),name+' · '+project,t('Issue token','签发令牌'),csrf,active.find(x=>x.session_id===session.value));
       card.append(issue);
     }
     devices.append(card);

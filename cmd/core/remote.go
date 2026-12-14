@@ -38,7 +38,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	workspace := s.store.Workspace
-	id, decision, err := g.Authorize(ctx, strings.TrimPrefix(raw, "Bearer "), authority.Operation{WorkspaceID: workspace.String(), ProjectID: in.Project.String(), Scope: scope})
+	id, decision, err := g.AuthorizeNative(ctx, strings.TrimPrefix(raw, "Bearer "), authority.Operation{WorkspaceID: workspace.String(), ProjectID: in.Project.String(), Scope: scope}, in.Native)
 	if err != nil {
 		w.WriteHeader(503)
 		return
@@ -66,7 +66,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	out := remote.Response{Session: sid, Device: session.DeviceID}
+	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
 	if action == "history" {
 		out.Context, err = q.ProjectHistory(ctx, workspace, in.Project, sid, in.Object)

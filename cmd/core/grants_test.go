@@ -123,6 +123,69 @@ func testGrants(t *testing.T, ctx context.Context, h *ownerServer, cookie *http.
 		data, _ := json.Marshal(map[string]uuid.UUID{"id": id})
 		call(path, cookie, string(data), csrf, "", 204)
 	}
+	// A single owner-issued grant can serve multiple independent Codex chats.
+	raw, err := json.Marshal(db.GrantRequest{Session: s, Project: p, Scopes: read, CodexDevice: true})
+	must(err)
+	var shared result
+	must(json.Unmarshal(call("grants", cookie, string(raw), csrf, "", 201).Body.Bytes(), &shared))
+	scope := project
+	scope.SessionID = ""
+	first, second := uuid.NewString(), uuid.NewString()
+	resolve := func(token, native string, op authority.Operation, want authority.Decision) string {
+		t.Helper()
+		id, got, err := g.AuthorizeNative(ctx, token, op, native)
+		must(err)
+		if got != want {
+			t.Fatalf("thread authorization got %s want %s", got, want)
+		}
+		return id.SessionID
+	}
+	resolve(base.Token, first, scope, authority.Forbidden)
+	resolve(shared.Token, "invalid", scope, authority.Forbidden)
+	denied := scope
+	denied.Scope = authority.Claim
+	resolve(shared.Token, first, denied, authority.Forbidden)
+	denied = scope
+	denied.ProjectID = uuid.NewString()
+	resolve(shared.Token, first, denied, authority.NotFound)
+	var n int
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM collaboration_sessions WHERE native_id=$1", first).Scan(&n))
+	if n != 0 {
+		t.Fatal("denied request registered a session")
+	}
+	ids := make(chan string, 4)
+	for range 4 {
+		go func() {
+			id, decision, e := g.AuthorizeNative(ctx, shared.Token, scope, first)
+			if e != nil || decision != authority.Allowed {
+				ids <- ""
+				return
+			}
+			ids <- id.SessionID
+		}()
+	}
+	var thread string
+	for range 4 {
+		got := <-ids
+		if got == "" || thread != "" && thread != got {
+			t.Fatal("concurrent first contact diverged")
+		}
+		thread = got
+	}
+	otherThread := resolve(shared.Token, second, scope, authority.Allowed)
+	if thread == otherThread || thread == s.String() {
+		t.Fatal("thread identity reused")
+	}
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(DISTINCT resolved_session_id) FROM agent_grant_audit WHERE grant_id=$1", shared.ID).Scan(&n))
+	if n != 2 {
+		t.Fatal("unattributed access")
+	}
+	_, err = h.store.Pool.Exec(ctx, "UPDATE collaboration_sessions SET ended_at=clock_timestamp() WHERE id=$1", thread)
+	must(err)
+	resolve(shared.Token, first, scope, authority.Forbidden)
+	revoke("grants/revoke", shared.ID)
+	resolve(shared.Token, second, scope, authority.TokenRevoked)
+	resolve(shared.Token, uuid.NewString(), scope, authority.TokenRevoked)
 	revoke("grants/revoke", base.ID)
 	check(base.Token, project, authority.TokenRevoked)
 	fresh := issue(s, read, expiry, 201)
