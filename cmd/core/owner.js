@@ -176,6 +176,7 @@ const scopeLabels = {
   'plan:write': t('Edit plans','编辑计划'),
   'instruction:publish': t('Publish instructions','发布指令'),
   'spec:publish': t('Publish specifications','发布规格'),
+  'vault:manage': t('Manage project Vault requests','管理项目 Vault 请求'),
   'calendar:read': t('Read project calendar','读取项目日历'),
   'calendar:write': t('Edit project calendar','编辑项目日历'),
   'project:manage': t('Edit and archive this project','编辑与归档本项目'),

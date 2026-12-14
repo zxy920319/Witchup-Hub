@@ -1,5 +1,22 @@
 # Core HTTP contract
 
+## Project Vault via witchup manage
+
+The explicit vault:manage grant enables vault_status for project devices
+and the calling session's proposals, runs and events. Use a request_id for
+each command and preserve it on retry. vault_pair takes a fresh object_id
+and task.Device. Only the authenticated owner can POST approve_request or
+deny_request to /app/board/vault with Request, Project and Device within
+five minutes. The pairing code stays with the owner. Native approval
+remains mandatory under the device policy.
+
+vault_dispatch uses a fresh run object_id, ticket_id and task with Device,
+File and Prompt. Only the existing Codex read action is offered. vault_control
+takes that run ID and source pause, resume or stop. A control receipt records
+intent. Read vault_status for device events. Offline, stopped, finished
+and ticket acceptance are independent. No file contents are returned.
+Migration 42 refuses rollback with agent runs to preserve session ownership.
+
 ## Project calendar over witchup manage
 
 Use kind `calendar` with optional item `object_id` and a fresh request_id

@@ -59,14 +59,46 @@ func (s *ownerServer) vaultOwner(w http.ResponseWriter, r *http.Request, owner u
 		return
 	}
 	var in struct {
-		Action string
-		Device uuid.UUID
+		Action           string
+		Device           uuid.UUID
+		Request, Project uuid.UUID
 	}
 	if !readBody(w, r, &in) || in.Device == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
 	switch in.Action {
+	case "approve_request", "deny_request":
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		defer tx.Rollback(ctx)
+		state := "denied"
+		if in.Action == "approve_request" {
+			state = "approved"
+		}
+		tag, err := tx.Exec(ctx, `UPDATE vault_proposals SET state=$5 WHERE workspace_id=$1 AND id=$2 AND device=$3 AND project_id=$4 AND expires>now() AND state='pending' AND EXISTS(SELECT 1 FROM projects WHERE workspace_id=$1 AND id=$4 AND NOT archived)`, ws, in.Request, in.Device, in.Project, state)
+		if err != nil || tag.RowsAffected() != 1 {
+			w.WriteHeader(409)
+			return
+		}
+		reply := map[string]string{"state": state}
+		if state == "approved" {
+			code := secretVault()
+			tag, err = tx.Exec(ctx, `INSERT INTO vault_pairs(workspace_id,owner_id,device,code_hash,expires) VALUES($1,$2,$3,$4,now()+interval '5 minutes') ON CONFLICT DO NOTHING`, ws, owner, in.Device, vaultHash(code))
+			if err != nil || tag.RowsAffected() != 1 {
+				w.WriteHeader(409)
+				return
+			}
+			reply["code"] = code
+		}
+		if tx.Commit(ctx) != nil {
+			w.WriteHeader(503)
+			return
+		}
+		vaultJSON(w, reply)
 	case "pair":
 		code := secretVault()
 		tag, err := pool.Exec(ctx, `INSERT INTO vault_pairs(workspace_id,owner_id,device,code_hash,expires) VALUES($1,$2,$3,$4,now()+interval '5 minutes') ON CONFLICT(workspace_id,device) DO UPDATE SET code_hash=excluded.code_hash, expires=excluded.expires WHERE vault_pairs.owner_id=excluded.owner_id AND vault_pairs.token_hash IS NULL`, ws, owner, in.Device, vaultHash(code))
