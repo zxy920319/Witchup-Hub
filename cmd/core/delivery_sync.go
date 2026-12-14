@@ -21,7 +21,7 @@ func (s *ownerServer) syncProject(ctx context.Context, id uuid.UUID) error {
 		return pgx.ErrNoRows
 	}
 	rows, err := pool.Query(ctx, `SELECT i.delivery_id,i.github_id,i.full_name,i.pr FROM delivery_inbox i
- JOIN (SELECT github_id FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1)b ON b.github_id=i.github_id
+ JOIN (SELECT github_id FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1)b ON b.github_id=i.github_id
  WHERE i.workspace_id=$1 AND i.completed_at IS NULL ORDER BY i.received_at LIMIT 20`, ws, id)
 	if err != nil {
 		return err
@@ -97,9 +97,9 @@ func (s *ownerServer) ingest(ctx context.Context, delivery uuid.UUID, src github
 	}
 	var project uuid.UUID
 	err = pool.QueryRow(ctx, `SELECT project_id FROM (SELECT DISTINCT ON (b.project_id) b.project_id,b.github_id
- FROM repository_bindings b JOIN projects p ON p.workspace_id=b.workspace_id AND p.id=b.project_id
+ FROM active_repository_bindings b JOIN projects p ON p.workspace_id=b.workspace_id AND p.id=b.project_id
  WHERE b.workspace_id=$1 AND NOT p.archived ORDER BY b.project_id,b.revision DESC) latest
- WHERE github_id=$2 AND (SELECT count(*) FROM (SELECT DISTINCT ON (project_id) github_id FROM repository_bindings WHERE workspace_id=$1 ORDER BY project_id,revision DESC) b WHERE b.github_id=$2)=1`, ws, src.Remote.ID).Scan(&project)
+ WHERE github_id=$2 AND (SELECT count(*) FROM (SELECT DISTINCT ON (project_id) github_id FROM active_repository_bindings WHERE workspace_id=$1 ORDER BY project_id,revision DESC) b WHERE b.github_id=$2)=1`, ws, src.Remote.ID).Scan(&project)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, err = pool.Exec(ctx, "UPDATE delivery_inbox SET outcome='unmapped' WHERE workspace_id=$1 AND delivery_id=$2 AND completed_at IS NULL", ws, delivery)
 		return err
@@ -140,7 +140,7 @@ func (s *ownerServer) reconcile(ctx context.Context, c panelCommand) error {
 	var since time.Time
 	// A new connection does not authorize an unbounded history import.
 	if err := pool.QueryRow(ctx, `SELECT coalesce((SELECT cursor_at FROM delivery_sync WHERE workspace_id=$1 AND project_id=$2 AND revision=$3),recorded_at)
- FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 AND revision=$3`, ws, c.Project, rev).Scan(&since); err != nil {
+ FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 AND revision=$3`, ws, c.Project, rev).Scan(&since); err != nil {
 		return err
 	}
 	err := s.github.Recent(ctx, remote, since.Add(-10*time.Minute), func(src githubapp.PRSource) error {

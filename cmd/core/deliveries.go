@@ -54,7 +54,7 @@ func (s *ownerServer) readChanges(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(list)
 }
 
-const activeBinding = "SELECT revision,github_id,full_name FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1"
+const activeBinding = "SELECT revision,github_id,full_name FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1"
 
 func (s *ownerServer) writeChange(ctx context.Context, owner uuid.UUID, c panelCommand) error {
 	return s.importChange(ctx, owner, c, s.github.ReadPull)
@@ -110,7 +110,7 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
 			return pgx.ErrNoRows
 		}
 		var current int64
-		if err := tx.QueryRow(ctx, "SELECT coalesce(max(revision),0) FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2", ws, c.Project).Scan(&current); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT coalesce(max(revision),0) FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2", ws, c.Project).Scan(&current); err != nil {
 			return err
 		}
 		if current != revision {
@@ -123,9 +123,33 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
 			if current != 0 {
 				return pgx.ErrNoRows
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method)
- VALUES($1,$2,$3,1,$4,$5,$6,'merge')`, ws, c.Project, c.ID, info.ID, info.FullName, info.Branch)
-			return err
+			var cfg repoSetting
+			if err := tx.QueryRow(ctx, `SELECT canonical_url,integration_branch,version FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2`, ws, c.Project).Scan(&cfg.URL, &cfg.Branch, &cfg.Version); err != nil {
+				return err
+			}
+			if cfg.URL == "" {
+				cfg.URL = "https://github.com/" + info.FullName + ".git"
+				if cfg.Version == 0 {
+					cfg.Branch = info.Branch
+				}
+			} else {
+				remote := strings.TrimSuffix(strings.TrimSuffix(cfg.URL, "/"), ".git")
+				ok := false
+				for _, prefix := range []string{"https://github.com/", "git@github.com:", "ssh://git@github.com/", "git://github.com/"} {
+					if strings.EqualFold(remote, prefix+info.FullName) {
+						ok = true
+					}
+				}
+				if !ok {
+					return db.ErrInvalidCommand
+				}
+			}
+			var next int64
+			if err := tx.QueryRow(ctx, `INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method)
+ SELECT $1,$2,$3,coalesce(max(revision),0)+1,$4,$5,$6,'merge' FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 RETURNING revision`, ws, c.Project, c.ID, info.ID, info.FullName, cfg.Branch).Scan(&next); err != nil {
+				return err
+			}
+			return appendSetting(ctx, tx, ws, c.Project, owner, cfg.Version, cfg.URL, cfg.Branch, &next)
 		}
 		var prior string
 		err := tx.QueryRow(ctx, "SELECT body->>'Input' FROM delivery_history WHERE workspace_id=$1 AND project_id=$2 AND request_id=$3", ws, c.Project, c.ID).Scan(&prior)

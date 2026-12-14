@@ -15,6 +15,7 @@ import (
 )
 
 type panelCommand struct {
+	Repository                                              *repoSetting
 	Action, Name, Key, Description, Body, Title, Kind, Note string
 	Project, ID                                             uuid.UUID
 	Version                                                 int64
@@ -63,7 +64,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
  LEFT JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.id)=(cs.workspace_id,cs.project_id,cs.binding_id)
  LEFT JOIN live_device_sessions live ON (live.workspace_id,live.project_id,live.id)=(cs.workspace_id,cs.project_id,cs.id)
  WHERE cs.workspace_id=$1 AND cs.project_id=$2),'[]'),
- 'repos',coalesce((SELECT json_agg(json_build_object('name',full_name,'branch',canonical_branch,'method',merge_method,'revision',revision) ORDER BY revision DESC) FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2),'[]'),
+ 'repos',coalesce((SELECT json_agg(json_build_object('name',full_name,'branch',canonical_branch,'method',merge_method,'revision',revision) ORDER BY revision DESC) FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2),'[]'),
  'reports',coalesce((SELECT json_agg(json_build_object('id',id,'revision',revision,'title',report->>'title','body',report->>'body','at',recorded_at) ORDER BY recorded_at DESC) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2),'[]'),
  'feeds',coalesce((SELECT json_agg(json_build_object('id',id,'at',created_at) ORDER BY created_at DESC) FROM calendar_feeds WHERE workspace_id=$1 AND project_id=$2 AND owner_id=$3 AND revoked_at IS NULL),'[]'),
  'files',coalesce((SELECT json_agg(json_build_object('id',id,'type',media_type,'size',byte_length,'sha',sha256)) FROM legacy_attachments WHERE workspace_id=$1 AND project_id=$2),'[]'),
@@ -88,7 +89,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Disposition", "attachment; filename="+id.String())
 		} else if path == "" {
-			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type FROM projects WHERE workspace_id=$1)t`, ws).Scan(&result)
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 		} else {
 			projectPath, docPath, detail := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 			id, parse := uuid.Parse(projectPath)
@@ -155,16 +156,28 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 					return db.ErrInvalidCommand
 				}
 				if c.Version == 0 {
-					_, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind)
+					inserted, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind)
 					if err != nil {
 						return err
 					}
-					return tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND project_key=$3 AND name=$4 AND description=$5 AND default_ticket_type=$6 AND NOT archived", ws, c.Project, c.Key, c.Name, c.Description, c.Kind).Scan(&c.Project)
+					if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND project_key=$3 AND name=$4 AND description=$5 AND default_ticket_type=$6 AND NOT archived", ws, c.Project, c.Key, c.Name, c.Description, c.Kind).Scan(&c.Project); err != nil {
+						return err
+					}
+					if inserted.RowsAffected() == 0 && c.Repository != nil {
+						if err := tx.QueryRow(ctx, `SELECT project_id FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2 AND canonical_url=$3 AND integration_branch=$4`, ws, c.Project, c.Repository.URL, c.Repository.Branch).Scan(&c.Project); err != nil {
+							return err
+						}
+						return nil
+					}
+					return saveSetting(ctx, tx, ws, owner, c)
 				}
 				if c.Archived && c.Project == s.app.project {
 					return pgx.ErrNoRows
 				}
-				return tx.QueryRow(ctx, `UPDATE projects SET name=$4,description=$5,default_ticket_type=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived).Scan(&c.Project)
+				if err := tx.QueryRow(ctx, `UPDATE projects SET name=$4,description=$5,default_ticket_type=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived).Scan(&c.Project); err != nil {
+					return err
+				}
+				return saveSetting(ctx, tx, ws, owner, c)
 			}
 			if c.ID == uuid.Nil || c.Action != "document" || (c.Kind != "instruction" && c.Kind != "spec") || (c.Kind == "instruction" && c.Title != "") || (c.Kind == "spec" && strings.TrimSpace(c.Title) == "") {
 				return db.ErrInvalidCommand

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/zxy920319/witchup/internal/adapters/githubapp"
@@ -280,6 +281,24 @@ func TestDeliveryPostgres(t *testing.T) {
 		if strings.Count(out, "### [PR #74]") != 1 || !strings.Contains(out, "3ee298bf5c6ee173acc3f057593ca2b273fdf385") {
 			t.Fatal("missing verified PR #74")
 		}
+	}
+	saveRepo := func(address, branch string, v int64) error {
+		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			return saveSetting(ctx, tx, ws, owner, panelCommand{Project: p, Repository: &repoSetting{address, branch, v}})
+		})
+	}
+	if validRemote("https://user:pass@example.org/repo") || saveRepo("", "bad..branch", 0) == nil {
+		t.Fatal("invalid configuration accepted")
+	}
+	must(saveRepo("https://github.com/zxy920319/Witchup-Hub.git", "release/test", 0))
+	if saveRepo("git@example.org:team/project.git", "main", 0) == nil {
+		t.Fatal("stale edit accepted")
+	}
+	must(saveRepo("git@example.org:team/project.git", "main", 1))
+	var history, active int
+	must(pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM repository_bindings WHERE project_id=$1),(SELECT count(*) FROM active_repository_bindings WHERE project_id=$1)`, p).Scan(&history, &active))
+	if history != 2 || active != 0 {
+		t.Fatal(history, active)
 	}
 	_, err = provider.DownTo(ctx, 18)
 	must(err)

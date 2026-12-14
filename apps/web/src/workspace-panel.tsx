@@ -6,6 +6,7 @@ import { publicationDiff } from "./document-model.js";
 import { t } from "./pwa-language";
 const base = "/app/board/workspace";
 type Project = {
+  repository: { URL: string; Branch: string; Version: number };
   id: string;
   name: string;
   project_key: string;
@@ -187,6 +188,7 @@ export function WorkspacePanel({
         }
       : {
           Action: "project",
+          Repository: p.repository,
           Project: p.id,
           Key: p.project_key,
           Name: p.name,
@@ -292,6 +294,7 @@ export function WorkspacePanel({
               default_ticket_type: "general",
               description: "",
               row_version: 0,
+              repository: { URL: "", Branch: "main", Version: 0 },
               archived: false,
             });
             open(undefined);
@@ -349,6 +352,8 @@ export function WorkspacePanel({
                   project={p.id}
                   csrf={csrf}
                   repository={activity?.repos[0]?.name}
+                  onBound={() => void load(p.id)}
+                  disabled={dirty}
                   archived={p.archived}
                 />
               )}
@@ -372,6 +377,46 @@ export function WorkspacePanel({
                   value={p.name}
                   onChange={(e) => {
                     select({ ...p, name: e.target.value });
+                    mark(true);
+                  }}
+                />
+              </label>
+              <label>
+                {t("Primary repository URL", "主仓库地址")}
+                <input
+                  value={p.repository.URL}
+                  placeholder="https://github.com/owner/repo.git"
+                  maxLength={2048}
+                  spellCheck={false}
+                  onChange={(e) => {
+                    select({
+                      ...p,
+                      repository: {
+                        ...p.repository,
+                        URL: e.target.value.trim(),
+                      },
+                    });
+                    mark(true);
+                  }}
+                />
+              </label>
+              <small>
+                {t(
+                  "Optional HTTPS or SSH address. Changing it pauses GitHub sync until reconnected.",
+                  "可选填 HTTPS 或 SSH 地址。更换地址后需重新连接 GitHub 才会继续同步。",
+                )}
+              </small>
+              <label>
+                {t("Integration branch", "整合分支")}
+                <input
+                  value={p.repository.Branch}
+                  required
+                  spellCheck={false}
+                  onChange={(e) => {
+                    select({
+                      ...p,
+                      repository: { ...p.repository, Branch: e.target.value },
+                    });
                     mark(true);
                   }}
                 />
