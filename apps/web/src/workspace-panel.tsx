@@ -1,3 +1,4 @@
+import { ProjectRecords } from "./project-records";
 import { ProjectCharter } from "./project-charter";
 import { suggestProject } from "./project-setup";
 import { ProjectChanges } from "./project-changes";
@@ -757,6 +758,13 @@ export function WorkspacePanel({
                       </details>
                     </>
                   )}
+                  <ProjectRecords
+                    key={p.id}
+                    project={p.id}
+                    csrf={csrf}
+                    reports={activity?.reports || []}
+                    disabled={p.archived || dirty}
+                  />
                   <h3>Instructions · Specs</h3>
                   {docs.map((doc) => (
                     <button

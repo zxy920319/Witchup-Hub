@@ -36,7 +36,14 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
 		var result []byte
 		var err error
-		if strings.HasPrefix(path, "/overview/") {
+		if strings.HasPrefix(path, "/records/") {
+			p, e := uuid.Parse(strings.TrimPrefix(path, "/records/"))
+			if e != nil {
+				w.WriteHeader(400)
+				return
+			}
+			err = pool.QueryRow(ctx, db.BoardView+recordList, ws, p).Scan(&result)
+		} else if strings.HasPrefix(path, "/overview/") {
 			id, parse := uuid.Parse(strings.TrimPrefix(path, "/overview/"))
 			if parse != nil {
 				w.WriteHeader(400)
@@ -144,6 +151,9 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 	} else {
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			q := db.New(tx)
+			if c.Action == "record" {
+				return writeRecord(ctx, tx, ws, owner, c)
+			}
 			if c.Action == "stop" {
 				return db.StopAsIs(ctx, tx, ws, c.Project, c.ID, owner, c.Version, c.Note)
 			}

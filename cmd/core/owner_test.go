@@ -330,7 +330,7 @@ func TestOwnerSessions(t *testing.T) {
 				if _, err = provider.DownTo(ctx, 32); err == nil {
 					t.Fatal("lost custom preferences")
 				}
-				_, err = pool.Exec(ctx, "TRUNCATE project_repository_settings")
+				_, err = pool.Exec(ctx, "TRUNCATE project_repository_settings,project_records")
 				must(err)
 				// In the disposable schema, verify rollback cannot drop a populated capture table.
 				if _, err := provider.DownTo(ctx, 16); err == nil {
