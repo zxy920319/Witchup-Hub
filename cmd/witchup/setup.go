@@ -21,6 +21,7 @@ type projectSetup struct {
 	ID         uuid.UUID
 	Name, Goal string
 	Repository struct {
+		URL  string `json:"canonical_url"`
 		ID   int64
 		Name string
 	}
@@ -141,6 +142,11 @@ func initialize(dir, root, target string, apply bool, p projectSetup) (setupResu
 		result.Git = "existing"
 	} else {
 		result.Git = "uninitialized"
+	}
+	if p.Repository.URL != "" && p.Repository.ID == 0 {
+		result.Remote = "unverified"
+		result.Target = p.Repository.URL
+		target = ""
 	}
 	if p.Repository.ID != 0 {
 		result.Remote = "bound"

@@ -13,7 +13,7 @@ func (q *Queries) CurrentBinding(ctx context.Context, w, p uuid.UUID) (repositor
 	var b repository.Binding
 	var id uuid.UUID
 	err := q.db.QueryRow(ctx, `SELECT binding_id,revision,github_id,full_name,canonical_branch,merge_method
- FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1`, w, p).Scan(&id, &b.Revision, &b.Remote.ID, &b.Remote.FullName, &b.Branch, &b.Method)
+ FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1`, w, p).Scan(&id, &b.Revision, &b.Remote.ID, &b.Remote.FullName, &b.Branch, &b.Method)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, repository.ErrUnbound
 	}

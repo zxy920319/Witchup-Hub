@@ -21,11 +21,15 @@ export function ProjectChanges({
   csrf,
   repository,
   archived,
+  onBound,
+  disabled,
 }: {
   project: string;
   csrf: string;
   repository?: string;
   archived: boolean;
+  onBound: () => void;
+  disabled: boolean;
 }) {
   const url = base + "/changes/" + encodeURIComponent(project);
   const [items, setItems] = useState<Change[]>([]);
@@ -39,6 +43,7 @@ export function ProjectChanges({
     if (!response.ok) throw Error();
     setItems(await response.json());
   }
+  useEffect(() => setRepo(repository), [repository]);
   useEffect(() => {
     reload()
       .catch(() => warn(t("Read failed", "读取失败")))
@@ -80,7 +85,10 @@ export function ProjectChanges({
         );
         return false;
       }
-      if (action === "bind") setRepo(body);
+      if (action === "bind") {
+        setRepo(body);
+        onBound();
+      }
       await reload();
       request.current.key = "";
       setValue("");
@@ -114,7 +122,10 @@ export function ProjectChanges({
       </header>
       {repo && <small>GitHub · {repo}</small>}
       {repo && !archived && (
-        <button disabled={busy} onClick={() => void save("sync", "")}>
+        <button
+          disabled={disabled || busy}
+          onClick={() => void save("sync", "")}
+        >
           {t("Reconcile recent merges", "核对最近合并")}
         </button>
       )}
@@ -122,6 +133,7 @@ export function ProjectChanges({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (disabled) return;
             void save(repo ? "import" : "bind", value.trim());
           }}
         >
@@ -141,7 +153,7 @@ export function ProjectChanges({
               onChange={(e) => setValue(e.target.value)}
             />
           </label>
-          <button disabled={busy || !value.trim()}>
+          <button disabled={disabled || busy || !value.trim()}>
             {repo ? t("Import", "导入") : t("Connect", "连接")}
           </button>
         </form>
