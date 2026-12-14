@@ -328,6 +328,18 @@ func TestOwnerSessions(t *testing.T) {
 				}
 				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID)
 				must(err)
+				// Check the browser moves before removing only these disposable captures.
+				var closed, cascaded int
+				groups := []string{"Finished group", "Finished group member", "Open group", "Open group member"}
+				must(pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE c.title='Open group member' AND m.note LIKE 'Owner closed via parent %')
+ FROM owner_captures c JOIN ticket_work w USING(workspace_id,project_id,id)
+ JOIN owner_board_moves m ON (m.workspace_id,m.project_id,m.ticket_id,m.version)=(w.workspace_id,w.project_id,w.id,w.row_version)
+ WHERE c.project_id=$1 AND c.title=ANY($2) AND w.state='done' AND m.state='done' AND m.actor_id=c.owner_id`, projectID, groups).Scan(&closed, &cascaded))
+				if closed != len(groups) || cascaded != 1 {
+					t.Fatal("group completion or owner audit missing", closed, cascaded)
+				}
+				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title=ANY($2)", projectID, groups)
+				must(err)
 				if _, err = provider.DownTo(ctx, 33); err == nil {
 					t.Fatal("lost appearance")
 				}

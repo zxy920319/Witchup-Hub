@@ -110,6 +110,7 @@ func TestPostgres(t *testing.T) {
 	_, err = q.CreateProject(ctx, project)
 	check(t, err)
 	testOwnerMoves(t, ctx, db, w, pid, owner)
+	testGroupMoves(t, ctx, db, w, pid, owner)
 	project.ID = uuid.New()
 	_, err = q.CreateProject(ctx, project)
 	expectState(t, err, "23505")
@@ -294,5 +295,57 @@ func testOwnerMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p,
 	check(t, err)
 	if !errors.Is(move(4, "todo", "done", ""), MoveConflict("gate")) {
 		t.Fatal("code gate bypassed")
+	}
+}
+
+func testGroupMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner uuid.UUID) {
+	t.Helper()
+	for _, closed := range []bool{true, false} {
+		tx, err := pool.Begin(ctx)
+		check(t, err)
+		q := New(tx)
+		root, child := uuid.New(), uuid.New()
+		for _, id := range []uuid.UUID{root, child} {
+			check(t, q.CaptureBoardTask(ctx, w, owner, BoardEdit{Project: p, ID: id, Title: "Group"}))
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, root)
+		check(t, err)
+		// Imported grouping cards can be code/work_completed even without a PR gate.
+		_, err = tx.Exec(ctx, "INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}')", w)
+		check(t, err)
+		_, err = tx.Exec(ctx, `INSERT INTO legacy_records SELECT $1,'tickets',0,$2,raw::json,encode(sha256(convert_to(raw,'UTF8')),'hex') FROM (VALUES ('{"type":"code","completion_gate":"work_completed"}')) AS v(raw)`, w, root.String())
+		check(t, err)
+		placement := &Placement{Lane: "done", SourceLane: "todo"}
+		e := BoardEdit{Project: p, ID: root, Request: uuid.New(), Version: 1, Placement: placement}
+		if closed {
+			_, err = tx.Exec(ctx, "UPDATE ticket_work SET state='done',row_version=2 WHERE id=$1", child)
+			check(t, err)
+			placement.Expected = []uuid.UUID{child}
+		}
+		placement.Descendants = map[uuid.UUID]int64{child: 99}
+		if _, _, err = q.ArrangeOwnerCard(ctx, w, owner, e); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("stale subtree", err)
+		}
+		placement.Descendants[child] = 1
+		if closed {
+			placement.Descendants[child] = 2
+		} else {
+			_, err = tx.Exec(ctx, "UPDATE owner_captures SET task_type='code' WHERE id=$1", child)
+			check(t, err)
+			if _, _, err = q.ArrangeOwnerCard(ctx, w, owner, e); !errors.Is(err, MoveConflict("gate")) {
+				t.Fatal("child gate", err)
+			}
+			_, err = tx.Exec(ctx, "UPDATE owner_captures SET task_type='general' WHERE id=$1", child)
+			check(t, err)
+		}
+		_, _, err = q.ArrangeOwnerCard(ctx, w, owner, e)
+		check(t, err)
+		var done, audited int
+		check(t, tx.QueryRow(ctx, `SELECT count(*) FROM ticket_work WHERE id IN ($1,$2) AND state='done' AND row_version=2`, root, child).Scan(&done))
+		check(t, tx.QueryRow(ctx, `SELECT count(*) FROM owner_board_moves WHERE ticket_id=$1 AND actor_id=$2 AND note LIKE $3`, child, owner, "%"+root.String()+"%").Scan(&audited))
+		if done != 2 || (closed && audited != 0) || (!closed && audited != 1) {
+			t.Fatal(closed, done, audited)
+		}
+		check(t, tx.Rollback(ctx))
 	}
 }

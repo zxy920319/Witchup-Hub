@@ -9,12 +9,13 @@ import (
 )
 
 type Placement struct {
-	Note       string `json:",omitempty"`
-	Lane       string `json:",omitempty"`
-	SourceLane string `json:",omitempty"`
-	Anchor     uuid.UUID
-	After      bool
-	Expected   []uuid.UUID
+	Descendants map[uuid.UUID]int64 `json:",omitempty"`
+	Note        string              `json:",omitempty"`
+	Lane        string              `json:",omitempty"`
+	SourceLane  string              `json:",omitempty"`
+	Anchor      uuid.UUID
+	After       bool
+	Expected    []uuid.UUID
 }
 
 const EffectiveRank = "coalesce(pos.position,(ed.ticket->>'board_rank')::bigint,0)"
@@ -128,7 +129,22 @@ func (q *Queries) ArrangeOwnerCard(ctx context.Context, w, actor uuid.UUID, e Bo
 	}
 	ids = slices.Insert(ids, j, e.ID)
 	if p.SourceLane != p.Lane {
-		if err := q.ownerTransition(ctx, w, actor, e); err != nil {
+		var children []BoardEdit
+		if p.Lane == "done" {
+			children, err = q.lockGroup(ctx, w, e)
+			if err != nil {
+				return Reply{}, nil, err
+			}
+		}
+		// Keep the parent open during descendant validation. ExecuteOnce rolls
+		// back every decision if any member fails its lifecycle checks.
+		for _, child := range children {
+			if err := q.ownerTransition(ctx, w, actor, child, e.ID); err != nil {
+				return Reply{}, nil, err
+			}
+			ids = append(ids, child.ID)
+		}
+		if err := q.ownerTransition(ctx, w, actor, e, uuid.Nil); err != nil {
 			return Reply{}, nil, err
 		}
 	}
@@ -142,8 +158,48 @@ type MoveConflict string
 
 func (m MoveConflict) Error() string { return string(m) }
 
+// Compare the entire tree, including closed tasks, with what the owner saw.
+// Lock in stable order and return open descendants deepest first.
+func (q *Queries) lockGroup(ctx context.Context, w uuid.UUID, e BoardEdit) ([]BoardEdit, error) {
+	rows, err := q.db.Query(ctx, BoardView+`, subtree AS (
+ WITH RECURSIVE tree(id,depth) AS (
+ SELECT ticket_id,1 FROM board_links WHERE parent_ticket_id=$3
+ UNION ALL SELECT l.ticket_id,t.depth+1 FROM board_links l JOIN tree t ON t.id=l.parent_ticket_id
+ ) CYCLE id SET cyclic USING path SELECT id,depth,cyclic FROM tree)
+ SELECT w.id,w.row_version,w.state,subtree.cyclic FROM subtree JOIN ticket_work w ON w.id=subtree.id
+ WHERE w.workspace_id=$1 AND w.project_id=$2 ORDER BY subtree.depth DESC,w.id FOR UPDATE OF w`, w, e.Project, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var pending []BoardEdit
+	seen := 0
+	for rows.Next() {
+		child := e
+		var state string
+		var cycle bool
+		if err := rows.Scan(&child.ID, &child.Version, &state, &cycle); err != nil {
+			return nil, err
+		}
+		if cycle || child.ID == e.ID || e.Placement.Descendants[child.ID] != child.Version {
+			return nil, pgx.ErrNoRows
+		}
+		seen++
+		if state != "done" && state != "cancelled" {
+			pending = append(pending, child)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if seen != len(e.Placement.Descendants) {
+		return nil, pgx.ErrNoRows
+	}
+	return pending, nil
+}
+
 // Manual work never creates an agent execution or an acceptance on its behalf.
-func (q *Queries) ownerTransition(ctx context.Context, w, actor uuid.UUID, e BoardEdit) error {
+func (q *Queries) ownerTransition(ctx context.Context, w, actor uuid.UUID, e BoardEdit, root uuid.UUID) error {
 	p := e.Placement
 	var state, kind, gate string
 	var assigned, group, archived, lockedParent, manual, missing, checks bool
@@ -179,18 +235,23 @@ func (q *Queries) ownerTransition(ctx context.Context, w, actor uuid.UUID, e Boa
 		return MoveConflict("parent")
 	case assigned:
 		return MoveConflict("assigned")
-	case group:
+	case group && p.Lane != "done":
 		return MoveConflict("group")
 	case state == "cancelled":
 		return MoveConflict("cancelled")
-	case state != "todo" && state != "backlog" && !manual:
+	case state != "todo" && state != "backlog" && !manual && !(group && state == "in_progress"):
 		return MoveConflict("lifecycle")
-	case p.Lane == "done" && (kind != "general" || gate == "merged"):
+	case p.Lane == "done" && (gate == "merged" || kind != "general" && !(group && kind == "code" && gate == "work_completed")):
 		return MoveConflict("gate")
 	case missing && p.Lane != "todo":
 		return MoveConflict("dependencies")
 	case (state == "done" || p.Lane == "done" && checks) && note == "":
 		return MoveConflict("note")
+	}
+	if root != uuid.Nil {
+		note = strings.TrimSpace("Owner closed via parent " + root.String() + "; no independent verification recorded. " + note)
+	} else if group {
+		note = strings.TrimSpace("Owner closed group; existing evidence preserved. " + note)
 	}
 	_, err = q.db.Exec(ctx, `INSERT INTO owner_board_moves(workspace_id,project_id,ticket_id,version,actor_id,previous_state,state,note)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, w, e.Project, e.ID, e.Version+1, actor, state, p.Lane, note)

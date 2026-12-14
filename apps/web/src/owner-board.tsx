@@ -6,7 +6,7 @@ import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
 import { VaultTask } from "./vault-task";
 import mark from "./assets/witchup.svg?raw";
-import { stages, unfinishedParents } from "./board-model";
+import { groupSnapshot, stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
 import { useEffect, useRef, useState } from "react";
 
@@ -749,6 +749,9 @@ export function OwnerBoard({
   const movable = !busy && !loading && !offline && !readError;
   const laneOf = (card: Card) =>
     columns.findIndex((states) => states.includes(card.State));
+  const group = moving && destination === 2 && laneOf(moving) !== 2 && children(moving.ID).length
+    ? groupSnapshot(cards, moving.ID)
+    : null;
   function finishDrag() {
     dragging.current = "";
     setDrop("");
@@ -803,6 +806,7 @@ export function OwnerBoard({
       Anchor: id,
       After: where === "after",
       Note: message.trim(),
+      Descendants: group?.versions,
     };
     lock(true);
     explain("");
@@ -833,8 +837,8 @@ export function OwnerBoard({
             "上级任务已关闭或归档，请先处理上级任务。",
           ),
           group: t(
-            "Group progress follows its subtasks. Review them first.",
-            "父卡由子任务汇总，请先处理子任务。",
+            "Only completion is supported for groups.",
+            "分组任务只支持手动移至已完成。",
           ),
           assigned: t(
             "An execution owns this task. Review its session and handoff first.",
@@ -1988,7 +1992,14 @@ export function OwnerBoard({
             </label>
             {destination !== laneOf(moving) && (
               <p>
-                {destination === 2
+                {group
+                  ? group.pending
+                    ? t(
+                        `Also close ${group.pending} open subtasks, including nested tasks. This records your decision without marking checks as passed.`,
+                        `将同时关闭 ${group.pending} 个未完成的子任务（含多级子任务）。仅记录人工关闭，不标记检查通过。`,
+                      )
+                    : t("Close this group and keep all subtask records.", "确认关闭父卡，保留所有子任务记录。")
+                  : destination === 2
                   ? t(
                       "Confirm work is complete. This records your decision.",
                       "确认工作已完成。此操作记录你的完成决定。",
