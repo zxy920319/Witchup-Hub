@@ -741,7 +741,10 @@ async function responsiveBoard(page, app) {
         ?.textContent === "Second",
   );
   await page.unroute("**/app/board");
-  await page.goto(app + "#board");
-  await page.reload();
+  // Start a fresh document before restoring Home so the old board's
+  // pending URL updates cannot overwrite the project selection.
+  await page.goto("about:blank");
+  const home = projects.find((p) => p.Name === "Home");
+  await page.goto(app + "#board?project=" + home.ID);
   await page.getByText("Parent item", { exact: true }).waitFor();
 }
