@@ -43,7 +43,25 @@ func testImportedFlow(t *testing.T, ctx context.Context, h *ownerServer, owner u
 		exec(`INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, w, 100+i, id.String(), string(raw))
 		exec(`INSERT INTO ticket_work(workspace_id,project_id,id,state) VALUES($1,$2,$3,$4)`, w, p, id, live)
 	}
+	child := ticket
+	groups := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	for i, parent := range groups {
+		raw, _ := json.Marshal(map[string]any{"id": parent, "project_id": p, "type": "general", "completion_gate": "work_completed", "definition": map[string]any{}, "manual_acceptance": i == 2})
+		exec(`INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, w, 300+i, parent.String(), string(raw))
+		exec("INSERT INTO ticket_work(workspace_id,project_id,id) VALUES($1,$2,$3)", w, p, parent)
+		exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, parent)
+		child = parent
+	}
 	exerciseImported(t, ctx, h, owner, p, ticket, next)
+	var n int
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM group_decisions WHERE project_id=$1 AND ticket_id=ANY($2)", p, groups[:2]).Scan(&n))
+	if n != 2 {
+		t.Fatal("missing or duplicate automatic decisions", n)
+	}
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE id=$1 AND state='todo'", groups[2]).Scan(&n))
+	if n != 1 {
+		t.Fatal("manual group closed")
+	}
 }
 
 func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, p, ticket, next uuid.UUID) {
