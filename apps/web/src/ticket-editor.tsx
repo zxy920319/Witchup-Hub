@@ -24,6 +24,12 @@ export function EditTicket({
   const [kind, setKind] = useState(card.Type || "general"),
     [branch, setBranch] = useState(card.WorkBranch || ""),
     [target, setTarget] = useState(card.TargetBranch || "");
+  const initialLimits = [
+    card.TaskScope,
+    card.OutOfScope,
+    card.ResourceScopes,
+  ].map((x) => (x || []).join("\n"));
+  const [limits, setLimits] = useState(initialLimits);
   const [resources, setResources] = useState(card.Resources || ""),
     [tools, setTools] = useState(card.Tools || "");
   const [criteria, requireText] = useState(card.Criteria.join("\n")),
@@ -32,7 +38,6 @@ export function EditTicket({
     [deps, depend] = useState(card.Dependencies || []),
     [specs, listSpecs] = useState<{ id: string; title: string }[]>([]);
   useEffect(() => {
-    if (!creating && !card.Native) return;
     const ctrl = new AbortController();
     fetch(url + "/workspace/specs/" + project, {
       cache: "no-store",
@@ -98,6 +103,7 @@ export function EditTicket({
     reparent(saved.parent);
     transition(saved.state);
     requireText(saved.criteria);
+    if (saved.limits) setLimits(saved.limits);
     setResources(saved.resources || "");
     setTools(saved.tools || "");
     prepare(saved.prepared);
@@ -131,6 +137,7 @@ export function EditTicket({
           due,
           rank,
           criteria,
+          limits,
           resources,
           tools,
           prepared,
@@ -163,6 +170,7 @@ export function EditTicket({
       due !== card.Due ||
       rank !== card.Rank ||
       criteria !== card.Criteria.join("\n") ||
+      JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
       resources !== (card.Resources || "") ||
       tools !== (card.Tools || "") ||
       prepared !== !!card.Prepared ||
@@ -184,6 +192,7 @@ export function EditTicket({
     due,
     rank,
     criteria,
+    limits,
     resources,
     tools,
     prepared,
@@ -206,29 +215,49 @@ export function EditTicket({
   }, []);
   async function submit() {
     if (busy) return;
-    if (creating && !pending && cards.some(c=>c.ID===parent&&c.State==="done") && !confirm(t("Reopen the completed parent and completed ancestors?", "新增子卡会将已完成父卡及祖先恢复为进行中，保留原决定。继续？"))) return;
+    if (
+      creating &&
+      !pending &&
+      cards.some((c) => c.ID === parent && c.State === "done") &&
+      !confirm(
+        t(
+          "Reopen the completed parent and completed ancestors?",
+          "新增子卡会将已完成父卡及祖先恢复为进行中，保留原决定。继续？",
+        ),
+      )
+    )
+      return;
     const body =
       pending ||
       JSON.stringify({
         ID: card.ID,
-        ...(creating || card.Native
-          ? {
-              Plan: {
-                Type: kind,
-                WorkBranch: kind === "code" ? branch.trim() : "",
-                TargetBranch: kind === "code" ? target.trim() : "",
-                Criteria: criteria
-                  .split("\n")
-                  .map((v) => v.trim())
-                  .filter(Boolean),
-                Resources: resources,
-                Tools: tools,
-                Prepared: prepared,
-                Specs: refs,
-                Dependencies: deps,
-              },
-            }
-          : {}),
+
+        Plan: {
+          Type: kind,
+          WorkBranch: kind === "code" ? branch.trim() : "",
+          TargetBranch: kind === "code" ? target.trim() : "",
+          Criteria: criteria
+            .split("\n")
+            .map((v) => v.trim())
+            .filter(Boolean),
+          Scope: limits[0]
+            .split("\n")
+            .map((v) => v.trim())
+            .filter(Boolean),
+          OutOfScope: limits[1]
+            .split("\n")
+            .map((v) => v.trim())
+            .filter(Boolean),
+          ResourceScopes: limits[2]
+            .split("\n")
+            .map((v) => v.trim())
+            .filter(Boolean),
+          Resources: resources,
+          Tools: tools,
+          Prepared: prepared,
+          Specs: refs,
+          Dependencies: deps,
+        },
         Create: creating,
         Archived: archived,
         Due: due,
@@ -371,7 +400,7 @@ export function EditTicket({
           onChange={(e) => setTags(e.target.value)}
         />
       </label>
-      {(creating || card.Native) && (
+      {
         <>
           <label>
             {t("Task type", "任务类型")}
@@ -409,6 +438,25 @@ export function EditTicket({
               </label>
             </>
           )}
+          {[
+            t("Scope", "范围"),
+            t("Out of scope", "范围外"),
+            t("Resource scopes", "资源范围"),
+          ].map((label, i) => (
+            <label key={i}>
+              {label}
+              <textarea
+                disabled={locked}
+                rows={2}
+                value={limits[i]}
+                onChange={(e) =>
+                  setLimits(
+                    limits.map((x, j) => (i === j ? e.target.value : x)),
+                  )
+                }
+              />
+            </label>
+          ))}
           <label>
             {t("Requirements (one per line)", "验收条件（每行一条）")}
             <textarea
@@ -488,7 +536,7 @@ export function EditTicket({
             )}
           </label>
         </>
-      )}
+      }
       <label>
         {t("Parent", "父任务")}
         <select
@@ -502,7 +550,8 @@ export function EditTicket({
               (c) =>
                 c.ID !== card.ID &&
                 !c.Archived &&
-                (["todo", "backlog", "in_progress"].includes(c.State) || (creating && c.State==="done")),
+                (["todo", "backlog", "in_progress"].includes(c.State) ||
+                  (creating && c.State === "done")),
             )
             .map((c) => (
               <option key={c.ID} value={c.ID}>

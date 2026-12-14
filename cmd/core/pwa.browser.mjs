@@ -259,6 +259,8 @@ export async function testApp(browser, origin, password) {
     .getByRole("combobox", { name: "Priority", exact: true })
     .selectOption("P1");
   await page.getByLabel(/Tags \(one/).fill("UI\nAccess");
+  await page.getByLabel("Scope",{exact:true}).fill("Board scope");
+  await page.getByLabel("Resource scopes",{exact:true}).fill("apps/web");
   const saveEdit = page.getByRole("button", { name: "Save changes" });
   await page.route("**/app/board/edit", (r) => r.fulfill({ status: 409 }), {
     times: 1,
@@ -287,7 +289,7 @@ export async function testApp(browser, origin, password) {
   assert.equal((await replay).postData(), editBody);
   await page.getByRole("dialog").getByText("Retain evidence").waitFor();
   // Exercise the real optimistic version and replay checks, including attempts
-  // to edit the group or a cancelled descendant using an otherwise valid body.
+  // to edit a group and its cancelled descendant.
   const refused = await page.evaluate(async (raw) => {
     const edit = JSON.parse(raw);
     const { csrf } = await (await fetch("/owner/sessions")).json();
@@ -313,6 +315,9 @@ export async function testApp(browser, origin, password) {
       result.push(
         await send({
           Request: crypto.randomUUID(),
+          Title: title,
+          Description: "Group revised",
+          Plan: undefined,
           ID: target.ID,
           Version: target.Version,
         }),
@@ -320,7 +325,7 @@ export async function testApp(browser, origin, password) {
     }
     return result;
   }, editBody);
-  assert.deepEqual(refused, [403, 409, 409, 409, 409]);
+  assert.deepEqual(refused, [403, 409, 409, 204, 409]);
   await page.keyboard.press("Escape");
   await page.reload();
   await page

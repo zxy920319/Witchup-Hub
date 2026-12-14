@@ -35,7 +35,7 @@ const BoardView = `WITH edits AS (` + BoardEdits + `), board_links AS (` + Board
 // Do not change scope accepted by a closed ancestor.
 const BoardEditable = `w.state IN ('todo','backlog') AND w.session_id IS NULL
  AND (r.source_id IS NOT NULL OR c.id IS NOT NULL) AND NOT coalesce((r.record->>'archived')::boolean,false)
- AND NOT EXISTS(SELECT FROM board_links child WHERE child.workspace_id=w.workspace_id AND child.project_id=w.project_id AND child.parent_ticket_id=w.id)
+
  AND NOT EXISTS(SELECT FROM executions x WHERE x.workspace_id=w.workspace_id AND x.project_id=w.project_id AND x.ticket_id=w.id)
  AND NOT EXISTS(
  WITH RECURSIVE parents(id) AS (
@@ -47,11 +47,12 @@ const BoardEditable = `w.state IN ('todo','backlog') AND w.session_id IS NULL
  WHERE EXISTS(SELECT FROM edits WHERE ticket_id=parent.id AND ticket->>'board_archive'='true') OR parent.state IN ('cancelled','done') OR coalesce((lr.record->>'archived')::boolean,false))`
 
 type BoardPlan struct {
-	Type, WorkBranch, TargetBranch string
-	Resources, Tools               string `json:",omitempty"`
-	Criteria                       []string
-	Specs, Dependencies            []uuid.UUID
-	Prepared                       bool
+	Scope, OutOfScope, ResourceScopes []string
+	Type, WorkBranch, TargetBranch    string
+	Resources, Tools                  string `json:",omitempty"`
+	Criteria                          []string
+	Specs, Dependencies               []uuid.UUID
+	Prepared                          bool
 }
 type BoardEdit struct {
 	Placement                    *Placement `json:",omitempty"`
@@ -145,6 +146,9 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 		}
 	}
 	predicate := BoardEditable
+	if e.Move || e.Placement != nil || e.State == "cancelled" || (e.Archived != nil && *e.Archived) {
+		predicate += ` AND NOT EXISTS(SELECT FROM board_links child WHERE child.workspace_id=w.workspace_id AND child.project_id=w.project_id AND child.parent_ticket_id=w.id)`
+	}
 	if e.State == "todo" {
 		predicate = strings.Replace(predicate, "w.state IN ('todo','backlog')", "(w.state IN ('todo','backlog') OR (w.state='cancelled' AND EXISTS(SELECT FROM edits WHERE ticket_id=w.id AND ticket->>'board_state'='cancelled')))", 1)
 	}
@@ -192,15 +196,51 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 		}
 	}
 	if plan := e.Plan; plan != nil {
-		if strings.ContainsRune(plan.Resources+plan.Tools, 0) || imported || len(plan.Criteria) > 100 || len(plan.Specs) > 50 || len(plan.Dependencies) > 100 || plan.Prepared && (len(plan.Criteria) == 0 || strings.TrimSpace(e.Description) == "") {
+		if strings.ContainsRune(plan.Resources+plan.Tools, 0) || len(plan.Criteria) > 100 || len(plan.Specs) > 50 || len(plan.Dependencies) > 100 || plan.Prepared && (len(plan.Criteria) == 0 || strings.TrimSpace(e.Description) == "") {
 			return Reply{}, nil, ErrInvalidCommand
+		}
+		var previous []map[string]any
+		if raw := definition["acceptance"]; raw != nil && json.Unmarshal(raw, &previous) != nil {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		used := map[any]bool{}
+		for _, a := range previous {
+			if id, ok := a["id"].(string); ok {
+				used[id] = true
+			}
 		}
 		acceptance := []map[string]any{}
 		for i, text := range plan.Criteria {
 			if strings.TrimSpace(text) == "" || strings.ContainsRune(text, 0) {
 				return Reply{}, nil, ErrInvalidCommand
 			}
-			acceptance = append(acceptance, map[string]any{"id": fmt.Sprintf("AC-%d", i+1), "text": text, "required": true})
+			var item map[string]any
+			for j, a := range previous {
+				if a != nil && a["text"] == text {
+					item = a
+					previous[j] = nil
+					break
+				}
+			}
+			if item == nil {
+				id := fmt.Sprintf("AC-%d", i+1)
+				for n := i + 2; used[id]; n++ {
+					id = fmt.Sprintf("AC-%d", n)
+				}
+				used[id] = true
+				item = map[string]any{"id": id, "text": text, "required": true}
+			}
+			acceptance = append(acceptance, item)
+		}
+		for _, a := range previous {
+			if a != nil && (a["verification"] == "human" && a["required"] == true) {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+		}
+		for key, items := range map[string][]string{"scope": plan.Scope, "out_of_scope": plan.OutOfScope, "resource_scopes": plan.ResourceScopes} {
+			if items != nil {
+				definition[key], _ = json.Marshal(items)
+			}
 		}
 		if plan.Specs == nil {
 			plan.Specs = []uuid.UUID{}
@@ -248,7 +288,9 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 		definition["spec_ids"], _ = json.Marshal(plan.Specs)
 		definition["depends_on_ids"], _ = json.Marshal(plan.Dependencies)
 		ticket["prepared"], _ = json.Marshal(plan.Prepared)
-		ticket["completion_gate"] = json.RawMessage(`"work_completed"`)
+		if !imported || ticket["completion_gate"] == nil {
+			ticket["completion_gate"] = json.RawMessage(`"work_completed"`)
+		}
 		if kind == "code" {
 			ticket["completion_gate"] = json.RawMessage(`"merged"`)
 		}

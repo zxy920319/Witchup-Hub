@@ -18,6 +18,9 @@ export type Card = {
   Prepared?: boolean;
   Specs?: string[];
   Dependencies?: string[];
+  TaskScope?: string[];
+  OutOfScope?: string[];
+  ResourceScopes?: string[];
   Resources?: string;
   Tools?: string;
   Parent: string | null;
