@@ -38,7 +38,13 @@ func testImportedFlow(t *testing.T, ctx context.Context, h *ownerServer, owner u
 			deps = append(deps, ticket)
 			state, live = "todo", "todo"
 		}
-		raw, err := json.Marshal(map[string]any{"id": id, "project_id": p, "type": "general", "state": state, "archived": false, "row_version": 1, "assignment_epoch": 0, "active_execution_id": uuid.New(), "completion_gate": "work_completed", "definition": map[string]any{"depends_on_ids": deps, "acceptance": []any{map[string]any{"id": "AC-1", "required": true}}}})
+		criteria := []any{map[string]any{"id": "AC-1", "required": true}}
+		if i == 1 {
+			for _, k := range []string{"AC-2", "AC-3", "AC-4", "AC-5"} {
+				criteria = append(criteria, map[string]any{"id": k, "required": true})
+			}
+		}
+		raw, err := json.Marshal(map[string]any{"id": id, "project_id": p, "type": "general", "state": state, "archived": false, "row_version": 1, "assignment_epoch": 0, "active_execution_id": uuid.New(), "completion_gate": "work_completed", "definition": map[string]any{"depends_on_ids": deps, "acceptance": criteria}})
 		must(err)
 		exec(`INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, w, 100+i, id.String(), string(raw))
 		exec(`INSERT INTO ticket_work(workspace_id,project_id,id,state) VALUES($1,$2,$3,$4)`, w, p, id, live)
@@ -187,5 +193,13 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		t.Fatal("stale dependency")
 	}
 	send("claim", token, remote.Request{Ticket: next, Version: before.Version, Snapshot: *before.Snapshot, Key: uuid.New()}, 409)
-	send("claim", token, remote.Request{Ticket: next, Version: after.Version, Snapshot: *after.Snapshot, Key: uuid.New()}, 200)
+	claim := send("claim", token, remote.Request{Ticket: next, Version: after.Version, Snapshot: *after.Snapshot, Key: uuid.New()}, 200)
+	start := send("start", token, remote.Request{Ticket: next, Version: claim.Version, Snapshot: *after.Snapshot, Key: uuid.New(), Workspace: json.RawMessage(`{"test":true}`)}, 200)
+	send("report", token, remote.Request{Ticket: next, Version: start.Version, Snapshot: *after.Snapshot, Key: uuid.New(), Execution: *start.Execution, Summary: "partial checks", Evidence: map[string]string{"AC-1": "1", "AC-2": "2", "AC-3": "3"}}, 200)
+	must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error { return db.StopAsIs(ctx, tx, w, p, next, reviewer, start.Version, "") }))
+	var passed, total int
+	must(h.store.Pool.QueryRow(ctx, `SELECT count(ac->>'evidence'),count(*) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(criteria) ac WHERE st.ticket_id=$1`, next).Scan(&passed, &total))
+	if passed != 3 || total != 5 {
+		t.Fatal(passed, total)
+	}
 }

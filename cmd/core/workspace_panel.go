@@ -141,6 +141,9 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 	} else {
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			q := db.New(tx)
+			if c.Action == "stop" {
+				return db.StopAsIs(ctx, tx, ws, c.Project, c.ID, owner, c.Version, c.Note)
+			}
 			if c.Action == "manual" {
 				return tx.QueryRow(ctx, db.BoardView+`INSERT INTO manual_reviews(workspace_id,project_id,ticket_id,actor_id)
  SELECT $1,$2,t.id,$4 FROM ticket_work t JOIN projects p ON t.workspace_id=p.workspace_id AND t.project_id=p.id
