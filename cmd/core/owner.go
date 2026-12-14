@@ -34,7 +34,12 @@ import (
 const ownerCookie = "__Host-witchup-owner"
 
 //go:embed owner.html
-var ownerHTML []byte
+var ownerTemplate string
+
+//go:embed hub.css
+var hubCSS string
+
+var ownerHTML = []byte(strings.Replace(ownerTemplate, "/* hub-theme */", hubCSS, 1))
 
 //go:embed owner.js
 var ownerJS []byte

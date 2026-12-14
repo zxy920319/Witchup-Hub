@@ -87,6 +87,7 @@ func TestPostgres(t *testing.T) {
 	project := CreateProjectParams{WorkspaceID: w, ID: pid, ProjectKey: "TEST", Name: "Original", DefaultTicketType: "general"}
 	_, err = q.CreateProject(ctx, project)
 	check(t, err)
+	testOwnerMoves(t, ctx, db, w, pid, owner)
 	project.ID = uuid.New()
 	_, err = q.CreateProject(ctx, project)
 	expectState(t, err, "23505")
@@ -231,5 +232,45 @@ func expectState(t *testing.T, err error, state string) {
 	var pg *pgconn.PgError
 	if !errors.As(err, &pg) || pg.Code != state {
 		t.Fatalf("want SQLSTATE %s, got %v", state, err)
+	}
+}
+
+func testOwnerMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner uuid.UUID) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	check(t, err)
+	defer tx.Rollback(ctx)
+	q := New(tx)
+	id, b := uuid.New(), uuid.New()
+	for _, ticket := range []uuid.UUID{id, b} {
+		check(t, q.CaptureBoardTask(ctx, w, owner, BoardEdit{Project: p, ID: ticket, Title: "Move"}))
+	}
+	move := func(version int64, from, to, note string, ids ...uuid.UUID) error {
+		e := BoardEdit{Project: p, ID: id, Request: uuid.New(), Version: version, Placement: &Placement{Lane: to, SourceLane: from, Expected: ids, Note: note}}
+		if len(ids) > 0 {
+			e.Placement.Anchor = ids[0]
+		}
+		_, _, err := q.ArrangeOwnerCard(ctx, w, owner, e)
+		return err
+	}
+	check(t, move(1, "todo", "in_progress", ""))
+	if !errors.Is(move(1, "todo", "done", ""), pgx.ErrNoRows) {
+		t.Fatal("stale move allowed")
+	}
+	check(t, move(2, "in_progress", "done", "Reviewed output"))
+	if !errors.Is(move(3, "done", "todo", "", b), MoveConflict("note")) {
+		t.Fatal("reopen needs a reason")
+	}
+	check(t, move(3, "done", "todo", "Follow-up", b))
+	var state string
+	var version, rank, count int
+	check(t, tx.QueryRow(ctx, `SELECT state,row_version,position,(SELECT count(*) FROM owner_board_moves WHERE ticket_id=$1) FROM ticket_work t JOIN board_positions bp ON bp.ticket_id=t.id WHERE t.id=$1`, id).Scan(&state, &version, &rank, &count))
+	if state != "todo" || version != 4 || rank != 1 || count != 3 {
+		t.Fatal(state, version, rank, count)
+	}
+	_, err = tx.Exec(ctx, "UPDATE owner_captures SET task_type='code' WHERE id=$1", id)
+	check(t, err)
+	if !errors.Is(move(4, "todo", "done", ""), MoveConflict("gate")) {
+		t.Fatal("code gate bypassed")
 	}
 }

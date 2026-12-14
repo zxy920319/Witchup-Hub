@@ -1,9 +1,12 @@
 import {clearBoardDrafts} from "./board-drafts";
+import "../../../cmd/core/hub.css";
 import "./calendar.css";
+import { HubRail } from "./hub-rail";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 const installed = location.pathname === "/app/";
+if (installed) document.documentElement.classList.add("app-installed");
 const draftKey = "witchup-draft";
 type Session = { current: string; csrf: string };
 type Draft = { project?: string; session: string; action: string; row: Entry };
@@ -364,17 +367,19 @@ function Editor({
   );
 }
 
+import { Home } from "./home";
 import { Install, OwnerBoard } from "./owner-board.js";
 
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
+  const home = installed && (!route || route === "#home");
   const onBoard =
-    installed && (route === "#board" || route.startsWith("#board?") || !route);
+    installed && (route === "#board" || route.startsWith("#board?") || home);
   useLayoutEffect(() => {
-    const page = onBoard ? "board-page" : "calendar-page";
+    const page = home ? "home-page" : onBoard ? "board-page" : "calendar-page";
     document.documentElement.classList.add(page);
     return () => document.documentElement.classList.remove(page);
-  }, [onBoard]);
+  }, [home, onBoard]);
   useEffect(() => {
     const change = () => setRoute(location.hash);
     window.addEventListener("hashchange", change);
@@ -640,6 +645,7 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
+  if (session && home) return <Home key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
   if (session && onBoard)
     return (
       <OwnerBoard
@@ -731,10 +737,12 @@ function Calendar() {
     );
   }
   return (
-    <>
+    <div className={installed ? "hub-shell" : undefined}>
+      {installed && <HubRail page="calendar" project={projectKey} />}
+      <div className="calendar-content">
       <header className="top">
         <div>
-          <strong className="brand">Witchup</strong>
+          {!installed && <strong className="brand">Witchup</strong>}
           <h1>{t("Calendar", "日历")}</h1>
         </div>
         <button className="primary" onClick={() => editor(fresh(day))}>
@@ -743,15 +751,6 @@ function Calendar() {
       </header>
       {installed && (
         <aside className="connection">
-          <a
-            href={
-              projectKey
-                ? "#board?project=" + encodeURIComponent(projectKey)
-                : "#board"
-            }
-          >
-            {t("Board", "看板")}
-          </a>
           {choices.length > 0 && (
             <select
               aria-label={t("Calendar project", "日历项目")}
@@ -769,7 +768,7 @@ function Calendar() {
             </select>
           )}
           <Install key={route} />
-          <a href="/owner/">{t("Account & sign out", "账户与退出登录")}</a>
+
           {offline && (
             <strong role="status">
               {t("Offline · calendar may be outdated", "离线 · 日历可能已过期")}
@@ -928,7 +927,8 @@ function Calendar() {
           busy={busy}
         />
       )}
-    </>
+      </div>
+    </div>
   );
 }
 createRoot(document.getElementById("calendar")!).render(<Calendar />);

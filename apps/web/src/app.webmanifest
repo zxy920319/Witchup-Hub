@@ -2,7 +2,7 @@
   "id": "/app/",
   "name": "Witchup Hub",
   "short_name": "Witchup",
-  "start_url": "/app/#board",
+  "start_url": "/app/#home",
   "scope": "/app/",
   "display": "standalone",
   "background_color": "#f7f6fa",

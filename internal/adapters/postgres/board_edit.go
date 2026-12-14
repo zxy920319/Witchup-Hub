@@ -72,6 +72,9 @@ type BoardEdit struct {
 }
 
 func (e BoardEdit) Valid() bool {
+	if p := e.Placement; p != nil && (p.Lane != "" || p.SourceLane != "") {
+		return validLane(p.Lane) && validLane(p.SourceLane) && e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 && !e.Create && !e.Move && e.Archived == nil && e.Plan == nil && e.Parent == nil && e.Rank == nil && e.State == "" && e.Due == nil && e.Title == "" && e.Description == "" && e.Priority == "" && len(e.Tags) == 0
+	}
 	if e.ID == uuid.Nil || e.Project == uuid.Nil || e.Request == uuid.Nil || e.Version < 1 || strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > 200 || strings.ContainsAny(e.Title, "\x00\n\r") || strings.ContainsRune(e.Description, 0) || e.Tags == nil || len(e.Tags) > 20 {
 		return false
 	}
@@ -111,6 +114,9 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 }
 
 func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, allowReopen bool) (Reply, []Message, error) {
+	if e.Placement != nil && (e.Placement.Lane != "" || e.Placement.SourceLane != "") {
+		return Reply{}, nil, ErrInvalidCommand
+	}
 	var imported bool
 	var captureType string
 	{
