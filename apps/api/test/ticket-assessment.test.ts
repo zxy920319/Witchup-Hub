@@ -208,3 +208,12 @@ test('public closure reasons and priorities match the shared contract',()=>{
  const blockers=primaryBlockers(reasons.toReversed().map(reason=>({ticket_id:'one',reason})));
  assert.deepEqual(blockers,[{ticket_id:'one',reason:'REVIEW_REQUIRED'}]);
 });
+
+test('closing as-is without a note preserves three of five and no completion',async t=>{
+ const f=await participantFixture(t),c=await five(f);await f.start(0,c.id);await report(f,0,c.id,['AC-1','AC-2','AC-3']);
+ const current=(await f.ownerRead('/tickets/'+c.id)).json().data;
+ const r=await f.write('POST','/tickets/'+c.id+'/user-close',{task_version:current.task_version},current.etag);
+ assert.equal(r.statusCode,200,r.body);const v=r.json().data;
+ assert.deepEqual([v.passed,v.required,v.waived,v.percent,v.disposition],[3,5,0,60,'user_closed']);
+ assert.ok(v.user_close.created_at);assert.equal(f.store.db.prepare('SELECT count(*) n FROM completions WHERE ticket_id=?').get(c.id)!.n,0);
+});
