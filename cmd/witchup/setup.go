@@ -122,12 +122,15 @@ func initialize(dir, root, target string, apply bool, p projectSetup) (setupResu
 		return result, invalid
 	}
 	real, err := filepath.EvalSymlinks(root)
-	if err != nil || filepath.Clean(root) != real {
+	raw, rawErr := os.Lstat(root)
+	resolved, resolvedErr := os.Stat(real)
+	if err != nil || rawErr != nil || resolvedErr != nil || !raw.IsDir() || raw.Mode()&os.ModeSymlink != 0 || !os.SameFile(raw, resolved) {
 		return result, invalid
 	}
 	git := func(args ...string) (string, error) { return runTool(real, "git", args...) }
 	top, e := git("rev-parse", "--show-toplevel")
-	if e == nil && filepath.Clean(filepath.FromSlash(top)) != real {
+	topInfo, topErr := os.Stat(filepath.FromSlash(top))
+	if e == nil && (topErr != nil || !os.SameFile(topInfo, resolved)) {
 		return result, errors.New("select the repository root")
 	}
 	_, existing := os.Lstat(filepath.Join(real, ".git"))
