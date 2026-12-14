@@ -2,6 +2,7 @@
 import "./owner-board.css";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
+import {Devices} from "./vault";
 import mark from "./assets/witchup.svg?raw";
 import { stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
@@ -1117,6 +1118,7 @@ export function OwnerBoard({
               ＋ {t("Add task", "添加任务")}
             </button>
           </div>
+          {project && !offline && <Devices key={project} csrf={csrf} project={project}/>}
           {offline && (
             <p role="status">
               {t(
