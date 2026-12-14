@@ -10,7 +10,7 @@ test('native labelled progress counts only passed required criteria and keeps wa
 });
 test('zero criteria and user-closed unfinished tickets never imply accepted success',()=>{
  const zero=renderAssessment(ticket,{...assessment,required:0,passed:0});assert.ok(!zero.includes('100%'));assert.ok(!zero.includes('<progress'));
- const closed=renderAssessment({...ticket,state:'cancelled'},{...assessment,disposition:'user_closed',user_close:{reason:'User stopped scope'}});assert.match(closed,/Closed by user/);assert.match(closed,/3 \/ 5/);assert.match(closed,/User stopped scope/);
+ const closed=renderAssessment({...ticket,state:'cancelled'},{...assessment,criteria:[...assessment.criteria,{id:'B',text:'Original pending',required:true,status:'unverified'}],disposition:'user_closed',user_close:{reason:'User stopped scope'}});assert.match(closed,/Closed by user/);assert.match(closed,/3 \/ 5/);assert.match(closed,/User stopped scope/);assert.ok(closed.includes('<s>Original pending</s>'));assert.match(closed,/Completed 3 · Removed from scope 2 · To do 0/);assert.doesNotMatch(renderAssessment(ticket,assessment),/<s>/);
 });
 
 test('progress uses its recorded session provenance even when execution response omits session_id',()=>{

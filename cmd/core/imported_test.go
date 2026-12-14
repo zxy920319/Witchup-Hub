@@ -196,7 +196,32 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	claim := send("claim", token, remote.Request{Ticket: next, Version: after.Version, Snapshot: *after.Snapshot, Key: uuid.New()}, 200)
 	start := send("start", token, remote.Request{Ticket: next, Version: claim.Version, Snapshot: *after.Snapshot, Key: uuid.New(), Workspace: json.RawMessage(`{"test":true}`)}, 200)
 	send("report", token, remote.Request{Ticket: next, Version: start.Version, Snapshot: *after.Snapshot, Key: uuid.New(), Execution: *start.Execution, Summary: "partial checks", Evidence: map[string]string{"AC-1": "1", "AC-2": "2", "AC-3": "3"}}, 200)
+	scopeRead := func(closed bool) {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		h.board(rr, httptest.NewRequest("GET", boardPath+"/"+p.String()+"/"+next.String(), nil), reviewer)
+		var rows []struct {
+			Scope struct {
+				Closed bool
+				Items  []struct{ Evidence *string }
+			}
+		}
+		if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &rows) != nil || len(rows) != 1 || rows[0].Scope.Closed != closed || len(rows[0].Scope.Items) != 5 {
+			t.Fatal("scope readback", rr.Code)
+		}
+		passed := 0
+		for _, ac := range rows[0].Scope.Items {
+			if ac.Evidence != nil {
+				passed++
+			}
+		}
+		if passed != 3 {
+			t.Fatal("scope count", passed)
+		}
+	}
+	scopeRead(false)
 	must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error { return db.StopAsIs(ctx, tx, w, p, next, reviewer, start.Version, "") }))
+	scopeRead(true)
 	var passed, total int
 	must(h.store.Pool.QueryRow(ctx, `SELECT count(ac->>'evidence'),count(*) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(criteria) ac WHERE st.ticket_id=$1`, next).Scan(&passed, &total))
 	if passed != 3 || total != 5 {
