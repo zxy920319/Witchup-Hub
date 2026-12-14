@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import "./owner-board.css";
+import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
 import {Devices} from "./vault";
@@ -31,6 +32,8 @@ type Card = {
   Due: string;
   Rank: number;
   Restorable: boolean;
+  Manual?: boolean;
+  CanStop?: boolean;
   Assignee: string;
   Historical: boolean;
   Archived: boolean;
@@ -1576,6 +1579,58 @@ export function OwnerBoard({
             ) : (
               <>
                 <p>{current.Description}</p>
+                {current.CanStop && !current.Archived && !offline && (
+                  <button
+                    disabled={!ready}
+                    onClick={async () => {
+                      const note = prompt(
+                        t(
+                          "Close as-is and keep the recorded checks? This stops the Hub execution only. Note (optional)",
+                          "按现状关闭并保留已有验证记录？仅停止 Hub 执行记录，外部进程可能仍在运行。说明（选填）",
+                        ),
+                      );
+                      if (note === null) return;
+                      try {
+                        const res = await fetch("/app/board/workspace", {
+                          method: "POST",
+                          headers: {
+                            "Content-Type": "application/json",
+                            "X-CSRF-Token": csrf,
+                          },
+                          body: JSON.stringify({
+                            Action: "stop",
+                            Project: project,
+                            ID: current.ID,
+                            Version: current.Version,
+                            Note: note,
+                          }),
+                        });
+                        if (!res.ok) throw Error();
+                        detail.current?.close();
+                        setHistory(true);
+                      } catch {
+                        warn(
+                          t(
+                            "Check the refreshed task before retrying",
+                            "重试前请核对刷新后的任务状态",
+                          ),
+                        );
+                      } finally {
+                        reload((v) => v + 1);
+                      }
+                    }}
+                  >
+                    {t("Close as-is", "按现状关闭")}
+                  </button>
+                )}
+                {current.State === "done" && !offline && (
+                  <ResultReviews
+                    key={current.ID}
+                    project={project}
+                    ticket={current.ID}
+                    csrf={csrf}
+                  />
+                )}
                 {record?.ID === current.ID && !!record.Activity?.length && (
                   <details className="detail-review">
                     <summary>
@@ -1700,7 +1755,7 @@ export function OwnerBoard({
             )}
             {!draft && (
               <TicketContributions
-                key={"contributions-"+current.ID}
+                key={"contributions-" + current.ID}
                 ticket={current.ID}
                 project={project}
               />
@@ -1738,6 +1793,67 @@ export function OwnerBoard({
                 <code>{current.Commit}</code>
               </section>
             )}
+            {children(current.ID).length > 0 &&
+              ["todo", "in_progress"].includes(current.State) && (
+                <section className="detail-review">
+                  <p>
+                    {current.Manual
+                      ? t("Owner review required", "等待本人验收")
+                      : current.Criteria.length
+                        ? t(
+                            "Check parent criteria once children finish",
+                            "子任务完成后由 AI 核验父卡要求",
+                          )
+                        : t(
+                            "Closes after child results are verified",
+                            "子任务成果核验后自动收口",
+                          )}
+                  </p>
+                  {!current.Manual && (
+                    <button
+                      disabled={!ready}
+                      onClick={async () => {
+                        if (
+                          !confirm(
+                            t(
+                              "Require your own acceptance for this parent?",
+                              "将这张父卡设为必须由你本人验收？",
+                            ),
+                          )
+                        )
+                          return;
+                        try {
+                          const r = await fetch("/app/board/workspace", {
+                            method: "POST",
+                            headers: {
+                              "Content-Type": "application/json",
+                              "X-CSRF-Token": csrf,
+                            },
+                            body: JSON.stringify({
+                              Action: "manual",
+                              Project: project,
+                              ID: current.ID,
+                              Version: current.Version,
+                            }),
+                          });
+                          if (!r.ok) throw Error();
+                        } catch {
+                          warn(
+                            t(
+                              "Check the refreshed review setting",
+                              "请核对刷新后的验收设置",
+                            ),
+                          );
+                        } finally {
+                          reload((v) => v + 1);
+                        }
+                      }}
+                    >
+                      {t("Require my acceptance", "指定本人验收")}
+                    </button>
+                  )}
+                </section>
+              )}
             {!!children(current.ID).length && (
               <button
                 onClick={() => {

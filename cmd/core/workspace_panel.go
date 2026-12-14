@@ -24,6 +24,10 @@ type panelCommand struct {
 
 func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
+	if r.Method == "GET" && r.URL.Path == boardPath+"/workspace/reviews" {
+		s.reviews(w, r)
+		return
+	}
 	if r.Method == "GET" && strings.HasPrefix(r.URL.Path, boardPath+"/workspace/changes/") {
 		s.readChanges(w, r)
 		return
@@ -90,6 +94,9 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			w.Header().Set("Content-Disposition", "attachment; filename="+id.String())
 		} else if path == "" {
 			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
+			if err == nil {
+				result, err = addGuidance(result)
+			}
 		} else {
 			projectPath, docPath, detail := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 			id, parse := uuid.Parse(projectPath)
@@ -137,6 +144,18 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 	} else {
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			q := db.New(tx)
+			if c.Action == "stop" {
+				return db.StopAsIs(ctx, tx, ws, c.Project, c.ID, owner, c.Version, c.Note)
+			}
+			if c.Action == "manual" {
+				return tx.QueryRow(ctx, db.BoardView+`INSERT INTO manual_reviews(workspace_id,project_id,ticket_id,actor_id)
+ SELECT $1,$2,t.id,$4 FROM ticket_work t JOIN projects p ON t.workspace_id=p.workspace_id AND t.project_id=p.id
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$5 AND t.state IN ('todo','in_progress') AND NOT p.archived AND EXISTS(SELECT FROM board_links l WHERE l.parent_ticket_id=t.id)
+ FOR UPDATE OF t RETURNING ticket_id`, ws, c.Project, c.ID, owner, c.Version).Scan(&c.ID)
+			}
+			if c.Action == "review" {
+				return reviewResult(ctx, tx, ws, owner, c)
+			}
 			if c.Action == "retro" {
 				if c.ID == uuid.Nil || strings.TrimSpace(c.Title) == "" || strings.TrimSpace(c.Body) == "" {
 					return db.ErrInvalidCommand

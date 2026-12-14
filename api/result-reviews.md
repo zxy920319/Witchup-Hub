@@ -1,0 +1,3 @@
+# Reviewing completed work
+
+An owner reads GET /app/board/workspace/reviews?project=UUID&ticket=UUID and sends the workspace review action with Project, ID (ticket), Key (request UUID), Version (number of reviews), Kind and Note. An addition creates an independent capture with the request ID. A defect records the affected requirement on the original card and invalidates its use as dependency evidence. Record verified with evidence after checking all corrections. The original delivery and completion remain visible. Review events include actor, time and ticket version. Retain migration 00024 for rollback and suspend new claims on older binaries that cannot check defects.

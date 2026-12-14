@@ -1165,7 +1165,7 @@ The management CLI accepts only catalogued operations. Pending writes preserve t
 
 ### Owner 业务结项（AICOLLABORATION-118）
 
-普通父卡验收仍需本版成果对应的用户确认。CLI `retry-acceptance <ticket-id>` 只重试现有确认，不补写验收事实。放弃使用 user-close，暂停保留恢复路径。条件豁免保留原始报告和豁免原因。
+普通分组父卡在子卡成果有效后自动收口，有独立条件的父卡需要当前证据，明确人工验收的条件仍需本人确认。CLI `retry-acceptance <ticket-id>` 只重试现有确认，不补写验收事实。按现状关闭使用 user-close，说明可选，保留原验收比例和决定时间，暂停保留恢复路径。条件豁免保留原始报告和豁免原因。
 
 在任务详情或「需要你」打开业务裁决。Owner 核对版本、成果、全部阻塞和风险后说明理由，可直接结项，也可选指定 Agent 会话授权一次。CLI `owner-decision <ticket-id>` 读取当前签名和审计。Owner 用票 ETag、signature、reason 和 delegate_session_id（直接裁决传 null）提交。目标会话凭项目 execution:complete 权限和授权编号运行 `owner-complete <ticket-id> --grant-id <uuid>`。一小时内有效，Owner 可凭 grant_id 撤销。请求重试使用原幂等键。恢复的历史记录不赋予代理权。
 

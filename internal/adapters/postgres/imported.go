@@ -91,8 +91,9 @@ type Requirements struct {
 		Gate       string `json:"completion_gate"`
 		Definition struct {
 			Acceptance []struct {
-				ID       string
-				Required bool
+				ID           string
+				Required     bool
+				Verification string
 			}
 		}
 	}
@@ -104,6 +105,9 @@ func (r Requirements) Check(summary string, evidence map[string]string) bool {
 	}
 	matched := 0
 	for _, c := range r.Ticket.Definition.Acceptance {
+		if c.Verification == "human" && c.Required {
+			return false
+		}
 		v, ok := evidence[c.ID]
 		if !ok && c.Required || ok && strings.TrimSpace(v) == "" {
 			return false
@@ -138,7 +142,10 @@ func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, cur
 		return err
 	}
 	_, err = q.submitResult(ctx, submitResultParams{WorkspaceID: a.WorkspaceID, ProjectID: a.ProjectID, SessionID: sid, ExecutionID: run, ResultID: uuid.New(), Payload: data})
-	return err
+	if err != nil {
+		return err
+	}
+	return q.CloseGroups(ctx, a, sid, "", map[string]string{})
 }
 
 func samePublishedContent(a, b string) bool {

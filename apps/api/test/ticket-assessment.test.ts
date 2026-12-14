@@ -102,7 +102,7 @@ test('parent human acceptance binds to the actual child results before automatic
  confirmation=await f.write('POST','/tickets/'+parent.id+'/assessment-reports',{session_id:null,task_version:parent.task_version,snapshot_id:ctx.snapshot_id,criteria:[{criterion_id:'P-1',status:'pass',evidence:'User explicitly accepts current child result'}]},parent.etag);assert.equal(confirmation.statusCode,201,confirmation.body);assert.equal((await f.ownerRead('/tickets/'+parent.id)).json().data.state,'done');
 });
 
-test('parent approval must explicitly accept the current completed child result even for ordinary criteria',async t=>{
+test('ordinary parent evidence must correspond to current child results',async t=>{
  const f=await participantFixture(t);let parent=await f.card('Parent');const child=(await f.write('POST','/projects/'+f.project.id+'/tickets',{parent_ticket_id:parent.id,node_id:null,title:'Child',type:'general',definition,completion_gate:'work_completed',priority:'P2'})).json().data;
  parent=(await f.ownerRead('/tickets/'+parent.id)).json().data;let ctx=(await f.ownerRead('/tickets/'+parent.id+'/context')).json().data;
  await f.write('POST','/tickets/'+parent.id+'/assessment-reports',{session_id:null,task_version:parent.task_version,snapshot_id:ctx.snapshot_id,criteria:[{criterion_id:'AC-1',status:'pass',evidence:'Parent criterion independently checked'}]},parent.etag);
@@ -112,9 +112,9 @@ test('parent approval must explicitly accept the current completed child result 
  const accepted=await f.write('POST','/tickets/'+parent.id+'/assessment-reports',{session_id:null,task_version:parent.task_version,snapshot_id:ctx.snapshot_id,criteria:[{criterion_id:'AC-1',status:'pass',evidence:'User explicitly accepts current completed child result'}]},parent.etag);assert.equal(accepted.statusCode,201,accepted.body);assert.equal((await f.ownerRead('/tickets/'+parent.id)).json().data.state,'done');
 });
 
-test('direct agent closure cannot approve its own parent',async t=>{
+test('authorized agent closes ordinary parent with evidence',async t=>{
  const f=await participantFixture(t),parent=await f.card('Parent'),child=(await f.write('POST','/projects/'+f.project.id+'/tickets',{parent_ticket_id:parent.id,title:'Child',type:'general',definition,completion_gate:'work_completed',priority:'P2'})).json().data,a=await f.start(0,child.id);await report(f,0,child.id,['AC-1'],{execution_id:a.execution.id,summary:'Child ready',result});const current=(await f.ownerRead('/tickets/'+parent.id)).json().data,ctx=(await f.read(0,'/tickets/'+parent.id+'/context')).json().data,preview=(await f.read(0,'/tickets/'+parent.id+'/closure-preview')).json().data;
- const r=await f.post(0,'/tickets/'+parent.id+'/closure',{snapshot_id:ctx.snapshot_id,expected_descendant_signature:preview.descendant_signature,summary:'Agent self approval',acceptance_results:[{id:'AC-1',status:'pass',evidence:'Agent says passed'}],session_id:f.sessions[0].id},current.etag);assert.equal(r.statusCode,409,r.body);assert.equal(r.json().error.code,'PARENT_USER_ACCEPTANCE_REQUIRED');assert.notEqual((await f.ownerRead('/tickets/'+parent.id)).json().data.state,'done');
+ const r=await f.post(0,'/tickets/'+parent.id+'/closure',{snapshot_id:ctx.snapshot_id,expected_descendant_signature:preview.descendant_signature,summary:'Agent self approval',acceptance_results:[{id:'AC-1',status:'pass',evidence:'Agent says passed'}],session_id:f.sessions[0].id},current.etag);assert.equal(r.statusCode,201,r.body);assert.equal((await f.ownerRead('/tickets/'+parent.id)).json().data.state,'done');
 });
 test('direct complete checks human acceptance against its actual incoming result',async t=>{
  const f=await participantFixture(t);let c=await five(f,true);const a=await f.start(0,c.id);await report(f,0,c.id,['AC-5'],{execution_id:a.execution.id,summary:'First human candidate',result});c=(await f.ownerRead('/tickets/'+c.id)).json().data;const ctx=(await f.read(0,'/tickets/'+c.id+'/context')).json().data;await f.write('POST','/tickets/'+c.id+'/assessment-reports',{session_id:null,task_version:c.task_version,snapshot_id:ctx.snapshot_id,criteria:[{criterion_id:'AC-5',status:'pass',evidence:'User reviewed result A only'}]},c.etag);
@@ -178,7 +178,7 @@ test('removing the parent merge requirement preserves accepted work without auto
  assert.equal(patch.statusCode,200,patch.body);
  const updated=patch.json().data,view=await read();
  assert.deepEqual(view.child_blockers,[]);
- assert.ok(view.remaining_gates.includes('PARENT_USER_ACCEPTANCE_REQUIRED'));
+ assert.ok(!view.remaining_gates.includes('PARENT_USER_ACCEPTANCE_REQUIRED'));
  assert.notEqual(updated.state,'done');
  const approval=(await f.ownerRead(path+'/context')).json().data;
  const accepted=await f.write('POST',path+'/assessment-reports',{session_id:null,task_version:updated.task_version,snapshot_id:approval.snapshot_id,criteria:[{criterion_id:'AC-1',status:'pass',evidence:'Explicit acceptance of current work'}]},updated.etag);
@@ -207,4 +207,13 @@ test('public closure reasons and priorities match the shared contract',()=>{
  assert.equal(reasonFor(new CommandError(409,'unexpected detail')),'VALIDATION_FAILED');
  const blockers=primaryBlockers(reasons.toReversed().map(reason=>({ticket_id:'one',reason})));
  assert.deepEqual(blockers,[{ticket_id:'one',reason:'REVIEW_REQUIRED'}]);
+});
+
+test('closing as-is without a note preserves three of five and no completion',async t=>{
+ const f=await participantFixture(t),c=await five(f);await f.start(0,c.id);await report(f,0,c.id,['AC-1','AC-2','AC-3']);
+ const current=(await f.ownerRead('/tickets/'+c.id)).json().data;
+ const r=await f.write('POST','/tickets/'+c.id+'/user-close',{task_version:current.task_version},current.etag);
+ assert.equal(r.statusCode,200,r.body);const v=r.json().data;
+ assert.deepEqual([v.passed,v.required,v.waived,v.percent,v.disposition],[3,5,0,60,'user_closed']);
+ assert.ok(v.user_close.created_at);assert.equal(f.store.db.prepare('SELECT count(*) n FROM completions WHERE ticket_id=?').get(c.id)!.n,0);
 });
