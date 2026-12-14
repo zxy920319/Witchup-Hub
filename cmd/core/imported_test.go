@@ -46,6 +46,14 @@ func testImportedFlow(t *testing.T, ctx context.Context, h *ownerServer, owner u
 }
 
 func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, p, ticket, next uuid.UUID) {
+	w := h.store.Workspace
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(sql string, args ...any) { t.Helper(); _, err := h.store.Pool.Exec(ctx, sql, args...); must(err) }
 	h.keys = testKeys{}
 	grants := db.Grants{Owners: h.store, Keys: h.keys}
 	issue := func(scopes ...authority.Scope) string {
@@ -97,6 +105,19 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	if !live.Assigned || live.Execution == nil || *live.Execution != *started.Execution {
 		t.Fatal("missing execution readback")
 	}
+	for _, tc := range []struct {
+		id    uuid.UUID
+		body  string
+		count int
+	}{{uuid.New(), "new spec", 0}, {p, "active instructions", 0}, {p, "changed instructions", 1}} {
+		var count int
+		must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ("+documentImpact+") d", w, p, tc.id, false, true, tc.body).Scan(&count))
+		if count != tc.count {
+			t.Fatal("incorrect impact", count)
+		}
+	}
+	exec(`INSERT INTO document_revisions SELECT $1,$2,$2,2,'','active instructions',encode(sha256(convert_to('active instructions','UTF8')),'hex'),id,'updated note',now() FROM actors WHERE workspace_id=$1 AND role='owner'`, w, p)
+	exec("UPDATE documents SET published=2 WHERE workspace_id=$1 AND project_id=$2", w, p)
 	peer := send("context", reader, remote.Request{Ticket: ticket}, 200)
 	if peer.Assigned || peer.Execution != nil {
 		t.Fatal("peer execution exposed")

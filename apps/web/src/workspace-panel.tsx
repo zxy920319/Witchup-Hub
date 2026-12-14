@@ -206,6 +206,18 @@ export function WorkspacePanel({
         body: JSON.stringify(body),
       });
       if (res.status === 409) {
+        const conflict = await res.json().catch(() => null);
+        if (Array.isArray(conflict?.affected)) {
+          warn(
+            t(
+              "Review changed requirements for these active tasks before publishing",
+              "发布前请复核以下执行中任务的要求变化",
+            ) +
+              " · " +
+              conflict.affected.join(", "),
+          );
+          return;
+        }
         warn(
           t(
             "Check for a newer version, duplicate key, active work or a protected project.",

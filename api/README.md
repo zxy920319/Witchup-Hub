@@ -537,3 +537,5 @@ Board drag and keyboard moves send Placement with Anchor, After and Expected (or
 ### Supplemental references and decision recovery
 
 For accepted work, closure comparison permits a strict addition to reference IDs only when the rest of the verified snapshot is identical. Completion, integration, review and dependency checks still apply. The local closure event records before and after identities, added IDs and the reason. Active execution acknowledgement is unchanged. An uncertain direct owner decision is reconciled against the ticket, inspected signature, reason, current disposition and decision history. A retry reads first and retains the original operation.
+
+Document publication returns HTTP 409 with affected ticket IDs for a material active dependency. Unrelated documents can publish. Identical bodies retain the active execution snapshot and publish a separate revision. The CLI refreshes context after a conflict without replaying the write.
