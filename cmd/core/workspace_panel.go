@@ -23,6 +23,10 @@ type panelCommand struct {
 
 func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
+	if r.Method == "GET" && r.URL.Path == boardPath+"/workspace/changes" {
+		s.readChanges(w, r)
+		return
+	}
 	if r.Method == "GET" {
 		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
 		var result []byte
@@ -96,10 +100,40 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		w.WriteHeader(400)
 		return
 	}
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		q := db.New(tx)
-		if c.Action == "retro" {
-			if c.ID == uuid.Nil || strings.TrimSpace(c.Title) == "" || strings.TrimSpace(c.Body) == "" {
+	var err error
+	if c.Action == "bind" || c.Action == "import" || c.Action == "annotate" {
+		err = s.writeChange(ctx, owner, c)
+	} else {
+		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			q := db.New(tx)
+			if c.Action == "retro" {
+				if c.ID == uuid.Nil || strings.TrimSpace(c.Title) == "" || strings.TrimSpace(c.Body) == "" {
+					return db.ErrInvalidCommand
+				}
+				var active bool
+				if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
+					return err
+				}
+				if !active {
+					return pgx.ErrNoRows
+				}
+				return tx.QueryRow(ctx, `INSERT INTO retrospectives(workspace_id,project_id,id,revision,actor_id,report)
+ SELECT $1,$2,$3,$4::bigint+1,$5,json_build_object('title',$6::text,'body',$7::text,'source','owner-board') WHERE $4=coalesce((SELECT max(revision) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND report->>'source'='owner-board'),0) RETURNING id`, ws, c.Project, c.ID, c.Version, owner, c.Title, c.Body).Scan(&c.ID)
+			}
+			if c.Action == "project" {
+				if strings.TrimSpace(c.Name) == "" || !regexp.MustCompile("^[A-Z][A-Z0-9]{1,15}$").MatchString(c.Key) || (c.Kind != "general" && c.Kind != "code") {
+					return db.ErrInvalidCommand
+				}
+				if c.Version == 0 {
+					_, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type) VALUES($1,$2,$3,$4,$5,$6)`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind)
+					return err
+				}
+				if c.Archived && c.Project == s.app.project {
+					return pgx.ErrNoRows
+				}
+				return tx.QueryRow(ctx, `UPDATE projects SET name=$4,description=$5,default_ticket_type=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived).Scan(&c.Project)
+			}
+			if c.ID == uuid.Nil || c.Action != "document" || (c.Kind != "instruction" && c.Kind != "spec") || (c.Kind == "instruction" && c.Title != "") || (c.Kind == "spec" && strings.TrimSpace(c.Title) == "") {
 				return db.ErrInvalidCommand
 			}
 			var active bool
@@ -109,62 +143,37 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			if !active {
 				return pgx.ErrNoRows
 			}
-			return tx.QueryRow(ctx, `INSERT INTO retrospectives(workspace_id,project_id,id,revision,actor_id,report)
- SELECT $1,$2,$3,$4::bigint+1,$5,json_build_object('title',$6::text,'body',$7::text,'source','owner-board') WHERE $4=coalesce((SELECT max(revision) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND report->>'source'='owner-board'),0) RETURNING id`, ws, c.Project, c.ID, c.Version, owner, c.Title, c.Body).Scan(&c.ID)
-		}
-		if c.Action == "project" {
-			if strings.TrimSpace(c.Name) == "" || !regexp.MustCompile("^[A-Z][A-Z0-9]{1,15}$").MatchString(c.Key) || (c.Kind != "general" && c.Kind != "code") {
-				return db.ErrInvalidCommand
+			if c.Archived || c.Note != "" || c.Version > 0 {
+				var running bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM executions WHERE workspace_id=$1 AND project_id=$2 AND state='active') AND ($4 OR EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND archived))`, ws, c.Project, c.ID, c.Archived || c.Note != "").Scan(&running); err != nil {
+					return err
+				}
+				if running {
+					return pgx.ErrNoRows
+				}
 			}
 			if c.Version == 0 {
-				_, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type) VALUES($1,$2,$3,$4,$5,$6)`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind)
+				_, err := tx.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,$4,$5,$6)", ws, c.Project, c.ID, c.Kind, c.Title, c.Body)
+				if err != nil {
+					return err
+				}
+				c.Version = 1
+			} else {
+				err := tx.QueryRow(ctx, `UPDATE documents SET title=$5,body=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$4 AND kind=$8 AND (NOT $7 OR kind='spec') RETURNING row_version`, ws, c.Project, c.ID, c.Version, c.Title, c.Body, c.Archived, c.Kind).Scan(&c.Version)
+				if err != nil {
+					return err
+				}
+			}
+			if c.Note != "" {
+				if strings.TrimSpace(c.Note) == "" || strings.TrimSpace(c.Body) == "" {
+					return db.ErrInvalidCommand
+				}
+				_, err := q.Publish(ctx, db.PublishParams{WorkspaceID: ws, ProjectID: c.Project, ID: c.ID, RowVersion: c.Version, ActorID: owner, ChangeNote: c.Note})
 				return err
 			}
-			if c.Archived && c.Project == s.app.project {
-				return pgx.ErrNoRows
-			}
-			return tx.QueryRow(ctx, `UPDATE projects SET name=$4,description=$5,default_ticket_type=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived).Scan(&c.Project)
-		}
-		if c.ID == uuid.Nil || c.Action != "document" || (c.Kind != "instruction" && c.Kind != "spec") || (c.Kind == "instruction" && c.Title != "") || (c.Kind == "spec" && strings.TrimSpace(c.Title) == "") {
-			return db.ErrInvalidCommand
-		}
-		var active bool
-		if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
-			return err
-		}
-		if !active {
-			return pgx.ErrNoRows
-		}
-		if c.Archived || c.Note != "" || c.Version > 0 {
-			var running bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM executions WHERE workspace_id=$1 AND project_id=$2 AND state='active') AND ($4 OR EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND archived))`, ws, c.Project, c.ID, c.Archived || c.Note != "").Scan(&running); err != nil {
-				return err
-			}
-			if running {
-				return pgx.ErrNoRows
-			}
-		}
-		if c.Version == 0 {
-			_, err := tx.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,$4,$5,$6)", ws, c.Project, c.ID, c.Kind, c.Title, c.Body)
-			if err != nil {
-				return err
-			}
-			c.Version = 1
-		} else {
-			err := tx.QueryRow(ctx, `UPDATE documents SET title=$5,body=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$4 AND kind=$8 AND (NOT $7 OR kind='spec') RETURNING row_version`, ws, c.Project, c.ID, c.Version, c.Title, c.Body, c.Archived, c.Kind).Scan(&c.Version)
-			if err != nil {
-				return err
-			}
-		}
-		if c.Note != "" {
-			if strings.TrimSpace(c.Note) == "" || strings.TrimSpace(c.Body) == "" {
-				return db.ErrInvalidCommand
-			}
-			_, err := q.Publish(ctx, db.PublishParams{WorkspaceID: ws, ProjectID: c.Project, ID: c.ID, RowVersion: c.Version, ActorID: owner, ChangeNote: c.Note})
-			return err
-		}
-		return nil
-	})
+			return nil
+		})
+	}
 	var pg *pgconn.PgError
 	switch {
 	case err == nil:

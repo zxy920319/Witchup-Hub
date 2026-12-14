@@ -1,0 +1,41 @@
+.project-changes {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-block: 1rem;
+  border-block: 1px solid currentColor;
+}
+.project-changes header,
+.project-changes form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 0.5rem;
+}
+.project-changes label {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.project-changes summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 0.5rem;
+}
+.project-changes pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.project-changes details {
+  min-width: 0;
+  border-top: 1px solid #8885;
+}
+.project-changes a {
+  color: inherit;
+  text-decoration: underline;
+}
+.project-changes button {
+  margin-inline-start: 0.5rem;
+}

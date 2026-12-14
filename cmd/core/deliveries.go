@@ -1,0 +1,185 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/witchup/internal/adapters/githubapp"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type changeData struct{ Title, Body, Base, Head string }
+type changeRow struct {
+	ID               uuid.UUID
+	Repo, Number     int64
+	URL, Status, SHA string
+	Merged           *time.Time
+	Data             changeData
+	Notes            []changeNote
+}
+type changeNote struct {
+	Actor uuid.UUID
+	At    time.Time
+	Body  string
+}
+
+func (s *ownerServer) readChanges(w http.ResponseWriter, r *http.Request) {
+	project, err := uuid.Parse(r.URL.Query().Get("project"))
+	if err != nil {
+		w.WriteHeader(400)
+		return
+	}
+	rows, err := s.store.Pool.Query(r.Context(), `SELECT d.id,d.github_id,d.pr,d.source_url,d.status,coalesce(d.sha,''),d.merged_at,d.data,
+ coalesce((SELECT json_agg(json_build_object('Body',h.body->>'Note','Actor',h.actor,'At',h.recorded_at) ORDER BY h.recorded_at,h.request_id)
+ FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='owner'),'[]')
+ FROM project_deliveries d WHERE workspace_id=$1 AND project_id=$2 ORDER BY merged_at DESC NULLS LAST,d.id`, s.store.Workspace, project)
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[changeRow])
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	if r.URL.Query().Get("format") == "md" {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("Content-Disposition", "attachment; filename=CHANGELOG.md")
+		fmt.Fprint(w, renderChanges(list))
+		return
+	}
+	if list == nil {
+		list = []changeRow{}
+	}
+	json.NewEncoder(w).Encode(list)
+}
+
+const activeBinding = "SELECT revision,github_id,full_name FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1"
+
+func (s *ownerServer) writeChange(ctx context.Context, owner uuid.UUID, c panelCommand) error {
+	return s.importChange(ctx, owner, c, (*githubapp.App)(nil).ReadPull)
+}
+func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panelCommand, read func(context.Context, githubapp.PRSource) (githubapp.Pull, error)) error {
+	pool, ws := s.store.Pool, s.store.Workspace
+	if c.ID == uuid.Nil {
+		return db.ErrInvalidCommand
+	}
+	var revision, repo int64
+	var name string
+	err := pool.QueryRow(ctx, activeBinding, ws, c.Project).Scan(&revision, &repo, &name)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	var info githubapp.RepoInfo
+	var src githubapp.PRSource
+	var pr githubapp.Pull
+	switch c.Action {
+	case "bind":
+		info, err = githubapp.LookupPublic(ctx, c.Name)
+		if err != nil {
+			return err
+		}
+	case "import":
+		src, err = githubapp.ParsePR(c.Body, repo)
+		if err != nil {
+			return db.ErrInvalidCommand
+		}
+		pr, err = read(ctx, src)
+		if err != nil && (!strings.EqualFold(name, src.Remote.FullName) || errors.Is(err, githubapp.ErrInvalid)) {
+			return db.ErrInvalidCommand
+		}
+		if err != nil {
+			pr = githubapp.Pull{}
+		}
+	case "annotate":
+		if strings.TrimSpace(c.Note) == "" || len(c.Note) > 20000 {
+			return db.ErrInvalidCommand
+		}
+	default:
+		return db.ErrInvalidCommand
+	}
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var active bool
+		if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return pgx.ErrNoRows
+		}
+		var current int64
+		if err := tx.QueryRow(ctx, "SELECT coalesce(max(revision),0) FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2", ws, c.Project).Scan(&current); err != nil {
+			return err
+		}
+		if current != revision {
+			return pgx.ErrNoRows
+		}
+		if c.Action == "bind" {
+			if repo == info.ID {
+				return nil
+			}
+			if current != 0 {
+				return pgx.ErrNoRows
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method)
+ VALUES($1,$2,$3,1,$4,$5,$6,'merge')`, ws, c.Project, c.ID, info.ID, info.FullName, info.Branch)
+			return err
+		}
+		var prior string
+		err := tx.QueryRow(ctx, "SELECT body->>'Input' FROM delivery_history WHERE workspace_id=$1 AND project_id=$2 AND request_id=$3", ws, c.Project, c.ID).Scan(&prior)
+		input := c.Action + "|" + c.Body + "|" + c.Note
+		if err == nil {
+			if prior == input {
+				return nil
+			}
+			return pgx.ErrNoRows
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		source := "owner"
+		var id uuid.UUID
+		if c.Action == "annotate" {
+			id, err = uuid.Parse(c.Body)
+			if err != nil {
+				return db.ErrInvalidCommand
+			}
+			if err = tx.QueryRow(ctx, "SELECT id FROM project_deliveries WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND status='merged'", ws, c.Project, id).Scan(&id); err != nil {
+				return err
+			}
+		} else {
+			source = "github"
+			status := pr.State
+			var sha, updated any
+			if status == "" {
+				status = "pending"
+			} else {
+				updated = pr.Updated
+			}
+			if pr.Merged {
+				status = "merged"
+				sha = pr.SHA
+			}
+			data := changeData{pr.Title, pr.Body, pr.Base.Ref, pr.Head.Ref}
+			err = tx.QueryRow(ctx, `INSERT INTO project_deliveries AS d(workspace_id,project_id,id,github_id,pr,binding_revision,source_url,status,merged_at,sha,provider_updated,data)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+ ON CONFLICT(workspace_id,project_id,github_id,pr) DO UPDATE SET
+ source_url=excluded.source_url,status=excluded.status,merged_at=excluded.merged_at,sha=excluded.sha,provider_updated=excluded.provider_updated,data=excluded.data,observed_at=clock_timestamp()
+ WHERE (d.provider_updated IS NULL OR excluded.provider_updated>=d.provider_updated)
+ AND (d.status<>'merged' OR (excluded.status='merged' AND excluded.sha=d.sha AND excluded.merged_at=d.merged_at)) RETURNING id`,
+				ws, c.Project, uuid.New(), repo, src.Number, revision, src.URL(), status, pr.MergedAt, sha, updated, data).Scan(&id)
+			if err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO delivery_history(workspace_id,project_id,id,request_id,actor,source,body)
+ SELECT workspace_id,project_id,id,$4,$5,$6,jsonb_build_object('Input',$7::text,'Note',$8::text,'Snapshot',to_jsonb(d))
+ FROM project_deliveries d WHERE workspace_id=$1 AND project_id=$2 AND id=$3`, ws, c.Project, id, c.ID, owner, source, input, c.Note)
+		return err
+	})
+}

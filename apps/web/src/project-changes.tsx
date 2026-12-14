@@ -1,0 +1,263 @@
+import { useEffect, useState, useRef } from "react";
+import { t } from "./pwa-language";
+import "./project-changes.css";
+
+type Change = {
+  ID: string;
+  Repo: number;
+  Number: number;
+  Status: string;
+  URL: string;
+  SHA: string;
+  Merged: string | null;
+  Data: { Title: string; Body: string; Base: string; Head: string };
+  Notes: { At: string; Actor: string; Body: string }[];
+};
+const base = "/app/board/workspace";
+export function ProjectChanges({
+  project,
+  csrf,
+  repository,
+  archived,
+}: {
+  project: string;
+  csrf: string;
+  repository?: string;
+  archived: boolean;
+}) {
+  const url = base + "/changes?project=" + encodeURIComponent(project);
+  const [items, setItems] = useState<Change[]>([]);
+  const [repo, setRepo] = useState(repository);
+  const [value, setValue] = useState("");
+  const [busy, wait] = useState(true);
+  const [error, warn] = useState("");
+  const request = useRef({ key: "", id: "" });
+  async function reload() {
+    const response = await fetch(url, { redirect: "error", cache: "no-store" });
+    if (!response.ok) throw Error();
+    setItems(await response.json());
+  }
+  useEffect(() => {
+    reload()
+      .catch(() => warn(t("Read failed", "读取失败")))
+      .finally(() => wait(false));
+  }, []);
+  async function save(action: string, body: string, note = "") {
+    if (busy) return;
+    wait(true);
+    warn("");
+    const key = JSON.stringify([action, body, note]);
+    if (key !== request.current.key)
+      request.current = { key, id: crypto.randomUUID() };
+    try {
+      const result = await fetch(base, {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({
+          Action: action,
+          Project: project,
+          ID: request.current.id,
+          Name: action === "bind" ? body : "",
+          Body: body,
+          Note: note,
+        }),
+      });
+      if (!result.ok) {
+        warn(
+          result.status === 409
+            ? t(
+                "Source changed. Refresh and verify.",
+                "来源有变化，请刷新核对。",
+              )
+            : t(
+                "Check the repository, PR link and access.",
+                "请核对仓库、PR 链接和访问权限。",
+              ),
+        );
+        return false;
+      }
+      if (action === "bind") setRepo(body);
+      await reload();
+      request.current.key = "";
+      setValue("");
+      return true;
+    } catch {
+      warn(
+        t(
+          "Result unknown. Retry with the same input.",
+          "结果未知，请用相同内容重试。",
+        ),
+      );
+      return false;
+    } finally {
+      wait(false);
+    }
+  }
+  const [query, search] = useState("");
+  const selected = new URLSearchParams(location.hash.split("?")[1]).get(
+    "change",
+  );
+  const merged = items.filter((x) => x.Status === "merged");
+  return (
+    <section className="project-changes" aria-busy={busy}>
+      <header>
+        <strong>
+          {t("Change log", "交付记录")} · {merged.length}
+        </strong>
+        <a href={url + "&format=md"} download="CHANGELOG.md">
+          {t("Export Markdown", "导出 Markdown")}
+        </a>
+      </header>
+      {repo && <small>GitHub · {repo}</small>}
+      {!archived && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save(repo ? "import" : "bind", value.trim());
+          }}
+        >
+          <label>
+            {repo
+              ? t("GitHub pull request", "GitHub PR 链接")
+              : t("Connect a public GitHub repository", "连接 GitHub 公开仓库")}
+            <input
+              value={value}
+              required
+              placeholder={
+                repo ? "https://github.com/…/pull/72" : "owner/repository"
+              }
+              onChange={(e) => setValue(e.target.value)}
+            />
+          </label>
+          <button disabled={busy || !value.trim()}>
+            {repo ? t("Import", "导入") : t("Connect", "连接")}
+          </button>
+        </form>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {!busy && !error && !merged.length && (
+        <p>
+          {t(
+            "Import a merged PR to save your first delivery. No ticket needed.",
+            "导入已合并的 PR 即可保存首条成果，无需建票。",
+          )}
+        </p>
+      )}
+      {items.length > 0 && (
+        <label>
+          {t("Search changes", "搜索交付记录")}
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            placeholder={t(
+              "Date, PR, repository or text",
+              "日期、PR、仓库或关键词",
+            )}
+          />
+        </label>
+      )}
+      {items
+        .filter((x) =>
+          [
+            x.URL,
+            "#" + x.Number,
+            x.Merged,
+            x.Data.Title,
+            x.Data.Body,
+            x.SHA,
+            ...x.Notes.map((n) => n.Body),
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+        )
+        .map((x) => (
+          <details open={selected === x.ID} key={x.ID} id={"change-" + x.ID}>
+            <summary>
+              #{x.Number} · {x.Data.Title || x.URL} ·{" "}
+              {x.Merged
+                ? new Date(x.Merged).toLocaleDateString("en-GB", {
+                    timeZone: "Europe/London",
+                  })
+                : x.Status === "pending"
+                  ? t("Pending verification", "待核对")
+                  : x.Status === "closed"
+                    ? t("Closed without merge", "关闭未合并")
+                    : t("Open", "尚未合并")}
+            </summary>
+            <button
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(
+                    location.href.split("#")[0] +
+                      "#board?project=" +
+                      project +
+                      "&change=" +
+                      x.ID,
+                  )
+                  .catch(() => warn(t("Copy failed", "复制失败")))
+              }
+            >
+              {t("Copy link", "复制链接")}
+            </button>
+            <a href={x.URL} target="_blank" rel="noreferrer">
+              GitHub ↗
+            </a>
+            {!archived && (
+              <button
+                disabled={busy}
+                onClick={() => void save("import", x.URL)}
+              >
+                {t("Recheck", "重新核对")}
+              </button>
+            )}
+            {x.Merged && (
+              <p>
+                {x.Data.Head} → {x.Data.Base}
+                <br />
+                {x.Merged} · {x.SHA}
+              </p>
+            )}
+            <small>
+              {t(
+                "Author notes. Checks, release and deployment unverified.",
+                "以下为作者记录。检查、发布、部署和运行状态未独立核实。",
+              )}
+            </small>
+            <pre>{x.Data.Body || t("Not recorded", "未记录")}</pre>
+            {x.Notes.map((n, i) => (
+              <div key={i}>
+                <small>
+                  {n.At} · {n.Actor}
+                </small>
+                <pre>{n.Body}</pre>
+              </div>
+            ))}
+            {x.Merged && !archived && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const note = String(new FormData(form).get("note") || "");
+                  if (note.trim() && (await save("annotate", x.ID, note)))
+                    form.reset();
+                }}
+              >
+                <label>
+                  {t(
+                    "Context, verification or follow-up",
+                    "补充背景、验证或后续想法",
+                  )}
+                  <textarea name="note" required maxLength={5000} />
+                </label>
+                <button disabled={busy}>{t("Append", "追加说明")}</button>
+              </form>
+            )}
+          </details>
+        ))}
+    </section>
+  );
+}
