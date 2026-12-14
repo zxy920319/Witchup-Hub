@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -281,6 +282,77 @@ func TestDeliveryPostgres(t *testing.T) {
 		if strings.Count(out, "### [PR #74]") != 1 || !strings.Contains(out, "3ee298bf5c6ee173acc3f057593ca2b273fdf385") {
 			t.Fatal("missing verified PR #74")
 		}
+	}
+	// The same change can be delivered before planning and linked later.
+	_, err = pool.Exec(ctx, "INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}')", ws)
+	must(err)
+	a, b := uuid.New(), uuid.New()
+	for i, id := range []uuid.UUID{a, b} {
+		_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES($1,$2,$3)", ws, p, id)
+		must(err)
+		source, _ := json.Marshal(map[string]any{"id": id, "project_id": p, "task_version": 2, "definition": map[string]any{"acceptance": []map[string]string{{"id": "AC-1"}, {"id": "AC-2"}}}})
+		_, err = pool.Exec(ctx, `INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, ws, i+1, id.String(), string(source))
+		must(err)
+	}
+	changes := []uuid.UUID{rows[0].ID}
+	for _, num := range []int64{901, 902} {
+		pull.Number = num
+		pull.URL = strings.TrimSuffix(link, "72") + fmt.Sprint(num)
+		pull.Updated = now
+		cmd.Body = pull.URL
+		cmd.ID = uuid.New()
+		pull.State = "open"
+		pull.Merged = false
+		pull.MergedAt = nil
+		must(server.importChange(ctx, owner, cmd, reader))
+		pull.State = "closed"
+		cmd.ID = uuid.New()
+		must(server.importChange(ctx, owner, cmd, reader))
+		if strings.Contains(get("md"), fmt.Sprintf("### [PR #%d]", num)) {
+			t.Fatal("unmerged delivery")
+		}
+		pull.Merged = true
+		pull.MergedAt = &now
+		pull.SHA = fmt.Sprintf("%040x", num)
+		cmd.ID = uuid.New()
+		must(server.importChange(ctx, owner, cmd, reader))
+		var change uuid.UUID
+		must(pool.QueryRow(ctx, "SELECT id FROM project_deliveries WHERE project_id=$1 AND pr=$2", p, num).Scan(&change))
+		changes = append(changes, change)
+	}
+	add := func(i int, f changeFact) {
+		f.Evidence = link
+		body, _ := json.Marshal(f)
+		must(server.recordFact(ctx, owner, panelCommand{Project: p, ID: uuid.New(), Body: changes[i].String(), Note: string(body)}))
+	}
+	for _, part := range []struct {
+		i      int
+		ticket uuid.UUID
+		ac     string
+	}{{0, a, "AC-1"}, {1, a, "AC-2"}, {1, b, "AC-1"}, {2, b, "AC-2"}} {
+		add(part.i, changeFact{Kind: "link", Ticket: part.ticket, Criterion: part.ac, Summary: "own contribution", Coverage: "partial"})
+	}
+	for _, k := range []string{"check", "deployment", "runtime"} {
+		status := "pass"
+		if k == "runtime" {
+			status = "fail"
+		}
+		add(2, changeFact{Kind: k, Summary: k + " observed", SHA: pull.SHA, Environment: "isolated", Coverage: status})
+	}
+	add(2, changeFact{Kind: "rollback", Reverts: changes[1], Summary: "revert B"})
+	var matrix []changeRow
+	must(json.Unmarshal([]byte(get("json")), &matrix))
+	hits := map[uuid.UUID]int{}
+	for _, row := range matrix {
+		for _, item := range row.Facts {
+			if item.Fact.Version == 2 && item.Fact.Kind == "link" {
+				hits[item.Fact.Ticket]++
+			}
+		}
+	}
+	out := get("md")
+	if len(matrix) < 3 || hits[a] != 2 || hits[b] != 2 || out != get("md") || !strings.Contains(out, "runtime observed") || !strings.Contains(out, "revert B") {
+		t.Fatal("invalid contribution or evidence history")
 	}
 	saveRepo := func(address, branch string, v int64) error {
 		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {

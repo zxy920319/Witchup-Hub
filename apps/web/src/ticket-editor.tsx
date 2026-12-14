@@ -1,0 +1,561 @@
+import { useEffect, useRef, useState } from "react";
+import { t } from "./pwa-language";
+import { draftKey, readSession } from "./board-drafts";
+import { type Card, url, labels } from "./board-client";
+export function EditTicket({
+  cards,
+  creating,
+  sessionID,
+  card,
+  project,
+  csrf,
+  cancel,
+  saved,
+}: {
+  card: Card;
+  cards: Card[];
+  creating: boolean;
+  sessionID: string;
+  project: string;
+  csrf: string;
+  cancel: () => void;
+  saved: (c: Card) => void;
+}) {
+  const [resources, setResources] = useState(card.Resources || ""),
+    [tools, setTools] = useState(card.Tools || "");
+  const [criteria, requireText] = useState(card.Criteria.join("\n")),
+    [prepared, prepare] = useState(!!card.Prepared),
+    [refs, link] = useState(card.Specs || []),
+    [deps, depend] = useState(card.Dependencies || []),
+    [specs, listSpecs] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    if (!creating && !card.Native) return;
+    const ctrl = new AbortController();
+    fetch(url + "/workspace/specs/" + project, {
+      cache: "no-store",
+      redirect: "error",
+      signal: ctrl.signal,
+    })
+      .then((r) => r.json())
+      .then((rows) =>
+        listSpecs(
+          rows.filter(
+            (x: { kind: string; published: number; archived: boolean }) =>
+              x.kind === "spec" && x.published && !x.archived,
+          ),
+        ),
+      )
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [project]);
+  const [archived, archive] = useState(card.Archived);
+  const [parent, reparent] = useState(card.Parent || ""),
+    [due, deadline] = useState(card.Due || ""),
+    [state, transition] = useState(card.Restorable ? "todo" : card.State),
+    [rank, order] = useState(card.Rank || 0);
+  const [title, setTitle] = useState(card.Title),
+    [description, setDescription] = useState(card.Description),
+    [priority, setPriority] = useState(card.Priority),
+    [tags, setTags] = useState(card.Tags.join("\n"));
+  const [busy, setBusy] = useState(false),
+    [message, notify] = useState(""),
+    [pending, keep] = useState("");
+  const locked = busy || !!pending;
+  const editorKey = draftKey(
+    sessionID,
+    project,
+    creating ? "create" : "edit",
+    card.ID,
+  );
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const saved = readSession(editorKey, sessionID);
+    if (saved?.project !== project || saved.id !== card.ID) return;
+    if (saved.version !== card.Version && !saved.pending) {
+      notify(
+        t(
+          "A newer version exists. Your draft is available below.",
+          "已有更新版本，可在下方查看旧草稿。",
+        ),
+      );
+      return;
+    }
+    setTitle(saved.title);
+    setDescription(saved.description);
+    setTags(saved.tags);
+    archive(saved.archived ?? card.Archived);
+    setPriority(saved.priority);
+    deadline(saved.due);
+    order(saved.rank);
+    reparent(saved.parent);
+    transition(saved.state);
+    requireText(saved.criteria);
+    setResources(saved.resources || "");
+    setTools(saved.tools || "");
+    prepare(saved.prepared);
+    link(saved.refs);
+    depend(saved.deps);
+    keep(saved.pending);
+    notify(
+      t("Draft restored. Check before saving.", "已恢复草稿，请核对后保存。"),
+    );
+  }, []);
+  const [prior, showPrior] = useState(() => readSession(editorKey, sessionID));
+  function stash(request = pending) {
+    try {
+      sessionStorage.setItem(
+        editorKey,
+        JSON.stringify({
+          sessionID,
+          project,
+          id: card.ID,
+          version: card.Version,
+          archived,
+          title,
+          description,
+          priority,
+          tags,
+          parent,
+          state,
+          due,
+          rank,
+          criteria,
+          resources,
+          tools,
+          prepared,
+          refs,
+          deps,
+          pending: request,
+        }),
+      );
+    } catch {
+      notify(
+        t("Draft not stored. Keep this tab open.", "无法暂存，请勿关闭页面。"),
+      );
+    }
+  }
+  useEffect(() => {
+    if (!restored.current) return;
+    if (prior?.id === card.ID && prior.version !== card.Version) return;
+    if (
+      archived !== card.Archived ||
+      title !== card.Title ||
+      description !== card.Description ||
+      priority !== card.Priority ||
+      tags !== card.Tags.join("\n") ||
+      pending ||
+      parent !== (card.Parent || "") ||
+      state !== card.State ||
+      due !== card.Due ||
+      rank !== card.Rank ||
+      criteria !== card.Criteria.join("\n") ||
+      resources !== (card.Resources || "") ||
+      tools !== (card.Tools || "") ||
+      prepared !== !!card.Prepared ||
+      refs.join() !== (card.Specs || []).join() ||
+      deps.join() !== (card.Dependencies || []).join()
+    )
+      stash();
+  }, [
+    archived,
+    title,
+    description,
+    priority,
+    tags,
+    parent,
+    state,
+    due,
+    rank,
+    criteria,
+    resources,
+    tools,
+    prepared,
+    refs,
+    deps,
+    pending,
+    prior,
+  ]);
+  function clearDraft() {
+    if (readSession(editorKey, sessionID)?.id === card.ID)
+      sessionStorage.removeItem(editorKey);
+  }
+  useEffect(() => {
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, []);
+  async function submit() {
+    if (busy) return;
+    const body =
+      pending ||
+      JSON.stringify({
+        ID: card.ID,
+        ...(creating || card.Native
+          ? {
+              Plan: {
+                Criteria: criteria
+                  .split("\n")
+                  .map((v) => v.trim())
+                  .filter(Boolean),
+                Resources: resources,
+                Tools: tools,
+                Prepared: prepared,
+                Specs: refs,
+                Dependencies: deps,
+              },
+            }
+          : {}),
+        Create: creating,
+        Archived: archived,
+        Due: due,
+        ...(rank !== card.Rank ? { Rank: rank } : {}),
+        State: state,
+        ...(creating || parent !== (card.Parent || "")
+          ? { Move: true, Parent: parent || null }
+          : {}),
+        Project: project,
+        Request: crypto.randomUUID(),
+        Version: card.Version,
+        Title: title.trim(),
+        Description: description,
+        Priority: priority,
+        Tags: tags
+          .split("\n")
+          .map((v) => v.trim())
+          .filter(Boolean),
+      });
+    stash(body);
+    keep(body);
+    setBusy(true);
+    notify("");
+    try {
+      const response = await fetch(url + "/edit", {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body,
+      });
+      if (response.status === 409) {
+        keep("");
+        notify(
+          t(
+            "Task changed or no longer editable. Copy your changes, then cancel and refresh.",
+            "任务已变化或不可编辑。请复制修改内容，取消后刷新。",
+          ),
+        );
+        return;
+      }
+      if (response.status === 400) {
+        keep("");
+        notify(
+          t(
+            "Check fields, dependencies, published instructions and project type.",
+            "请检查字段、循环依赖、项目要求是否发布及项目类型。",
+          ),
+        );
+        return;
+      }
+      if (response.status === 401 || response.status === 403) {
+        if (!pending) keep("");
+        notify(
+          t(
+            "Access denied. Copy your changes before leaving.",
+            "没有权限，请在离开前复制修改内容。",
+          ),
+        );
+        return;
+      }
+      if (response.status !== 204) throw Error();
+      const read = await fetch(url + "/" + project + "/" + card.ID, {
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!read.ok) throw Error();
+      const [next]: Card[] = await read.json();
+      if (next?.ID !== card.ID || next.Version <= card.Version) throw Error();
+      if (next.Version !== card.Version + 1) {
+        keep("");
+        notify(
+          t(
+            "Saved, then changed again. Refresh to see the latest version.",
+            "已保存，随后又有变更。请刷新查看最新版。",
+          ),
+        );
+        return;
+      }
+      clearDraft();
+      saved(next);
+    } catch {
+      notify(
+        t(
+          "Save unconfirmed. Retry uses the same request.",
+          "尚未确认保存结果，重试将沿用原请求。",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form
+      className="edit-ticket"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <label>
+        {t("Task title", "任务标题")}
+        <input
+          autoFocus
+          required
+          maxLength={200}
+          value={title}
+          readOnly={locked}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+      <label>
+        {t("Description", "说明")}
+        <textarea
+          rows={5}
+          value={description}
+          readOnly={locked}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      <label>
+        {t("Priority", "优先级")}
+        <select
+          value={priority}
+          disabled={locked}
+          onChange={(e) => setPriority(e.target.value)}
+        >
+          <option value="">{t("No priority", "无优先级")}</option>
+          {["P0", "P1", "P2", "P3"].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t("Tags (one per line)", "标签（每行一个）")}
+        <textarea
+          rows={2}
+          value={tags}
+          readOnly={locked}
+          onChange={(e) => setTags(e.target.value)}
+        />
+      </label>
+      {(creating || card.Native) && (
+        <>
+          <label>
+            {t("Requirements (one per line)", "验收条件（每行一条）")}
+            <textarea
+              disabled={locked}
+              rows={3}
+              value={criteria}
+              onChange={(e) => requireText(e.target.value)}
+            />
+          </label>
+          <label>
+            {t("References · URLs or file paths", "参考资料 · 链接或文件路径")}
+            <textarea
+              rows={2}
+              disabled={locked}
+              value={resources}
+              onChange={(e) => setResources(e.target.value)}
+            />
+          </label>
+          <label>
+            {t("Skills and MCP requirements", "Skills 和 MCP 要求")}
+            <textarea
+              rows={2}
+              disabled={locked}
+              value={tools}
+              onChange={(e) => setTools(e.target.value)}
+            />
+          </label>
+          <label>
+            {t("Linked specs", "关联规格")}
+            <select
+              multiple
+              disabled={locked}
+              value={refs}
+              onChange={(e) =>
+                link(Array.from(e.target.selectedOptions, (x) => x.value))
+              }
+            >
+              {specs.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("Dependencies", "前置任务")}
+            <select
+              multiple
+              disabled={locked}
+              value={deps}
+              onChange={(e) =>
+                depend(Array.from(e.target.selectedOptions, (x) => x.value))
+              }
+            >
+              {cards
+                .filter(
+                  (x) =>
+                    x.ID !== card.ID && x.State !== "cancelled" && !x.Archived,
+                )
+                .map((x) => (
+                  <option key={x.ID} value={x.ID}>
+                    {x.Key} · {x.Title}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={locked}
+              checked={prepared}
+              onChange={(e) => prepare(e.target.checked)}
+            />
+            {t(
+              "Prepare general task for agents · requires published instructions, description and requirements. Dependencies must finish before claim.",
+              "准备普通任务供 Agent 认领。需发布项目要求、填写描述与验收条件，依赖完成后才能认领。",
+            )}
+          </label>
+        </>
+      )}
+      <label>
+        {t("Parent", "父任务")}
+        <select
+          disabled={locked}
+          value={parent}
+          onChange={(e) => reparent(e.target.value)}
+        >
+          <option value="">{t("Project root", "项目顶层")}</option>
+          {cards
+            .filter(
+              (c) =>
+                c.ID !== card.ID &&
+                !c.Archived &&
+                ["todo", "backlog", "in_progress"].includes(c.State),
+            )
+            .map((c) => (
+              <option key={c.ID} value={c.ID}>
+                {c.Key} · {c.Title}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label>
+        {t("Due date", "截止日期")}
+        <input
+          type="date"
+          disabled={locked}
+          value={due}
+          onChange={(e) => deadline(e.target.value)}
+        />
+      </label>
+      {!creating && (
+        <label>
+          <input
+            type="checkbox"
+            checked={archived}
+            disabled={locked}
+            onChange={(e) => archive(e.target.checked)}
+          />
+          {t("Archived", "已归档")}
+        </label>
+      )}
+      <label>
+        {t("Order (lower first)", "排序（数值小的在前）")}
+        <input
+          type="number"
+          min="-999999"
+          max="999999"
+          disabled={locked}
+          value={rank}
+          onChange={(e) => order(Number(e.target.value))}
+        />
+      </label>
+      <label>
+        {t("Status", "状态")}
+        <select
+          disabled={locked || card.Restorable}
+          value={state}
+          onChange={(e) => transition(e.target.value)}
+        >
+          {(creating || card.Restorable
+            ? ["todo", "backlog"]
+            : ["todo", "backlog", "cancelled"]
+          ).map((v) => (
+            <option key={v} value={v}>
+              {labels[v]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {prior?.id === card.ID && prior.version !== card.Version && (
+        <details>
+          <summary>{t("Previous local draft", "旧版草稿")}</summary>
+          <pre>
+            {[
+              prior.title,
+              prior.description,
+              prior.priority,
+              prior.tags,
+              prior.criteria,
+              prior.due,
+            ].join("\n")}
+          </pre>
+          <button
+            type="button"
+            onClick={() => {
+              clearDraft();
+              showPrior(null);
+            }}
+          >
+            {t("Discard previous draft", "删除旧草稿")}
+          </button>
+        </details>
+      )}
+      {message && <p role="alert">{message}</p>}
+      <div>
+        <button className="primary" disabled={busy || !title.trim()}>
+          {pending
+            ? t("Retry save", "重试保存")
+            : t("Save changes", "保存修改")}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (
+              !pending ||
+              window.confirm(
+                t(
+                  "Stop checking? Changes may already be saved.",
+                  "停止核对？修改可能已经保存。",
+                ),
+              )
+            ) {
+              clearDraft();
+              cancel();
+            }
+          }}
+        >
+          {t("Cancel", "取消")}
+        </button>
+      </div>
+    </form>
+  );
+}

@@ -54,3 +54,18 @@ test("suggestions skip used project keys", () => {
   });
   assert.equal(suggestProject("Witchup Hub", []).key, "WH");
 });
+
+import { boardRoute } from "../src/board-route.ts";
+test("deep links keep the selected change and encode filters independently", () => {
+  const route = boardRoute("demo", {
+    change: "id",
+    history: true,
+    tag: "A & B",
+    ticket: undefined,
+  });
+  const q = new URLSearchParams(route.split("?")[1]);
+  assert.equal(q.get("change"), "id");
+  assert.equal(q.get("tag"), "A & B");
+  assert.equal(q.get("history"), "1");
+  assert.equal(q.has("ticket"), false);
+});

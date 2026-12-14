@@ -1126,3 +1126,7 @@
 .board-page .vault-task article {border-top:1px solid var(--line);margin-top:12px;padding:12px 0}
 .board-page .vault-task article button {margin:4px}
 .board-page .vault-task article details {margin-top:8px}
+.board-page .actions .change-shortcut { white-space: nowrap; }
+@media (max-width: 600px) {
+  .board-page .actions .change-shortcut { font-size: 12px; padding-inline: 5px; }
+}

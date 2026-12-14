@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-type changeData struct{ Title, Body, Base, Head string }
+type changeData struct {
+	Title, Body, Base, Head string
+	Sections                map[string]string `json:"Sections,omitempty"`
+}
 type changeRow struct {
 	ID               uuid.UUID
 	Repo, Number     int64
@@ -186,7 +189,7 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
 				status = "merged"
 				sha = pr.SHA
 			}
-			data := changeData{pr.Title, pr.Body, pr.Base.Ref, pr.Head.Ref}
+			data := changeData{Title: pr.Title, Body: pr.Body, Base: pr.Base.Ref, Head: pr.Head.Ref}
 			err = tx.QueryRow(ctx, `INSERT INTO project_deliveries AS d(workspace_id,project_id,id,github_id,pr,binding_revision,source_url,status,merged_at,sha,provider_updated,data)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
  ON CONFLICT(workspace_id,project_id,github_id,pr) DO UPDATE SET
@@ -216,5 +219,9 @@ func (s *ownerServer) changes(ctx context.Context, project uuid.UUID, limit int)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[changeRow])
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[changeRow])
+	for i := range list {
+		list[i].Data.Sections = prSections(list[i].Data.Body)
+	}
+	return list, err
 }
