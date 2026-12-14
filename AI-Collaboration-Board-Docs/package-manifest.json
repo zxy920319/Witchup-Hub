@@ -35,11 +35,6 @@
       "sha256": "c75824af502d89472575ce2a882d3adb5db566b2f4d8b329483b70ecb175a69c"
     },
     {
-      "file": "Witchup_Core_Baseline_v2.zip",
-      "bytes": 29256,
-      "sha256": "ad562e55fde5222b97060721bf4b2938cf4b7887ddd6b463d79eb4c72f41d92b"
-    },
-    {
       "file": "contracts/README.md",
       "bytes": 1155,
       "sha256": "f7b191b0c98283cf6b56b4ab103e04daefba79e9b93bb0389679e2f1bc764e54"
@@ -396,8 +391,8 @@
     },
     {
       "file": "tools/build_docs.py",
-      "bytes": 4948,
-      "sha256": "996a21059d16d999afc57587fe45ae4f50e9830c28da9ae0553e17f57bf3d9ed"
+      "bytes": 5004,
+      "sha256": "d978fc6091de3ec295e9faf458fb778c6cf1fc727640f20838a5d0108d10f260"
     },
     {
       "file": "tools/test_contract_audit.py",
