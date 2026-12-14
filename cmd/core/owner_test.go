@@ -201,6 +201,7 @@ func TestOwnerSessions(t *testing.T) {
 	first, second := list(a), list(b)
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
+	testWorkspaceDrill(t, schema)
 	// Clear only the disposable test schema so older rollback scenarios still run.
 	if _, err := provider.DownTo(ctx, 31); err == nil {
 		t.Fatal("lost records")
@@ -326,6 +327,11 @@ func TestOwnerSessions(t *testing.T) {
 					t.Fatal("prepared capture missing live requirements")
 				}
 				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID)
+				must(err)
+				if _, err = provider.DownTo(ctx, 33); err == nil {
+					t.Fatal("lost appearance")
+				}
+				_, err = pool.Exec(ctx, "UPDATE projects SET category='',background='',dimming=0")
 				must(err)
 				if _, err = provider.DownTo(ctx, 32); err == nil {
 					t.Fatal("lost custom preferences")
