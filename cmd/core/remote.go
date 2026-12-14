@@ -42,6 +42,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
+		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
+			scope = authority.VaultManage
 		case "calendar":
 			scope = authority.CalendarRead
 		case "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
@@ -103,6 +105,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "manage" && in.Kind == "vault_status" {
+		out.Context, err = q.VaultStatus(ctx, workspace, in.Project, sid)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if action == "manage" && scope == authority.CalendarRead {
 		out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object)
 		if err != nil {
@@ -215,6 +226,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		if action == "manage" {
+			if scope == authority.VaultManage {
+				return q.ManageVault(ctx, cmd, in)
+			}
 			if scope == authority.CalendarWrite {
 				return q.ManageCalendar(ctx, cmd, in)
 			}

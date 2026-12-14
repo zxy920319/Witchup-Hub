@@ -134,6 +134,75 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		return out
 	}
 	peerWriter := issue(authority.Read, authority.PlanWrite)
+	t.Run("vault isolation", func(t *testing.T) {
+		grant := func() (uuid.UUID, string) {
+			sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "test")
+			gid, key, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.VaultManage}, Expires: time.Now().Add(time.Hour)})
+			must(err)
+			return gid, key
+		}
+		g, key := grant()
+		g2, peer := grant()
+		device, id := uuid.New(), uuid.New()
+		read := remote.Request{Kind: "vault_status", Key: uuid.New()}
+		send("manage", token, read, 403)
+		req := remote.Request{Kind: "vault_pair", Object: uuid.New(), Key: uuid.New(), Task: json.RawMessage(`{"Device":"` + device.String() + `"}`)}
+		run := func(code int) remote.Response { return send("manage", key, req, code) }
+		if run(200).State != "pending" {
+			t.Fatal("pair")
+		}
+		if bytes.Contains(send("manage", peer, read, 200).Context, []byte(device.String())) {
+			t.Fatal("foreign proposal")
+		}
+		var actor uuid.UUID
+		must(h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", w).Scan(&actor))
+		approve := func(project uuid.UUID, want int) {
+			buf, _ := json.Marshal(map[string]any{"Request": req.Object, "Device": device, "Project": project, "Action": "approve_request"})
+			r := httptest.NewRequest("POST", "/app/board/vault", bytes.NewReader(buf))
+			r.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.vaultOwner(rec, r, actor)
+			if rec.Code != want {
+				t.Fatalf("owner decision got %d want %d", rec.Code, want)
+			}
+		}
+		approve(uuid.New(), 409)
+		approve(p, 200)
+		approve(p, 409)
+		if bytes.Contains(send("manage", key, read, 200).Context, []byte("code_hash")) {
+			t.Fatal("pair secret")
+		}
+		exec(`UPDATE vault_pairs SET project_id=$2,token_hash='test',code_hash=NULL,codex=true WHERE device=$1`, device, p)
+		req = remote.Request{Kind: "vault_dispatch", Ticket: next, Object: id, Key: uuid.New(), Task: json.RawMessage(`{"File":"README.md","Prompt":"read","Device":"` + device.String() + `"}`)}
+		run(409)
+		exec("UPDATE vault_pairs SET seen=now() WHERE device=$1", device)
+		req.Key = uuid.New()
+		run(200)
+		run(200)
+		if bytes.Contains(send("manage", peer, read, 200).Context, []byte(id.String())) {
+			t.Fatal("foreign run")
+		}
+		req = remote.Request{Kind: "vault_control", Object: id, Key: uuid.New(), Source: "stop"}
+		send("manage", peer, req, 409)
+		for _, pair := range [][2]string{{"running", "pause"}, {"paused", "resume"}} {
+			exec("UPDATE vault_runs SET state=$2,offered=true,control=NULL WHERE id=$1", id, pair[0])
+			req.Source = pair[1]
+			req.Key = uuid.New()
+			run(200)
+		}
+		req.Source = "stop"
+		req.Key = uuid.New()
+		run(200)
+		exec("UPDATE vault_pairs SET revoked=true WHERE device=$1", device)
+		req.Key = uuid.New()
+		run(409)
+		if !bytes.Contains(send("manage", key, read, 200).Context, []byte("paused")) {
+			t.Fatal("control did not await device")
+		}
+		exec("DELETE FROM vault_runs WHERE id=$1", id)
+		must(grants.RevokeGrant(ctx, owner, g))
+		must(grants.RevokeGrant(ctx, owner, g2))
+	})
 	t.Run("project calendar", func(t *testing.T) {
 		sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "test")
 		gid, key, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.CalendarRead, authority.CalendarWrite}, Expires: time.Now().Add(time.Hour)})
