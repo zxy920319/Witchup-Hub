@@ -19,7 +19,8 @@ type DeviceKeys interface {
 
 type Grants struct {
 	Owners
-	Keys DeviceKeys
+	Keys    DeviceKeys
+	consume func(pgx.Tx) error
 }
 
 type GrantRequest struct {
@@ -39,6 +40,11 @@ func (g Grants) ownerChange(ctx context.Context, owner uuid.UUID, fn func(pgx.Tx
  AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR SHARE`, g.Workspace, owner).Scan(&ok)
 		if err != nil {
 			return err
+		}
+		if g.consume != nil {
+			if err := g.consume(tx); err != nil {
+				return err
+			}
 		}
 		return fn(tx)
 	})
@@ -131,6 +137,7 @@ func (g Grants) Authorize(ctx context.Context, token string, op authority.Operat
 type SessionAccess struct {
 	authority.Identity
 	Shared bool
+	Grant  uuid.UUID
 }
 
 // Resolve a native thread only after checking the project and requested scope.
@@ -138,9 +145,9 @@ type SessionAccess struct {
 func (g Grants) AuthorizeNative(ctx context.Context, token string, op authority.Operation, native string) (SessionAccess, authority.Decision, error) {
 	var identity authority.Identity
 	var shared bool
+	var grant uuid.UUID
 	decision := authority.Unauthenticated
 	err := pgx.BeginFunc(ctx, g.Pool, func(tx pgx.Tx) error {
-		var grant uuid.UUID
 		var err error
 		identity, grant, err = g.lookup(ctx, tx, token)
 		if err == nil {
@@ -171,7 +178,7 @@ func (g Grants) AuthorizeNative(ctx context.Context, token string, op authority.
 	if decision != authority.Allowed {
 		return SessionAccess{}, decision, nil
 	}
-	return SessionAccess{identity, shared}, decision, nil
+	return SessionAccess{identity, shared, grant}, decision, nil
 }
 
 func (g Grants) lookup(ctx context.Context, tx pgx.Tx, token string) (authority.Identity, uuid.UUID, error) {

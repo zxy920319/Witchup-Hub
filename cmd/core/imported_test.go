@@ -134,6 +134,49 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		return out
 	}
 	peerWriter := issue(authority.Read, authority.PlanWrite)
+	t.Run("owner access decisions", func(t *testing.T) {
+		requester := issue(authority.Read)
+		status := send("status", requester, remote.Request{}, 200)
+		if !bytes.Contains(status.Context, []byte("project_scopes")) {
+			t.Fatal("missing capabilities")
+		}
+		for _, test := range []string{"deny", "expired", "issue", "revoke"} {
+			req := remote.Request{Kind: "request_access", Object: uuid.New(), Key: uuid.New(), Source: "revoke", Summary: "owner review"}
+			if test == "issue" {
+				req.Source = "issue"
+				req.Task, _ = json.Marshal(db.GrantRequest{Session: status.Session, Project: p, Scopes: []authority.Scope{authority.Read}, Expires: time.Now().Add(time.Hour)})
+			}
+			send("manage", requester, req, 200)
+			send("manage", requester, req, 200)
+			if _, err := grants.ReviewAccess(ctx, status.Session, req.Object, "approve"); err == nil {
+				t.Fatal("self approval")
+			}
+			_, err := grants.ReviewAccess(ctx, owner, req.Object, "inspect")
+			must(err)
+			decision := "approve"
+			if test == "expired" {
+				exec("UPDATE access_requests SET expires_at=now() WHERE id=$1", req.Object)
+			}
+			if test == "deny" {
+				decision = "deny"
+			}
+			_, err = grants.ReviewAccess(ctx, owner, req.Object, decision)
+			if (err != nil) != (test == "expired") {
+				t.Fatalf("%s: %v", test, err)
+			}
+			if _, err := grants.ReviewAccess(ctx, owner, req.Object, "approve"); err == nil {
+				t.Fatal("decision replay")
+			}
+			if test != "revoke" {
+				out := send("history", requester, remote.Request{Object: req.Object}, 200)
+				if bytes.Contains(out.Context, []byte("wu2_")) {
+					t.Fatal("secret in history")
+				}
+			}
+		}
+		send("status", requester, remote.Request{}, 401)
+		exec("DELETE FROM access_requests WHERE project_id=$1", p)
+	})
 	t.Run("scoped projects", func(t *testing.T) {
 		newID := uuid.New()
 		create := remote.Request{Kind: "create_project", Object: newID, Key: uuid.New(), Source: "REMOTE1", Title: "Created"}

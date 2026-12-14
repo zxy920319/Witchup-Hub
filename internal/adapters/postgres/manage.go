@@ -13,6 +13,9 @@ import (
 func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := q.db.QueryRow(ctx, BoardView+`SELECT json_build_object(
+ 'access_requests',(SELECT coalesce(json_agg(json_build_object('id',id,'action',action,'expires',expires_at,
+ 'decision',coalesce(decision,CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE 'pending' END))),'[]')
+ FROM access_requests WHERE workspace_id=$1 AND project_id=$2 AND session_id=$3 AND id=$4),
  'project',(SELECT json_build_object('id',id,'key',project_key,'name',name,'description',description,'version',row_version,'archived',archived,'default_type',default_ticket_type) FROM projects WHERE workspace_id=$1 AND id=$2),
  'revisions',(SELECT coalesce(json_agg(r ORDER BY revision DESC),'[]') FROM document_revisions r
  WHERE workspace_id=$1 AND project_id=$2 AND document_id=$4),
