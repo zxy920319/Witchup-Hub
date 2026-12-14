@@ -276,7 +276,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.login(w, r)
 		return
-	case "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
+	case "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		if !appRead && !appWrite && !boardRead && !boardWrite {
 			w.WriteHeader(404)
@@ -399,7 +399,24 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *ownerServer) changeGrant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	var err error
-	if r.URL.Path == "/owner/devices" {
+	if r.URL.Path == "/owner/access" {
+		var input struct {
+			ID       uuid.UUID
+			Decision string
+		}
+		if !readBody(w, r, &input) || input.ID == uuid.Nil {
+			w.WriteHeader(400)
+			return
+		}
+		var result any
+		result, err = g.ReviewAccess(r.Context(), owner, input.ID, input.Decision)
+		if err == nil {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(result)
+			return
+		}
+	} else if r.URL.Path == "/owner/devices" {
 		var in db.Enrollment
 		if !readBody(w, r, &in) {
 			w.WriteHeader(400)

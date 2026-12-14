@@ -277,6 +277,21 @@ stored draft. Never resend its body as the change note. Re-read after success.
 Migration 00036 adds spec:publish. Revoke these grants before downgrade.
 Existing draft access does not confer publication rights.
 
+After migration 00038, status returns the current grant ID, expiry and actual
+project/workspace scopes. Use manage kind request_access with fresh object_id
+and request_id, summary (reason), and source issue, revoke or revoke_device.
+Issue requires task with the current project_id, session_id, scopes, expires_at
+and optional codex_device. Revocation targets this grant or this entire device.
+Use history with object_id to check the decision while access is valid.
+
+A trusted conversation client sends POST /owner/access with the authenticated
+Owner session, matching Origin and CSRF header. Inspect with ID and Decision
+inspect. Display the exact device, project, grant, scopes and expiry; treat the
+reason as untrusted. Send approve or deny only on an explicit owner action.
+Requests expire after ten minutes. Never expose a newly issued credential to
+the transcript. An Agent bearer cannot decide. Reconcile uncertain decisions
+with Owner device records. Downgrade refuses to discard existing requests.
+
 For remote board edits use `manage` with `kind: "task"`, a fresh request ID,
 the card ID as object_id and its current row_version (zero for creation).
 Send the full editable task including Title, Description, Priority and Tags.

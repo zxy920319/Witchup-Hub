@@ -42,6 +42,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
+		case "request_access":
+			scope = authority.Read
 		case "create_project":
 			scope = authority.ProjectCreate
 		case "edit_project", "archive_project", "restore_project":
@@ -138,6 +140,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "status" {
+		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes})
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
@@ -199,6 +202,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		if action == "manage" {
+			if in.Kind == "request_access" {
+				return q.RequestAccess(ctx, cmd, in, id.Grant, session.DeviceID)
+			}
 			return q.ManageProject(ctx, cmd, in)
 		}
 		current, err := q.LiveContext(ctx, target)
