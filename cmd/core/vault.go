@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"strings"
 	"time"
@@ -137,7 +138,11 @@ func (s *ownerServer) vaultClient(w http.ResponseWriter, r *http.Request) {
 	var revoked bool
 	err = tx.QueryRow(ctx, `SELECT revoked FROM vault_pairs WHERE workspace_id=$1 AND device=$2 AND token_hash=$3 FOR UPDATE`, ws, in.Device, vaultHash(token)).Scan(&revoked)
 	if err != nil {
-		w.WriteHeader(401)
+		if err == pgx.ErrNoRows {
+			w.WriteHeader(401)
+		} else {
+			w.WriteHeader(503)
+		}
 		return
 	}
 	if revoked {

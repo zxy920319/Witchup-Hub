@@ -66,7 +66,7 @@ func (s *ownerServer) vaultHistory(w http.ResponseWriter, r *http.Request, owner
 			w.WriteHeader(400)
 			return
 		}
-		tag, err := pool.Exec(ctx, `UPDATE vault_runs r SET control=$4 FROM vault_pairs d WHERE r.workspace_id=$1 AND r.id=$2 AND r.actor=$3 AND (r.workspace_id,r.device)=(d.workspace_id,d.device) AND NOT d.revoked
+		tag, err := pool.Exec(ctx, `UPDATE vault_runs r SET control=CASE WHEN $4='stop' AND NOT offered AND r.state='queued' THEN NULL ELSE $4 END,state=CASE WHEN $4='stop' AND NOT offered AND r.state='queued' THEN 'stopped' ELSE r.state END FROM vault_pairs d WHERE r.workspace_id=$1 AND r.id=$2 AND r.actor=$3 AND (r.workspace_id,r.device)=(d.workspace_id,d.device) AND NOT d.revoked
  AND (control IS NULL OR $4='stop') AND (($4='stop' AND r.state NOT IN ('finished','stopped','denied','failed','expired')) OR ($4='pause' AND r.state='running') OR ($4='resume' AND r.state='paused'))`, ws, in.ID, owner, in.Action)
 		if err != nil || tag.RowsAffected() != 1 {
 			w.WriteHeader(409)

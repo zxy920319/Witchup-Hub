@@ -1106,3 +1106,23 @@
   background: #fff2de;
   padding: 12px;
 }
+
+.board-page .vault-panel,
+.board-page .vault-task {
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.board-page :is(.vault-panel,.vault-task) summary {cursor:pointer;font-weight:600}
+.board-page :is(.vault-panel,.vault-task) form {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);justify-items:start}
+.board-page :is(.vault-panel,.vault-task) label {display:grid;gap:4px;width:100%;min-width:0}
+.board-page :is(.vault-panel,.vault-task) :is(select,input,textarea) {width:100%;max-width:100%;min-width:0;box-sizing:border-box;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px}
+.board-page .vault-task article {border-top:1px solid var(--line);margin-top:12px;padding:12px 0}
+.board-page .vault-task article button {margin:4px}
+.board-page .vault-task article details {margin-top:8px}

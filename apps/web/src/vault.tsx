@@ -63,7 +63,7 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
     }
   }
   return (
-    <details
+    <details className="vault-panel"
       onToggle={(e) => {
         toggle(e.currentTarget.open);
         show("");
@@ -79,13 +79,13 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
             )}
           </p>
           <a
-            href="https://github.com/zxy920319/Witchup-Vault/releases/latest"
+            href="https://github.com/zxy920319/Witchup-Vault/releases/download/v0.0.7/Witchup-Vault-v0.0.7-Windows-x64.zip"
             target="_blank"
             rel="noreferrer"
           >
             {t(
-              "Download Vault for Windows · requires AI pairing support",
-              "下载 Windows 版 Vault · 需支持 AI 配对的版本",
+              "Download Vault for Windows x64 · v0.0.7",
+              "下载 Windows x64 版 Vault · v0.0.7",
             )}
           </a>
           <p>

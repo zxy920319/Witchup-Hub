@@ -64,11 +64,12 @@ func vaultNext(ctx context.Context, tx pgx.Tx, ws, device uuid.UUID, reply map[s
  JOIN projects p ON p.workspace_id=r.workspace_id AND p.id=r.project_id
  JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(r.workspace_id,r.project_id,r.task)
  WHERE r.workspace_id=$1 AND r.device=$2 AND d.codex AND NOT p.archived AND t.state IN ('todo','in_progress')
- AND r.state='queued' AND r.expires>now()+interval '1 second'`, ws, device).Scan(&request)
+ AND r.state='queued' AND r.control IS NULL AND r.expires>now()+interval '1 second' FOR UPDATE OF r`, ws, device).Scan(&request)
 	if err == pgx.ErrNoRows {
 		return nil
 	}
 	if err == nil {
+		_, err = tx.Exec(ctx, `UPDATE vault_runs SET offered=true WHERE workspace_id=$1 AND id=$2`, ws, request["id"])
 		reply["request"] = request
 	}
 	return err
