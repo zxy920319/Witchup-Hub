@@ -1,0 +1,90 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"github.com/google/uuid"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/remote"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type mergeFixture struct{}
+
+func (mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
+	var body string
+	switch r.URL.Path {
+	case "/repos/team/demo/pulls/7":
+		body = `{"number":7,"html_url":"https://github.com/team/demo/pull/7","state":"closed","merged":true,"merged_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","merge_commit_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","base":{"ref":"release","repo":{"id":42,"full_name":"team/demo"}},"head":{"ref":"feature/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repo":{"id":42}}}`
+	case "/repos/team/demo/git/ref/heads/release":
+		body = `{"ref":"refs/heads/release","object":{"type":"commit","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}`
+	default:
+		return nil, io.ErrUnexpectedEOF
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p uuid.UUID, send func(string, string, remote.Request, int) remote.Response, token string) {
+	t.Helper()
+	w := h.store.Workspace
+	exec := func(sql string, args ...any) {
+		if _, err := h.store.Pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("UPDATE projects SET default_ticket_type='code' WHERE id=$1", p)
+	exec("INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,42,'team/demo','main','merge')", w, p, uuid.New())
+	id := uuid.New()
+	defer exec("DELETE FROM owner_captures WHERE project_id=$1 AND id=$2", p, id)
+	post := func(path string, data any) {
+		raw, _ := json.Marshal(data)
+		r := httptest.NewRequest("POST", boardPath+path, bytes.NewReader(raw))
+		r.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		h.board(rr, r, actor)
+		if rr.Code != 204 {
+			t.Fatalf("board %s %d", path, rr.Code)
+		}
+	}
+	post("", map[string]any{"ID": id, "Project": p, "Title": "Ship code"})
+	var kind string
+	if err := h.store.Pool.QueryRow(ctx, "SELECT task_type FROM owner_captures WHERE id=$1", id).Scan(&kind); err != nil || kind != "code" {
+		t.Fatal(kind, err)
+	}
+	post("/edit", db.BoardEdit{ID: id, Project: p, Version: 1, Request: uuid.New(), Title: "Ship code", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "code", WorkBranch: "feature/demo", TargetBranch: "release", Prepared: true, Criteria: []string{"Works"}}})
+	c := send("context", token, remote.Request{Ticket: id}, 200)
+	req := remote.Request{Ticket: id, Snapshot: *c.Snapshot, Version: c.Version, Key: uuid.New()}
+	req.Version = send("claim", token, req, 200).Version
+	req.Key = uuid.New()
+	req.Workspace = json.RawMessage(`{"checkout":"isolated"}`)
+	send("start", token, req, 400)
+	req.Key = uuid.New()
+	req.Workspace = json.RawMessage(`{"checkout":"isolated","github_id":42,"branch":"feature/demo","target_branch":"release","base_commit":"cccccccccccccccccccccccccccccccccccccccc","dirty":false}`)
+	run := send("start", token, req, 200)
+	req.Execution = *run.Execution
+	req.Version = run.Version
+	req.Workspace = nil
+	req.Key = uuid.New()
+	req.Summary = "Code delivery"
+	req.Evidence = map[string]string{"AC-1": "verified"}
+	send("report", token, req, 200)
+	req.Key = uuid.New()
+	send("complete", token, req, 400)
+	original := http.DefaultTransport
+	defer func() { http.DefaultTransport = original }()
+	http.DefaultTransport = mergeFixture{}
+	req.Key = uuid.New()
+	req.Merges = []remote.Merge{{PR: 7, Head: strings.Repeat("c", 40), Result: strings.Repeat("b", 40)}}
+	send("complete", token, req, 400)
+	req.Key = uuid.New()
+	req.Merges[0].Head = strings.Repeat("a", 40)
+	if send("complete", token, req, 200).State != "done" {
+		t.Fatal("not done")
+	}
+	send("complete", token, req, 200)
+}

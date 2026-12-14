@@ -50,7 +50,7 @@ func reviewResult(ctx context.Context, tx pgx.Tx, ws, owner uuid.UUID, c panelCo
 		if _, err := tx.Exec(ctx, `INSERT INTO ticket_work(workspace_id,project_id,id) VALUES($1,$2,$3)`, ws, c.Project, req); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title) VALUES($1,$2,$3,$4,$5)`, ws, c.Project, req, owner, c.Note); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title,task_type) SELECT $1,$2,$3,$4,$5,default_ticket_type FROM projects WHERE workspace_id=$1 AND id=$2`, ws, c.Project, req, owner, c.Note); err != nil {
 			return err
 		}
 	}

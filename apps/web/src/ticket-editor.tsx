@@ -21,6 +21,9 @@ export function EditTicket({
   cancel: () => void;
   saved: (c: Card) => void;
 }) {
+  const [kind, setKind] = useState(card.Type || "general"),
+    [branch, setBranch] = useState(card.WorkBranch || ""),
+    [target, setTarget] = useState(card.TargetBranch || "");
   const [resources, setResources] = useState(card.Resources || ""),
     [tools, setTools] = useState(card.Tools || "");
   const [criteria, requireText] = useState(card.Criteria.join("\n")),
@@ -82,6 +85,9 @@ export function EditTicket({
       );
       return;
     }
+    setKind(saved.kind ?? card.Type ?? "general");
+    setBranch(saved.branch ?? card.WorkBranch ?? "");
+    setTarget(saved.target ?? card.TargetBranch ?? "");
     setTitle(saved.title);
     setDescription(saved.description);
     setTags(saved.tags);
@@ -112,6 +118,9 @@ export function EditTicket({
           project,
           id: card.ID,
           version: card.Version,
+          kind,
+          branch,
+          target,
           archived,
           title,
           description,
@@ -140,6 +149,9 @@ export function EditTicket({
     if (!restored.current) return;
     if (prior?.id === card.ID && prior.version !== card.Version) return;
     if (
+      kind !== (card.Type || "general") ||
+      branch !== (card.WorkBranch || "") ||
+      target !== (card.TargetBranch || "") ||
       archived !== card.Archived ||
       title !== card.Title ||
       description !== card.Description ||
@@ -159,6 +171,9 @@ export function EditTicket({
     )
       stash();
   }, [
+    kind,
+    branch,
+    target,
     archived,
     title,
     description,
@@ -198,6 +213,9 @@ export function EditTicket({
         ...(creating || card.Native
           ? {
               Plan: {
+                Type: kind,
+                WorkBranch: kind === "code" ? branch.trim() : "",
+                TargetBranch: kind === "code" ? target.trim() : "",
                 Criteria: criteria
                   .split("\n")
                   .map((v) => v.trim())
@@ -355,6 +373,42 @@ export function EditTicket({
       {(creating || card.Native) && (
         <>
           <label>
+            {t("Task type", "任务类型")}
+            <select
+              disabled={locked}
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+            >
+              <option value="general">{t("General", "普通")}</option>
+              <option value="code">{t("Code", "代码")}</option>
+            </select>
+          </label>
+          {kind === "code" && (
+            <>
+              <label>
+                {t("Work branch", "工作分支")}
+                <input
+                  disabled={locked}
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder="feature/…"
+                />
+              </label>
+              <label>
+                {t("Target branch", "目标分支")}
+                <input
+                  disabled={locked}
+                  value={target}
+                  onChange={(e) => setTarget(e.target.value)}
+                  placeholder={t(
+                    "Project integration branch",
+                    "默认项目整合分支",
+                  )}
+                />
+              </label>
+            </>
+          )}
+          <label>
             {t("Requirements (one per line)", "验收条件（每行一条）")}
             <textarea
               disabled={locked}
@@ -428,8 +482,8 @@ export function EditTicket({
               onChange={(e) => prepare(e.target.checked)}
             />
             {t(
-              "Prepare general task for agents · requires published instructions, description and requirements. Dependencies must finish before claim.",
-              "准备普通任务供 Agent 认领。需发布项目要求、填写描述与验收条件，依赖完成后才能认领。",
+              "Prepare task for agents · requires published instructions, description and requirements. Code also requires a GitHub binding and work branch. Dependencies must finish before claim.",
+              "准备任务供 Agent 认领。需发布项目要求、填写描述与验收条件。代码任务还需绑定 GitHub 并填写工作分支。依赖完成后才能认领。",
             )}
           </label>
         </>

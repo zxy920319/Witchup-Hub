@@ -372,6 +372,12 @@ func TestDeliveryPostgres(t *testing.T) {
 	if history != 2 || active != 0 {
 		t.Fatal(history, active)
 	}
+	if _, err = provider.DownTo(ctx, 29); err == nil {
+		t.Fatal("downgrade discarded code capture type")
+	}
+	// Only remove disposable fixture captures after verifying the downgrade guard.
+	_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND task_type='code'", p)
+	must(err)
 	_, err = provider.DownTo(ctx, 18)
 	must(err)
 	_, err = provider.Up(ctx)
