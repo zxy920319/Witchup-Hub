@@ -169,7 +169,7 @@ func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, cur
 	if err != nil {
 		return err
 	}
-	return q.CloseGroups(ctx, a, sid, "", map[string]string{})
+	return nil
 }
 
 func samePublishedContent(a, b string) bool {

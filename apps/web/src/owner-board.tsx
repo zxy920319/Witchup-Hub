@@ -824,8 +824,10 @@ export function OwnerBoard({
         {c.Archived && <span>{t("Archived", "已归档")}</span>}
         {!!kids.length && (
           <span>
-            {t("Done", "完成")} {kids.filter((k) => k.State === "done").length}/
-            {kids.length}
+            {t("Ended", "已结束")} {kids.filter(k=>["done","cancelled"].includes(k.State)).length}/{kids.length}
+            {" · "}{t("Completed","成功完成")} {kids.filter(k=>k.State==="done").length}
+            {" · "}{t("Cancelled","取消")} {kids.filter(k=>k.State==="cancelled"&&!k.ClosedAsIs).length}
+            {" · "}{t("Closed as-is","按现状关闭")} {kids.filter(k=>k.ClosedAsIs).length}
           </span>
         )}
       </span>
@@ -1796,15 +1798,15 @@ export function OwnerBoard({
                 <section className="detail-review">
                   <p>
                     {current.Manual
-                      ? t("Owner review required", "等待本人验收")
+                      ? t("Review requested · AI may close", "已记录本人验收意愿，AI 仍可关闭")
                       : current.Criteria.length
                         ? t(
                             "Check parent criteria once children finish",
                             "子任务完成后由 AI 核验父卡要求",
                           )
                         : t(
-                            "Closes after child results are verified",
-                            "子任务成果核验后自动收口",
+                            "AI decides when to close this group",
+                            "由 AI 判断并关闭父卡",
                           )}
                   </p>
                   {!current.Manual && (
@@ -1814,8 +1816,8 @@ export function OwnerBoard({
                         if (
                           !confirm(
                             t(
-                              "Require your own acceptance for this parent?",
-                              "将这张父卡设为必须由你本人验收？",
+                              "Record a review request without blocking AI closure?",
+                              "记录本人验收意愿？不阻止 AI 关闭。",
                             ),
                           )
                         )
@@ -1847,7 +1849,7 @@ export function OwnerBoard({
                         }
                       }}
                     >
-                      {t("Require my acceptance", "指定本人验收")}
+                      {t("Request review", "记录验收意愿")}
                     </button>
                   )}
                 </section>

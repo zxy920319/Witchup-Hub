@@ -206,6 +206,7 @@ export function EditTicket({
   }, []);
   async function submit() {
     if (busy) return;
+    if (creating && !pending && cards.some(c=>c.ID===parent&&c.State==="done") && !confirm(t("Reopen the completed parent and completed ancestors?", "新增子卡会将已完成父卡及祖先恢复为进行中，保留原决定。继续？"))) return;
     const body =
       pending ||
       JSON.stringify({
@@ -501,7 +502,7 @@ export function EditTicket({
               (c) =>
                 c.ID !== card.ID &&
                 !c.Archived &&
-                ["todo", "backlog", "in_progress"].includes(c.State),
+                (["todo", "backlog", "in_progress"].includes(c.State) || (creating && c.State==="done")),
             )
             .map((c) => (
               <option key={c.ID} value={c.ID}>

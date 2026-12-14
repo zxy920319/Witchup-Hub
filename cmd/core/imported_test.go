@@ -58,19 +58,35 @@ func testImportedFlow(t *testing.T, ctx context.Context, h *ownerServer, owner u
 		exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, parent)
 		child = parent
 	}
-	exerciseImported(t, ctx, h, owner, p, ticket, next)
+	exerciseImported(t, ctx, h, owner, p, ticket, next, groups)
 	var n int
 	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM group_decisions WHERE project_id=$1 AND ticket_id=ANY($2)", p, groups[:2]).Scan(&n))
 	if n != 2 {
-		t.Fatal("missing or duplicate automatic decisions", n)
+		t.Fatal("missing or duplicate explicit decisions", n)
 	}
-	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE id=$1 AND state='todo'", groups[2]).Scan(&n))
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE id=$1 AND state='done'", groups[2]).Scan(&n))
 	if n != 1 {
-		t.Fatal("manual group closed")
+		t.Fatal("manual marker blocked explicit closure")
+	}
+	var actor uuid.UUID
+	must(h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", w).Scan(&actor))
+	newID := uuid.New()
+	raw, _ := json.Marshal(db.BoardEdit{ID: newID, Request: uuid.New(), Project: p, Parent: &groups[0], Move: true, Version: 1, Create: true, Title: "Additional work", Tags: []string{}})
+	r := httptest.NewRequest("POST", boardPath+"/edit", bytes.NewReader(raw))
+	r.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.board(rr, r, actor)
+	if rr.Code != 204 {
+		t.Fatal("reopen", rr.Code)
+	}
+	defer exec("DELETE FROM owner_captures WHERE id=$1", newID)
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE id=ANY($1) AND state='in_progress'", groups).Scan(&n))
+	if n != 3 {
+		t.Fatal("missing reopened ancestors", n)
 	}
 }
 
-func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, p, ticket, next uuid.UUID) {
+func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, p, ticket, next uuid.UUID, groups []uuid.UUID) {
 	w := h.store.Workspace
 	must := func(err error) {
 		t.Helper()
@@ -166,6 +182,13 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if send("complete", token, req, 200).State != "done" {
 			t.Fatal("completion")
 		}
+	}
+	for _, parent := range groups {
+		c := send("context", token, remote.Request{Ticket: parent}, 200)
+		if c.State == "done" {
+			t.Fatal("child completion automatically closed parent")
+		}
+		send("complete", token, remote.Request{Ticket: parent, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "AI verified child results"}, 200)
 	}
 	var reviewer uuid.UUID
 	if err := h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", h.store.Workspace).Scan(&reviewer); err != nil {

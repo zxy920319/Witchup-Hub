@@ -122,6 +122,14 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 			}
 		}
 		if e.Parent != nil {
+			if e.Create && e.State != "cancelled" && (e.Archived == nil || !*e.Archived) {
+				// All changes roll back if parent validation or creation fails.
+				_, err := q.db.Exec(ctx, BoardView+`, REOPEN AS (WITH RECURSIVE chain(id) AS (SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links JOIN chain ON ticket_id=chain.id) SELECT id FROM chain)
+ UPDATE ticket_work SET state='in_progress',row_version=row_version+1,session_id=NULL WHERE workspace_id=$1 AND project_id=$2 AND id IN(SELECT id FROM REOPEN) AND state='done'`, w, e.Project, *e.Parent)
+				if err != nil {
+					return Reply{}, nil, err
+				}
+			}
 			err := q.db.QueryRow(ctx, BoardView+`
  SELECT w.id FROM ticket_work w LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.state IN ('todo','backlog','in_progress')
