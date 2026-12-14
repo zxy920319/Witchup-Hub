@@ -6,6 +6,7 @@ import { publicationDiff } from "./document-model.js";
 import { t } from "./pwa-language";
 const base = "/app/board/workspace";
 type Project = {
+  guidance?: { English: string; Chinese: string };
   repository: { URL: string; Branch: string; Version: number };
   id: string;
   name: string;
@@ -344,6 +345,18 @@ export function WorkspacePanel({
                     />
                   )}
                   <p>{p.description || t("Goal not recorded", "目标未记录")}</p>
+                  {p.guidance && (
+                    <details>
+                      <summary>{t("Suggested checks", "建议验证步骤")}</summary>
+                      <p>{t(p.guidance.English, p.guidance.Chinese)}</p>
+                      <small>
+                        {t(
+                          "Follow project permissions and required checks.",
+                          "仍需遵守项目授权和必需检查。",
+                        )}
+                      </small>
+                    </details>
+                  )}
                 </>
               )}
               {!!p.row_version && (

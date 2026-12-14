@@ -10,6 +10,7 @@ import (
 )
 
 type overview struct {
+	Guidance   guidance
 	ID         uuid.UUID
 	Name, Goal string
 	Principles json.RawMessage
@@ -31,6 +32,7 @@ func (s *ownerServer) overview(ctx context.Context, id uuid.UUID) (overview, err
 	if err != nil {
 		return o, err
 	}
+	o.Guidance = suggestChecks(o.Name + " " + o.Goal)
 	o.Recent, err = s.changes(ctx, id, 5)
 	return o, err
 }
