@@ -440,7 +440,15 @@ export async function testApp(browser, origin, password) {
   await page.getByLabel("New ticket").press("Enter");
   await page.getByRole("button", { name: "Discard draft" }).waitFor();
   page.once("dialog", (dialog) => dialog.accept());
+  // The old rows remain visible while abandon() refreshes the project.
+  const refreshed = page.waitForResponse((response) =>
+    response.request().method() === "GET" &&
+    /^\/app\/board\/[a-f0-9-]{36}$/.test(new URL(response.url()).pathname) &&
+    response.ok()
+  );
   await page.getByRole("button", { name: "Discard draft" }).click();
+  await refreshed;
+  await page.locator('input[aria-label="New ticket"]:read-write').waitFor();
   await page.getByText("Parent item", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("New ticket").inputValue(), "");
   assert.ok(await page.getByLabel("New ticket").isEditable());
