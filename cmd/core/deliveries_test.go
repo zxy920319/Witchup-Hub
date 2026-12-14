@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -80,8 +81,17 @@ func TestDeliveryPostgres(t *testing.T) {
 	reader := func(_ context.Context, s githubapp.PRSource) (githubapp.Pull, error) { return pull, pull.Validate(s) }
 	get := func(format string) string {
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest("GET", boardPath+"/workspace/changes?project="+p.String()+"&format="+format, nil)
-		server.workspacePanel(w, r, owner)
+		path := boardPath + "/workspace/changes/" + p.String()
+		if format == "md" {
+			path += "/CHANGELOG.md"
+		}
+		r := httptest.NewRequest("GET", path, nil)
+		r.TLS = &tls.ConnectionState{}
+		server.host = r.Host
+		if !server.trusted(r) {
+			t.Fatal("owner transport rejected delivery path")
+		}
+		server.board(w, r, owner)
 		if w.Code != 200 {
 			t.Fatal(w.Code)
 		}

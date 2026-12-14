@@ -23,7 +23,7 @@ type panelCommand struct {
 
 func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
-	if r.Method == "GET" && r.URL.Path == boardPath+"/workspace/changes" {
+	if r.Method == "GET" && strings.HasPrefix(r.URL.Path, boardPath+"/workspace/changes/") {
 		s.readChanges(w, r)
 		return
 	}

@@ -30,7 +30,8 @@ type changeNote struct {
 }
 
 func (s *ownerServer) readChanges(w http.ResponseWriter, r *http.Request) {
-	project, err := uuid.Parse(r.URL.Query().Get("project"))
+	path, markdown := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, boardPath+"/workspace/changes/"), "/CHANGELOG.md")
+	project, err := uuid.Parse(path)
 	if err != nil {
 		w.WriteHeader(400)
 		return
@@ -48,7 +49,7 @@ func (s *ownerServer) readChanges(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(503)
 		return
 	}
-	if r.URL.Query().Get("format") == "md" {
+	if markdown {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Header().Set("Content-Disposition", "attachment; filename=CHANGELOG.md")
 		fmt.Fprint(w, renderChanges(list))

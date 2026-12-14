@@ -25,7 +25,7 @@ export function ProjectChanges({
   repository?: string;
   archived: boolean;
 }) {
-  const url = base + "/changes?project=" + encodeURIComponent(project);
+  const url = base + "/changes/" + encodeURIComponent(project);
   const [items, setItems] = useState<Change[]>([]);
   const [repo, setRepo] = useState(repository);
   const [value, setValue] = useState("");
@@ -106,7 +106,7 @@ export function ProjectChanges({
         <strong>
           {t("Change log", "交付记录")} · {merged.length}
         </strong>
-        <a href={url + "&format=md"} download="CHANGELOG.md">
+        <a href={url + "/CHANGELOG.md"} download="CHANGELOG.md">
           {t("Export Markdown", "导出 Markdown")}
         </a>
       </header>
