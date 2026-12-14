@@ -30,6 +30,7 @@ export type Card = {
   Rank: number;
   Restorable: boolean;
   Manual?: boolean;
+  ClosedAsIs?: boolean;
   CanStop?: boolean;
   Assignee: string;
   Historical: boolean;

@@ -1,5 +1,5 @@
-# Closing groups
+# Explicit parent decisions
 
-After a verified general completion, follow the parent chain. Close an unassigned general grouping parent only if every child has usable result evidence. Save the child IDs, results, session, version and summary in group_decisions. Replayed completion returns the same receipt. A parent with separate acceptance requirements needs its own current evidence. A project agent with completion permission may submit complete with the parent snapshot, version, summary, request key and evidence, without a leaf execution. Respect assignment and merge gates. Never infer owner approval from a title or a successful child.
+Completing a child never completes an ancestor. An authorized agent submits complete for one general group with its current snapshot, version, summary and evidence. A review marker records owner intent only. It never substitutes for owner approval. Preserve every prior decision.
 
-The owner may explicitly require personal review in the board. Preserve manual_acceptance and human verification requirements from imports. These stop automatic propagation at the selected level. Use the existing owner decision flow for eligible imported milestones. Never record agent closure as owner acceptance. Migration 00025 must be retained for rollback. The historical default of requiring personal acceptance at every parent level is superseded.
+Keep completion, owner cancellation and owner closure as-is distinct in progress counts. Only an owner can decide to drop original requirements. Creating unfinished work under a completed parent reopens completed ancestors in the same transaction. The old decisions remain immutable.
