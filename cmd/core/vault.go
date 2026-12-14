@@ -154,6 +154,10 @@ func (s *ownerServer) vaultClient(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(409)
 		return
 	}
+	if vaultNext(ctx, tx, ws, in.Device, reply) != nil {
+		w.WriteHeader(503)
+		return
+	}
 	if tx.Commit(ctx) != nil {
 		w.WriteHeader(503)
 		return

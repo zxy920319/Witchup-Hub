@@ -3,6 +3,7 @@ import "./owner-board.css";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
 import {Devices} from "./vault";
+import {VaultTask} from "./vault-task";
 import mark from "./assets/witchup.svg?raw";
 import { stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
@@ -1536,6 +1537,7 @@ export function OwnerBoard({
               {draft ? t("New task", "新建任务") : current.Title}
             </h1>
             {meta(current)}
+            {!editing && !current.Archived && <VaultTask key={current.ID} csrf={csrf} project={project} task={current.ID} title={current.Title}/>}
             {editing ? (
               <EditTicket
                 key={current.ID}

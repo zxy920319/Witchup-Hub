@@ -62,7 +62,9 @@ func TestVaultPostgres(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
 		w := httptest.NewRecorder()
-		if path == "owner" {
+		if path == "dispatch" {
+			s.vaultDispatch(w, r, owner)
+		} else if path == "owner" {
 			s.vaultOwner(w, r, owner)
 		} else {
 			s.ServeHTTP(w, r)
@@ -83,6 +85,20 @@ func TestVaultPostgres(t *testing.T) {
 	sync := map[string]any{"device": device, "project": p, "agents": []string{"codex"}, "events": []any{}}
 	call(vaultPath+"sync", "", sync, 401)
 	call(vaultPath+"sync", token, sync, 200)
+	task := uuid.New()
+	_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES ($1,$2,$3)", ws, p, task)
+	must(err)
+	order := vaultOrder{ID: uuid.New(), Device: device, Project: p, Task: task, Agent: "codex", Action: "read", File: "README.md", Prompt: "Summarize"}
+	call("dispatch", "", order, 200)
+	call("dispatch", "", order, 200)
+	request := call(vaultPath+"sync", token, sync, 200)["request"].(map[string]any)
+	if request["id"] != order.ID.String() {
+		t.Fatal("request mismatch")
+	}
+	order.ID = uuid.New()
+	call("dispatch", "", order, 409)
+	order.File = "../secret"
+	call("dispatch", "", order, 400)
 	call("owner", "", map[string]any{"device": device, "action": "revoke"}, 200)
 	call(vaultPath+"sync", token, sync, 410)
 }
