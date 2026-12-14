@@ -7,7 +7,7 @@ const url = process.env.OWNER_TEST_ORIGIN + '/owner/';
 const browsers = [];
 try {
   for (const width of [1440,390]) {
-    const browser = await chromium.launch({channel:'msedge',headless:true,args:['--ignore-certificate-errors-spki-list='+process.env.OWNER_TEST_SPKI]});
+    const browser = await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome',headless:true,args:['--ignore-certificate-errors-spki-list='+process.env.OWNER_TEST_SPKI]});
     browsers.push(browser);
     const page = await browser.newPage({locale:width===390?"zh-CN":"en-GB",ignoreHTTPSErrors:true,viewport:{width,height:820},hasTouch:width<600});
     page.setDefaultTimeout(6000);

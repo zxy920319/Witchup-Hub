@@ -49,6 +49,9 @@ func TestSkill(t *testing.T) {
 		t.Fatal("missing rollback copy")
 	}
 	verify(backups[0], skillV1)
+	must(os.WriteFile(path, []byte(skillV2), 0600))
+	must(run("update"))
+	verify(path, skillCurrent)
 }
 
 func TestSkillRejectsLink(t *testing.T) {

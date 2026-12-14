@@ -4,7 +4,7 @@
 
 Regenerate the checked-in Go client with `go generate ./internal/coreclient`. Run `go test ./...` to exercise the generated client against the live handler, including storage failure and unknown versions.
 
-The legacy write fixture in [compat/project-update.json](compat/project-update.json) exercises the real legacy API with isolated SQLite. Run `node --test apps/api/test/core-v2-contract.test.ts` from the repository root. The fixture records response status, error body, ETag and persisted effects for missing preconditions, successful writes, replay, key reuse and stale updates. Run `go test ./internal/core -run TestProjectUpdateFixture` to replay the same cases against the Go handler.
+The legacy write fixture in [compat/project-update.json](compat/project-update.json) exercises the real legacy API with isolated SQLite. The source test is archived at `witchup-legacy-final:apps/api/test/core-v2-contract.test.ts`. The fixture records response status, error body, ETag and persisted effects for missing preconditions, successful writes, replay, key reuse and stale updates. Run `go test ./internal/core -run TestProjectUpdateFixture` to replay the same cases against the Go handler.
 
 Health responses are plain status objects. The error and conditional-write components are for migrated business operations. By default, project writes return 401. For an isolated loopback test, supply a fresh random process-only `WITCHUP_CORE_FIXTURE_TOKEN` to the development binary and use it as a bearer token. Never reuse installed credentials. The fixture identity expires after one hour and can only rename the empty in-memory project `00000000-0000-4000-8000-000000000001` via `PATCH /api/v1/projects/{id}`. Its initial name is Original and its first ETag is `"project-00000000-0000-4000-8000-000000000001-v1"`. Send only the name property, a UUID Idempotency-Key and the quoted If-Match value. Restarting discards the project and replay records. Other project fields, durable storage and live login remain outside this preview.
 
@@ -156,7 +156,7 @@ Markdown is a project-only reading copy.
 Run `go test ./...` for the Go contracts and restart tests. After `npm ci --ignore-scripts`, set `WITCHUP_LEGACY_PARITY=1` and run
 `go test -count=1 ./internal/core/recovery` to exercise the strict legacy
 graph, Markdown renderer and Sharp decoder through the isolated Node adapter.
-Run `node --test apps/api/test/core-recovery.test.ts` for the SQLite round trip.
+Set `WITCHUP_TEST_EXPORT=1` and `WITCHUP_TEST_POSTGRES` to a disposable database and run `go test -count=1 ./cmd/legacy-import` for the SQLite import.
 
 The M1 memory target exposes the unchanged source through `History` and a
 separate inactive workspace view through `Restored`. Import retains the target

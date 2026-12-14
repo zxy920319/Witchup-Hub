@@ -114,7 +114,7 @@ This is an operating workspace for one owner guiding external AI sessions. Reada
 - Personal photography with adjustable shade and visible attribution.
 - Compact monospaced typography and restrained periwinkle actions.
 
-Scope: extracted from the effective cascade in `prototypes/collaboration-hifi/styles.css`, its HTML and JavaScript. This refresh replaces the obsolete dark/lime direction. Product truth remains in `PRODUCT.md`; surface strategy remains in `.impeccable/surfaces/prototypes-collaboration-hifi-index-html.md`.
+Scope: extracted from the effective cascade in [archived prototype styles](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final/prototypes/collaboration-hifi/styles.css), its HTML and JavaScript. This refresh replaces the obsolete dark/lime direction. Product truth remains in `PRODUCT.md`; surface strategy remains in `.impeccable/surfaces/prototypes-collaboration-hifi-index-html.md`.
 
 ## Colors
 
