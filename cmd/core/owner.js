@@ -4,7 +4,9 @@ const account = document.querySelector('#account');
 const sessions = document.querySelector('#sessions');
 const message = document.querySelector('#message');
 
-const zh = navigator.language.startsWith('zh');
+let locale = navigator.language;
+try { locale = localStorage.getItem('witchup-language') || locale; } catch {}
+const zh = locale.startsWith('zh');
 const t = (en, cn) => zh ? cn : en;
 if (zh) {
   document.documentElement.lang = 'zh-CN';
@@ -26,6 +28,10 @@ function signedOut() {
   devices.replaceChildren();
   sessions.replaceChildren();
   account.hidden = true;
+  account.parentElement.prepend(document.querySelector('#hub-wordmark'));
+  account.querySelector('.hub-rail')?.remove();
+  account.querySelector('.account-content > a[href="/app/#install"]')?.remove();
+  account.classList.remove('hub-shell');
   if (login) login.hidden = false;
   if (password) password.value = '';
 }
@@ -85,16 +91,28 @@ async function load() {
   if (data.calendar && !account.querySelector('a[href="/app/#calendar"]')) {
     const link = document.createElement('a');
     link.href = '/app/#calendar';
-    link.textContent = t('Open calendar', '打开日历');
+    link.textContent = t('Open calendar', '日历');
     const board = document.createElement('a');
     board.href = '/app/#board';
-    board.textContent = t('Open board', '打开看板');
+    board.textContent = t('Open board', '看板');
     const install = document.createElement('a');
     install.href = '/app/#install';
     install.textContent = t('Install Witchup', '安装 Witchup');
     const links = document.createElement('nav');
-    links.append(board, ' · ', link);
-    if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) links.append(' · ', install);
+    const home = document.createElement('a');
+    home.href = '/app/#home';
+    home.textContent = t('Home','首页');
+    const brand = document.querySelector('#hub-wordmark');
+    const current = document.createElement('a');
+    current.className = 'hub-account';
+    current.href = '/owner/';
+    current.setAttribute('aria-current','page');
+    current.textContent = t('Account','账户');
+    links.className = 'hub-rail';
+    links.append(brand, home, board, link);
+    account.classList.add('hub-shell');
+    if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) account.querySelector('.account-content').append(install);
+    links.append(current);
     account.prepend(links);
   }
 }
@@ -270,7 +288,7 @@ function renderDevices(data,csrf) {
   add.onclick = () => openSettings('devices', t('Add a Codex device','添加 Codex 设备'),
     t('Register a separate device for this project. Grant access after registration.','为项目登记独立设备。登记后再授予权限。'),t('Register','登记'),csrf);
   devices.replaceChildren();
-  if (!projects.size) devices.append(element('p',t('Create a project before registering devices.','请先创建项目，再登记设备。')));
+  if (!projects.size && data.can_issue) devices.append(element('p',t('Create a project before registering devices.','请先创建项目，再登记设备。')));
   else if (!data.devices.length) devices.append(element('small',t('No active devices.','暂无有效设备。')));
   if (!data.can_issue) devices.append(element('small',t('Token issuance is disabled on this server.','此服务器尚未启用令牌签发。')));
   const shown=new Set();

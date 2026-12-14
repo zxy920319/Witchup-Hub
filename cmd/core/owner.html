@@ -5,65 +5,92 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Witchup · Owner</title>
 <style>
+/* hub-theme */
 *{box-sizing:border-box}
-body{margin:0;background:#f4f7f5;color:#183633;font:16px/1.5 system-ui,sans-serif}
-main{width:min(94%,560px);margin:10vh auto;padding:clamp(16px,5vw,36px);background:white;border:1px solid #d5e0dc;border-radius:20px}
+body{margin:0;background:var(--canvas);color:var(--ink)}
+main{width:min(94%,560px);margin:10vh auto;padding:clamp(16px,5vw,36px);background:white;border:1px solid var(--line);border-radius:12px}
 h1{font-size:1.75rem;margin:.5rem 0 1.25rem}
-p{color:#42645e}strong{color:#086956}
-button,input{font:inherit;border:1px solid #b5cbc3;border-radius:10px;padding:10px 14px;min-height:44px}
+p{color:var(--muted)}strong{color:var(--accent)}
+button,input{font:inherit;border:1px solid var(--line);border-radius:9px;padding:10px 14px;min-height:44px}
 input{width:100%;margin:6px 0 18px}
-button{color:white;background:#086956;cursor:pointer}
+button{color:white;background:var(--accent);cursor:pointer}
 button:disabled{opacity:.55}
-article{border-top:1px solid #dde7e3;padding:16px 0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+article{border-top:1px solid var(--line);padding:16px 0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
 article button{background:white;color:#87382e}
-small{display:block;color:#506960}
-:focus-visible{outline:3px solid #246ba2;outline-offset:3px}
+small{display:block;color:var(--muted)}
+:focus-visible{outline:3px solid #855bdb;outline-offset:3px}
 main:has(#account:not([hidden])){width:min(94%,760px);margin:4vh auto}
 h2{font-size:1.28rem;margin:0}
 header,footer,.grant{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 footer{justify-content:flex-end;margin-top:18px}
-.devices{border-top:1px solid #d5e0dc;margin-top:28px;padding-top:24px}
-.device{display:block;border:1px solid #d5e0dc;border-radius:14px;padding:16px;margin:12px 0;background:#f8fbfa;overflow-wrap:anywhere}
+.devices{border-top:1px solid var(--line);margin-top:28px;padding-top:24px}
+.device{display:block;border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0;background:var(--canvas);overflow-wrap:anywhere}
 .device strong{font-size:1.06rem}
-.device summary{cursor:pointer;padding:9px 0;color:#42645e;font-size:.9rem}
-.device button,#refresh,.secondary{background:white;color:#086956}
+.device summary{cursor:pointer;padding:9px 0;color:var(--muted);font-size:.9rem}
+.device button,#refresh,.secondary{background:white;color:var(--accent)}
 button.danger{color:#982e2e;border-color:#e4c3bf}
 #confirm.danger{background:#982e2e;color:white}
-.grant{border-top:1px solid #d5e0dc;padding:12px 0}
+.grant{border-top:1px solid var(--line);padding:12px 0}
 .grant div{flex:1;min-width:min(100%,190px);font-size:.9rem}
 dialog{border:none;border-radius:18px;padding:clamp(16px,4vw,28px);width:min(94%,450px);max-height:90dvh;color:inherit;overflow-wrap:anywhere}
-dialog::backdrop{background:#0d28277a}
+dialog::backdrop{background:#2118347a}
 fieldset{border:0;padding:0;margin:0;min-width:0}
-select{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid #b5cbc3;background:white;color:inherit;margin:6px 0 16px}
+select{font:inherit;width:100%;padding:10px;border-radius:9px;border:1px solid var(--line);background:white;color:inherit;margin:6px 0 16px}
 .choice{display:flex;align-items:center;gap:10px;min-height:40px}
-.choice input{width:18px;height:18px;min-height:0;margin:0;accent-color:#086956}
+.choice input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
 .choice small{margin-left:auto}
 #settings-error{color:#982e2e}
 #issued{font:14px monospace}
 [hidden]{display:none!important}
 #trace-rows{overflow-wrap:anywhere}
-.trace-panel{background:#f8fbfa;border:1px solid #d5e0dc;border-radius:14px;padding:16px;margin-top:12px}
+.trace-panel{background:var(--canvas);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
 .trace-panel code{display:block;font:13px/1.6 ui-monospace,monospace;margin:4px 0 8px}
-.trace-sha{padding:10px;background:#e6f1ec;border-radius:8px}
-.trace-line{border-top:1px solid #d5e0dc;display:grid;grid-template-columns:30% minmax(0,1fr);gap:10px;padding:10px 0;font-size:.92rem}
+.trace-sha{padding:10px;background:var(--accent-pale);border-radius:8px}
+.trace-line{border-top:1px solid var(--line);display:grid;grid-template-columns:30% minmax(0,1fr);gap:10px;padding:10px 0;font-size:.92rem}
 .trace-line summary{cursor:pointer;min-height:32px}
-.trace-missing{color:#5d6e69;font-style:italic}
-.trace-pass,.trace-line a{color:#086956}
+.trace-missing{color:var(--muted);font-style:italic}
+.trace-pass,.trace-line a{color:var(--accent)}
 .trace-fail{color:#942e25}
 .trace-unknown{color:#86510a}
-.trace-old{padding:12px;margin:12px 0;background:#fcf2db;color:#69490d;border-radius:10px;font-size:.9rem}
+.trace-old{padding:12px;margin:12px 0;background:#fcf2db;color:#69490d;border-radius:9px;font-size:.9rem}
 @media(max-width:520px){.trace-line{grid-template-columns:1fr;gap:4px}}
+
+.account-content>a{display:inline-block;margin-top:24px;color:var(--accent)}
+main:has(#account.hub-shell:not([hidden])){width:100%;margin:0;padding:0;background:transparent;border:0}
+main:has(#account.hub-shell:not([hidden]))>strong{display:none}
+#account.hub-shell .account-content{width:min(92%,860px);margin:28px auto;min-width:0}
+#account h1{font-size:clamp(26px,3.2vw,37px);font-weight:740;letter-spacing:-.035em;margin:0 0 12px}
+#sessions,.device,.trace-panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px}
+#sessions{padding-block:0}
+#sessions article:first-child{border:0}
+#refresh{margin-top:12px}
+button{font-weight:650}
+button:enabled:hover{border-color:currentColor;filter:brightness(.95)}
+#message:not(:empty){padding:12px 4%;margin:auto;overflow-wrap:anywhere}
+main>.hub-brand{display:flex;align-items:center;gap:8px}
 </style>
 <script src="/owner/app.js" defer></script>
 </head>
 <body><main>
-<strong>Witchup</strong>
+<strong id="hub-wordmark" class="hub-brand"><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="70 79 483 477" aria-hidden="true"><title id="logo-title">witchup</title><defs>
+  <linearGradient id="central-ribbon" gradientUnits="userSpaceOnUse" x1="171" y1="390" x2="460" y2="438">
+    <stop stop-color="#B36BEC"/><stop offset="0.43" stop-color="#8953E8"/><stop offset="0.72" stop-color="#685EF1"/><stop offset="1" stop-color="#5079F9"/>
+  </linearGradient>
+  <linearGradient id="left-ribbon" gradientUnits="userSpaceOnUse" x1="123" y1="212" x2="198" y2="432">
+    <stop stop-color="#B889F1"/><stop offset="0.38" stop-color="#A06BEA"/><stop offset="0.76" stop-color="#8248D9"/><stop offset="1" stop-color="#7335C6"/>
+  </linearGradient>
+  <linearGradient id="right-ribbon" gradientUnits="userSpaceOnUse" x1="510" y1="212" x2="431" y2="431">
+    <stop stop-color="#4E8BFA"/><stop offset="0.42" stop-color="#467BF5"/><stop offset="0.78" stop-color="#3F5EEA"/><stop offset="1" stop-color="#3F3FD8"/>
+  </linearGradient>
+  <linearGradient id="right-fold" gradientUnits="userSpaceOnUse" x1="349" y1="326" x2="434" y2="544"><stop stop-color="#5936D5"/><stop offset="0.52" stop-color="#605AF0"/><stop offset="1" stop-color="#5079F9"/></linearGradient>
+</defs><g id="w-monogram"><path id="shared-ribbon" fill="url(#central-ribbon)" d="M96 212 H173 C186 212 194 218 199 233 L237 337 L270 264 C286 226 331 226 348 264 L386 337 L426 233 C431 218 439 212 452 212 H526 C543 212 553 224 547 242 L456 511 C440 561 389 561 368 513 L311 386 L254 513 C233 561 184 561 167 511 L76 242 C70 224 79 212 96 212 Z"/><path id="right-z-fold" fill="url(#right-fold)" d="M358 326 C370 326 379 330 386 337 C400 366 414 411 437 426 C459 441 479 423 490 405 L456 511 C440 561 389 561 368 513 L311 386 L334 347 C342 333 350 326 358 326 Z"/><path id="left-z-layer" fill="url(#left-ribbon)" d="M96 212 H173 C186 212 194 218 199 233 L237 337 C223 370 209 412 187 426 C165 441 145 423 134 405 L76 242 C70 224 79 212 96 212 Z"/><path id="right-z-layer" fill="url(#right-ribbon)" d="M386 337 L426 233 C431 218 439 212 452 212 H526 C543 212 553 224 547 242 L490 405 C479 423 459 441 437 426 C414 411 400 366 386 337 Z"/></g><g id="sparkles"><path fill="#45158B" d="M137 85 C147 110 166 128 193 139 C166 150 147 168 137 193 C127 168 108 150 81 139 C108 128 127 110 137 85 Z"/><path fill="#0055CC" d="M487 85 C497 110 516 128 543 139 C516 150 497 168 487 193 C477 168 458 150 431 139 C458 128 477 110 487 85 Z"/></g></svg>witchup</strong>
 <form hidden id="login" method="post">
 <h1>Owner sign in</h1>
 <label><span>Owner password</span><input id="password" type="password" autocomplete="current-password" required></label>
 <button>Sign in</button>
 </form>
 <section hidden id="account">
+<div class="account-content">
 <h1>Browser sessions</h1>
 <p>Sign out a browser to end its access. Other browsers stay signed in.</p>
 <div id="sessions"></div>
@@ -112,6 +139,7 @@ select{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid 
 <footer><button type="button" class="secondary" id="cancel" data-zh="取消">Cancel</button><button id="confirm"></button></footer>
 </form>
 </dialog>
+</div>
 </section>
 <p id="message" role="status">Checking session…</p>
 </main></body></html>

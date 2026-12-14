@@ -7,22 +7,13 @@
   overflow-wrap: anywhere;
 }
 .calendar-page .connection a {
-  color: var(--teal);
+  color: var(--accent);
 }
 .calendar-page .connection strong {
-  color: #854509;
+  color: var(--amber);
 }
 .calendar-page * {
   box-sizing: border-box;
-}
-.calendar-page {
-  font:
-    16px/1.5 system-ui,
-    sans-serif;
-  color: #203a39;
-  background: #f6f8f6;
-  --teal: #086956;
-  --line: #d9e3de;
 }
 .calendar-page body {
   margin: 0;
@@ -47,7 +38,7 @@
 }
 .calendar-page .brand,
 .calendar-page small {
-  color: #52716c;
+  color: var(--muted);
 }
 .calendar-page .brand {
   letter-spacing: 0.04em;
@@ -85,21 +76,21 @@
 }
 .calendar-page button:hover,
 .calendar-page select:hover {
-  border-color: var(--teal);
-  background: #eff7f4;
+  border-color: var(--accent);
+  background: var(--accent-pale);
 }
 .calendar-page button:disabled {
   opacity: 0.55;
   cursor: wait;
 }
 .calendar-page :focus-visible {
-  outline: 3px solid #197eaf;
+  outline: 3px solid #855bdb;
   outline-offset: 2px;
 }
 .calendar-page .primary,
 .calendar-page .primary:hover {
   color: white;
-  background: var(--teal);
+  background: var(--accent);
   font-weight: 600;
   padding-inline: 18px;
 }
@@ -117,8 +108,8 @@
 }
 .calendar-page nav button[aria-pressed="true"],
 .calendar-page .today {
-  color: #064d40;
-  background: #d7eee6;
+  color: var(--accent-dark);
+  background: var(--accent-pale);
   border-radius: 10px;
 }
 .calendar-page nav select,
@@ -167,10 +158,10 @@
   --color: #ae6716;
 }
 .calendar-page .personal_task {
-  --color: #16866e;
+  --color: var(--green);
 }
 .calendar-page .recurring_task {
-  --color: #8662ab;
+  --color: var(--accent);
 }
 .calendar-page .summary {
   flex: 1;
@@ -183,7 +174,7 @@
 }
 .calendar-page .done strong {
   text-decoration: line-through;
-  color: #637371;
+  color: var(--muted);
 }
 .calendar-page .month,
 .calendar-page .week {
@@ -223,12 +214,12 @@
 }
 .calendar-page .month em {
   font-size: 0.75rem;
-  color: var(--teal);
+  color: var(--accent);
   font-style: normal;
 }
 .calendar-page .outside {
-  background: #edf1ef;
-  color: #627470;
+  background: var(--well);
+  color: var(--muted);
 }
 .calendar-page details {
   margin-top: 24px;
@@ -246,14 +237,14 @@
   color: inherit;
   padding: 22px;
   background: white;
-  box-shadow: 0 12px 46px #12382c20;
+  box-shadow: 0 12px 46px #21183420;
 }
 .calendar-page .access {
   margin: 12vh auto;
   width: min(100%, 420px);
 }
 .calendar-page dialog::backdrop {
-  background: #142c2959;
+  background: #21183459;
 }
 .calendar-page form,
 .calendar-page label {
@@ -280,7 +271,7 @@
 }
 .calendar-page input[type="checkbox"] {
   width: 18px;
-  accent-color: var(--teal);
+  accent-color: var(--accent);
 }
 .calendar-page .danger,
 .calendar-page [role="alert"] {
@@ -360,7 +351,7 @@
     display: none;
   }
   .calendar-page .month em {
-    background: #d7eee6;
+    background: var(--accent-pale);
     border-radius: 12px;
     padding: 0 6px;
   }
@@ -369,6 +360,58 @@
   flex-basis: 100%;
   padding: 12px;
   background: white;
-  border-left: 3px solid var(--teal);
+  border-left: 3px solid var(--accent);
   overflow-wrap: anywhere;
+}
+
+.calendar-page.app-installed main {
+  padding: 0;
+  max-width: none;
+}
+.calendar-content {
+  min-width: 0;
+}
+.hub-shell .calendar-content {
+  padding: 28px 36px;
+}
+.calendar-page .top {
+  margin-bottom: 20px;
+}
+.calendar-page .calendar-content h1 {
+  font-size: clamp(26px, 3.2vw, 37px);
+  font-weight: 740;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+.calendar-page .calendar-content .primary {
+  border-radius: 9px;
+  font-weight: 650;
+}
+.calendar-page .primary:hover {
+  background: var(--accent-dark);
+}
+.calendar-page .connection:empty {
+  display: none;
+}
+.calendar-page .connection {
+  gap: 8px;
+}
+.calendar-page .connection select {
+  max-width: 100%;
+}
+.calendar-page .hub-rail a:focus-visible {
+  outline-color: var(--rail-muted);
+}
+@media (max-width: 1060px) {
+  .hub-shell .calendar-content {
+    padding: 22px 18px;
+  }
+}
+@media (max-width: 660px) {
+  .hub-shell .calendar-content {
+    padding: 14px 13px;
+  }
+}
+.calendar-page .period button {
+  min-width: 44px;
 }

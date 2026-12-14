@@ -76,6 +76,9 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		data, _ := json.Marshal(e)
 		cmd := db.Command{WorkspaceID: workspace, ProjectID: e.Project, ActorID: owner, Key: e.Request, Operation: "POST /app/board/edit/" + e.ID.String(), Payload: data}
 		_, _, err := db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+			if e.Placement != nil && e.Placement.Lane != "" {
+				return q.ArrangeOwnerCard(ctx, workspace, owner, e)
+			}
 			if e.Create {
 				if e.Version != 1 {
 					return db.Reply{}, nil, db.ErrInvalidCommand
@@ -86,6 +89,11 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			}
 			return q.ApplyBoardEdit(ctx, workspace, e)
 		})
+		var conflict db.MoveConflict
+		if errors.As(err, &conflict) {
+			http.Error(w, string(conflict), 422)
+			return
+		}
 		switch {
 		case errors.Is(err, pgx.ErrNoRows), errors.Is(err, db.ErrKeyReused):
 			w.WriteHeader(409)
@@ -185,7 +193,8 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
  SELECT line FROM (
- SELECT recorded_at AS at,concat_ws(' · ',recorded_at,kind,session_id,reason,nullif(previous_target,''),target,recipient,acknowledged) AS line FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
+ SELECT at,concat_ws(' · ',at,'Owner',previous_state,state,nullif(note,'')) AS line FROM owner_board_moves WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
+ UNION ALL SELECT recorded_at AS at,concat_ws(' · ',recorded_at,kind,session_id,reason,nullif(previous_target,''),target,recipient,acknowledged) AS line FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
  UNION ALL SELECT ex.started_at AS at,concat_ws(' · ',ex.started_at,ai.provider,ex.state,ex.id) AS line FROM executions ex
  JOIN collaboration_sessions cs ON (cs.workspace_id,cs.project_id,cs.id)=(ex.workspace_id,ex.project_id,ex.session_id)
  LEFT JOIN agent_instances ai ON ai.workspace_id=cs.workspace_id AND ai.actor_id=cs.actor_id
@@ -198,7 +207,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  COALESCE(r.record->>'key', 'Inbox · '||left(w.id::text,8)),
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'description',r.record->'definition'->>'description',''),
- CASE WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
+ CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version)=(w.workspace_id,w.project_id,w.id,w.row_version)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
  WHEN r.record->'assignee'->>'kind'='agent' THEN coalesce(ag.record->>'name','Agent')
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,
  coalesce(ed.ticket->>'priority',r.record->>'priority',''),

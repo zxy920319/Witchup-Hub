@@ -94,6 +94,7 @@ const columns = [
   ["done", "cancelled"],
 ];
 
+import { remember } from "./home";
 import { draftKey, readSession, creations } from "./board-drafts";
 export function OwnerBoard({
   sessionID,
@@ -113,6 +114,7 @@ export function OwnerBoard({
     const id = initial.current.get("project") || "";
     return /^[0-9a-f-]{36}$/i.test(id) ? id : "";
   });
+  const hydrated = useRef("");
   const quick = draftKey(sessionID, project, "quick");
   const last = useRef(
     readSession(draftKey(sessionID, requested, "quick"), sessionID) ??
@@ -164,6 +166,7 @@ export function OwnerBoard({
   const [cards, display] = useState<Card[]>([]);
   const [query, search] = useState("");
   const [editing, setEditing] = useState(false);
+  const [moving, chooseMove] = useState<Card | null>(null);
   const [focus, inspect] = useState("");
   const [title, edit] = useState<string>(() =>
     last.current?.project === requested ? last.current.title : "",
@@ -187,13 +190,15 @@ export function OwnerBoard({
   } | null>(last.current?.project === requested ? last.current.pending : null);
   const [retry, uncertain] = useState(!!pending.current);
   useEffect(() => {
-    if (!project || loading) return;
+    if (!project || loading || hydrated.current !== project || readError)
+      return;
     try {
       if (title)
         sessionStorage.setItem(
           quick,
           JSON.stringify({
             sessionID,
+            parent: scope,
             project,
             title,
             pending: pending.current,
@@ -256,6 +261,21 @@ export function OwnerBoard({
       }
       const items: Card[] = id ? await read("/" + id) : [];
       if (controller.signal.aborted) return;
+      if (id && hydrated.current !== id) {
+        const saved =
+          readSession(draftKey(sessionID, id, "quick"), sessionID) ??
+          (last.current?.project === id ? last.current : null);
+        hydrated.current = id;
+        pending.current = saved?.pending ?? null;
+        uncertain(!!pending.current);
+        edit(saved?.title ?? "");
+        if (
+          saved?.title &&
+          saved.parent !== undefined &&
+          (!saved.parent || items.some((c) => c.ID === saved.parent))
+        )
+          setScope(saved.parent);
+      }
       list(rows);
       display(items);
       sync(Date.now());
@@ -296,6 +316,7 @@ export function OwnerBoard({
       return;
     pending.current = null;
     uncertain(false);
+    setCapturing(false);
     edit("");
     warn("");
     reload((n) => n + 1);
@@ -336,7 +357,8 @@ export function OwnerBoard({
         pending.current = null;
         uncertain(false);
         edit("");
-        capture(data.Parent);
+        setCapturing(false);
+        notify(t("Task added", "已添加任务"));
         return true;
       }
       if (retry && (await reconcile())) return;
@@ -450,6 +472,7 @@ export function OwnerBoard({
     };
   }, [projectName]);
   function reset() {
+    setCapturing(false);
     setState("");
     tree(false);
     setOwner("");
@@ -461,8 +484,9 @@ export function OwnerBoard({
     setHistory(false);
     setStage(0);
   }
+  const [capturing, setCapturing] = useState(false);
   function capture(parent = scope) {
-    reset();
+    setCapturing(true);
     setScope(parent);
     toggle(false);
     requestAnimationFrame(() => {
@@ -473,12 +497,16 @@ export function OwnerBoard({
   const byID = new Map(cards.map((c) => [c.ID, c]));
   const current = draft || byID.get(focus);
   useEffect(() => {
+    if (project && synced && !loading && !readError && !draft)
+      remember(sessionID, project, focus);
+  }, [project, synced, loading, readError, draft, sessionID, focus]);
+  useEffect(() => {
     if (!project || loading || readError || !synced) return;
     if (initial.current.has("ticket")) {
       const target = byID.get(initial.current.get("ticket")!);
       initial.current.delete("ticket");
       if (target) {
-        show(target);
+        show(target, true);
         return;
       }
       notify(t("Task unavailable", "任务不可用"));
@@ -488,7 +516,7 @@ export function OwnerBoard({
       return;
     }
     window.history.replaceState(
-      null,
+      window.history.state,
       "",
       boardRoute(project, {
         change:
@@ -531,6 +559,7 @@ export function OwnerBoard({
       loading ||
       focus ||
       menu ||
+      moving ||
       panel ||
       readError
     )
@@ -548,6 +577,7 @@ export function OwnerBoard({
     loading,
     focus,
     menu,
+    moving,
     panel,
     readError,
   ]);
@@ -590,9 +620,33 @@ export function OwnerBoard({
     if (!c || chain.includes(c)) break;
     chain.unshift(c);
   }
-  function show(c: Card) {
+  useEffect(() => {
+    function navigate() {
+      if (!location.hash.startsWith("#board")) return;
+      const id = new URLSearchParams(location.hash.split("?")[1]).get("ticket");
+      if (!id && detail.current?.open) {
+        if (editing) {
+          window.history.pushState(
+            { boardDetail: true },
+            "",
+            boardRoute(project, { ticket: focus }),
+          );
+          return;
+        }
+        detail.current.close();
+      } else if (id && !detail.current?.open) {
+        const card = cards.find((c) => c.ID === id);
+        if (card) show(card, true);
+      }
+    }
+    window.addEventListener("popstate", navigate);
+    return () => window.removeEventListener("popstate", navigate);
+  }, [cards, editing, focus, project]);
+  function show(c: Card, restoring = false) {
     setEditing(false);
     if (!detail.current?.open) {
+      if (!restoring && byID.has(c.ID))
+        window.history.pushState({ boardDetail: true }, "", location.href);
       trigger.current = document.activeElement as HTMLElement;
       detail.current?.showModal();
     }
@@ -600,14 +654,16 @@ export function OwnerBoard({
     detail.current?.scrollTo(0, 0);
   }
   const name = (c: Card) =>
-    c.Assignee === undefined
-      ? t("Unavailable", "不可用")
-      : c.Assignee === "Agent"
-        ? t("Unknown agent", "未知 Agent")
-        : c.Assignee
-          ? (c.Historical ? t("Previous · ", "曾由 ") : "") + c.Assignee
-          : t("Unassigned", "未分配");
-  const needs = t("Needs you", "需要你"),
+    c.Assignee === "Owner"
+      ? t("Owner", "本人")
+      : c.Assignee === undefined
+        ? t("Unavailable", "不可用")
+        : c.Assignee === "Agent"
+          ? t("Unknown agent", "未知 Agent")
+          : c.Assignee
+            ? (c.Historical ? t("Previous · ", "曾由 ") : "") + c.Assignee
+            : t("Unassigned", "未分配");
+  const needs = t("Project attention", "本项目待处理"),
     board = t("Board", "看板");
   const unfinished = unfinishedParents(
     cards,
@@ -630,6 +686,8 @@ export function OwnerBoard({
     return "";
   }
   const queue = cards.filter(reason);
+  const [fullQueue, showQueue] = useState(false);
+  useEffect(() => showQueue(false), [project]);
   const scoped = boardScope(
     cards.map((c) => ({
       ...c,
@@ -659,32 +717,96 @@ export function OwnerBoard({
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
+  const filterCount = [
+    query.trim(),
+    owner,
+    priority,
+    tag,
+    state,
+    history,
+    all,
+  ].filter(Boolean).length;
+  function clearFilters() {
+    search("");
+    setOwner("");
+    setTag("");
+    setPriority("");
+    setState("");
+    setHistory(false);
+    setAll(false);
+  }
   const dragging = useRef("");
-  const movable =
-    !title &&
-    !busy &&
-    !loading &&
-    !history &&
-    !all &&
-    !query &&
-    !tag &&
-    !priority &&
-    !owner &&
-    !state &&
-    !offline;
-  async function reorder(source: Card, target: Card, direction: number) {
-    if (
-      !movable ||
-      !source.Editable ||
-      source.Parent !== target.Parent ||
-      source.State !== target.State ||
-      source === target
-    )
+  const suppressClick = useRef(0);
+  const [drop, setDrop] = useState("");
+  const [moveError, explain] = useState("");
+  const [moveRejected, rejectMove] = useState(false);
+
+  const [destination, setDestination] = useState(0);
+  const [anchor, setAnchor] = useState("");
+  const [note, setNote] = useState("");
+  const [requireNote, askNote] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const movable = !busy && !loading && !offline && !readError;
+  const laneOf = (card: Card) =>
+    columns.findIndex((states) => states.includes(card.State));
+  function finishDrag() {
+    dragging.current = "";
+    setDrop("");
+  }
+  function destinationAt(el: Element | null, y: number) {
+    const column = el?.closest<HTMLElement>("[data-lane]");
+    if (!column) return;
+    const i = Number(column.dataset.lane);
+    const target = el?.closest<HTMLElement>("[data-card]");
+    const rect = target?.getBoundingClientRect();
+    const after = rect && y > rect.top + rect.height / 2;
+    const id = target?.dataset.card;
+    return { i, at: id ? (after ? "after:" : "before:") + id : "" };
+  }
+  function point(el: Element | null, y: number, release: boolean) {
+    const source = byID.get(dragging.current);
+    const d = destinationAt(el, y);
+    if (release) finishDrag();
+    if (!source || !d || d.at.endsWith(source.ID)) {
+      setDrop("");
       return;
-    const expected = cards
-      .filter((x) => x.Parent === source.Parent && x.State === source.State)
-      .map((x) => x.ID);
+    }
+    if (!release) {
+      setDrop(d.at || String(d.i));
+      return;
+    }
+    requestMove(source, d.i, d.at);
+  }
+  function openMove(c: Card, i: number, at: string, reason = "") {
+    rejectMove(false);
+    chooseMove(c);
+    setDestination(i);
+    setAnchor(at);
+    setNote("");
+    askNote(false);
+    explain(reason);
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }
+  function requestMove(c: Card, i: number, at: string) {
+    if (i !== laneOf(c) && (i === 2 || laneOf(c) === 2)) openMove(c, i, at);
+    else void reorder(c, i, at, "");
+  }
+  async function reorder(source: Card, i: number, at: string, message: string) {
+    if (!movable || i < 0 || !stages[i] || (moving && moveRejected)) return;
+    const from = laneOf(source);
+    if (from < 0) return;
+    const [where, id] = at.split(":");
+    const placement = {
+      Lane: stages[i],
+      SourceLane: stages[from],
+      Expected: cards.filter((c) => laneOf(c) === i).map((c) => c.ID),
+      Anchor: id,
+      After: where === "after",
+      Note: message.trim(),
+    };
     lock(true);
+    explain("");
+    notify("");
     try {
       const response = await fetch(url + "/edit", {
         method: "POST",
@@ -696,26 +818,96 @@ export function OwnerBoard({
           Project: project,
           Request: crypto.randomUUID(),
           Version: source.Version,
-          Title: source.Title,
-          Description: source.Description,
-          Priority: source.Priority,
-          Tags: source.Tags,
-          Placement: {
-            Anchor: target.ID,
-            After: direction > 0,
-            Expected: expected,
-          },
+          Placement: placement,
         }),
       });
-      if (response.status !== 204) throw Error();
-      notify(t("Order updated", "排序已更新"));
-    } catch {
+      if (response.status === 422) {
+        const code = (await response.text()).trim();
+        const reasons: Record<string, string> = {
+          archived: t(
+            "Restore this archived task first.",
+            "请先恢复归档任务。",
+          ),
+          parent: t(
+            "Reopen the closed parent first.",
+            "上级任务已关闭或归档，请先处理上级任务。",
+          ),
+          group: t(
+            "Group progress follows its subtasks. Review them first.",
+            "父卡由子任务汇总，请先处理子任务。",
+          ),
+          assigned: t(
+            "An execution owns this task. Review its session and handoff first.",
+            "任务已有执行归属，请先在详情核对会话并处理交接或结束执行。",
+          ),
+          cancelled: t(
+            "Restore this cancelled task first.",
+            "请先在详情恢复已取消的任务。",
+          ),
+          lifecycle: t(
+            "Use the original execution or review process for this task.",
+            "此任务有既有执行或验收记录，请先通过原执行流程处理或重开。",
+          ),
+          gate: t(
+            "This task needs its delivery and merge checks before completion.",
+            "请先通过正式交付和合并检查，再完成该任务。",
+          ),
+          dependencies: t(
+            "Complete the prerequisites first.",
+            "仍有未完成的依赖，请先查看任务详情。",
+          ),
+          note: t(
+            "Add the outcome or reason before continuing.",
+            "请补充验收结果或重开原因。",
+          ),
+        };
+        if (!dialog.current?.open) openMove(source, i, at);
+        rejectMove(code !== "note");
+        askNote(code === "note");
+        explain(reasons[code] || t("Move rejected", "无法移动，已保留原位。"));
+        return;
+      }
+      if (response.status !== 204) {
+        const text =
+          response.status === 409
+            ? t(
+                "Board changed. Refreshing before a new move.",
+                "看板已变化，正在刷新，请核对后重新移动。",
+              )
+            : response.status === 403 || response.status === 401
+              ? t(
+                  "Access denied. Check your session.",
+                  "权限不足或登录失效，移动未保存。",
+                )
+              : t(
+                  "Move not confirmed. Refreshing to verify.",
+                  "移动结果未确认，正在重新读取看板。",
+                );
+        rejectMove(true);
+        explain(text);
+        notify(text);
+        return;
+      }
+      dialog.current?.close();
+      chooseMove(null);
+      if (detail.current?.open) detail.current.close();
+      setStage(i);
       notify(
-        t(
-          "Check the refreshed order before trying again.",
-          "请核对刷新后的顺序再试。",
-        ),
+        from === i
+          ? t("Order updated", "排序已更新")
+          : t("Moved to ", "已移动到") +
+              labels[stages[i]] +
+              (filterCount
+                ? t(" · Filters remain active", " · 当前筛选仍生效")
+                : ""),
       );
+    } catch {
+      const text = t(
+        "Connection lost. Verify the refreshed order before retrying.",
+        "连接中断，保存结果未知，请核对刷新后的看板。",
+      );
+      explain(text);
+      notify(text);
     } finally {
       lock(false);
       reload((v) => v + 1);
@@ -759,7 +951,9 @@ export function OwnerBoard({
       >
         <option value="">{label}</option>
         {[...new Set(values.filter(Boolean))].sort().map((v) => (
-          <option key={v}>{v}</option>
+          <option key={v} value={v}>
+            {change === setPriority ? priorityLabel(v) : v}
+          </option>
         ))}
       </select>
     );
@@ -770,7 +964,7 @@ export function OwnerBoard({
     if (first >= 0 && !lanes[stage].length) setStage(first);
   }, [query, owner, priority, tag, scope, all, history, state]);
   const ready = !offline && !loading && !!project && !readError;
-  const count = ready ? queue.length + (retry ? 1 : 0) : "—";
+  const count = ready ? queue.length : "—";
   const logo = (prefix: string) => (
     <span
       aria-hidden="true"
@@ -784,14 +978,16 @@ export function OwnerBoard({
   );
   const calendar = (
       <a
+        className="calendar-link"
+        aria-label={t("Calendar", "日历")}
         href={project ? "#calendar?project=" + project : "#calendar"}
         onClick={(e) => {
           if (
             title &&
             !window.confirm(
               t(
-                "Leave the board and discard this unsaved title?",
-                "离开看板并放弃未保存的标题？",
+                "Leave the board with an unsaved draft?",
+                "标题尚未提交，离开看板？",
               ),
             )
           )
@@ -801,9 +997,38 @@ export function OwnerBoard({
         {t("Calendar", "日历")}
       </a>
     ),
-    account = <a href="/owner/">{t("Account & sign out", "账户与退出登录")}</a>;
+    account = <a href="/owner/">{t("Account & sign out", "账户")}</a>;
   function jump(id: string) {
     document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }
+  function priorityLabel(value: string) {
+    return (
+      (
+        {
+          high: t("High", "高"),
+          medium: t("Medium", "中"),
+          low: t("Low", "低"),
+          urgent: t("Urgent", "紧急"),
+        } as Record<string, string>
+      )[value.toLowerCase()] ?? value
+    );
+  }
+  function dueLabel(c: Card) {
+    if (!c.Due) return "";
+    const now = new Date();
+    const day = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 10);
+    const active = !["done", "cancelled"].includes(c.State);
+    return (
+      (active && c.Due < day
+        ? t("Overdue", "已逾期")
+        : active && c.Due === day
+          ? t("Due today", "今天到期")
+          : t("Due", "截止")) +
+      " · " +
+      c.Due
+    );
   }
   function meta(c: Card) {
     const kids = children(c.ID);
@@ -832,7 +1057,7 @@ export function OwnerBoard({
             {tag}
           </span>
         ))}
-        {c.Priority && <span>{c.Priority}</span>}
+        {c.Priority && <span>{priorityLabel(c.Priority)}</span>}
         {c.Archived && <span>{t("Archived", "已归档")}</span>}
         {!!kids.length && (
           <span>
@@ -882,9 +1107,11 @@ export function OwnerBoard({
             </div>
           </div>
           <nav>
+            <a href="#home">⌂　{t("Home", "首页")}</a>
             <p>{t("Project", "项目")}</p>
             <a
               className="selected"
+              aria-current="page"
               href="#board"
               onClick={(e) => {
                 e.preventDefault();
@@ -915,6 +1142,21 @@ export function OwnerBoard({
         </div>
       </aside>
       <section>
+        <nav className="mobile-hub">
+          <a href="#home">{t("Home", "首页")}</a>
+          <a
+            href="#board"
+            aria-current="page"
+            onClick={(e) => {
+              e.preventDefault();
+              jump("work");
+            }}
+          >
+            {t("Board", "看板")}
+          </a>
+          {calendar}
+          {account}
+        </nav>
         <div className="topbar">
           <strong className="mobile-brand">{logo("mob")}Witchup</strong>
           <div className="crumb">
@@ -974,10 +1216,7 @@ export function OwnerBoard({
             </button>
             {menu && (
               <div className="pop">
-                <div className="mobile-links">
-                  {calendar}
-                  {account}
-                </div>
+                <small>{t("Project", "项目")}</small>
                 <button
                   disabled={offline || busy || !!title}
                   onClick={() => {
@@ -1003,6 +1242,7 @@ export function OwnerBoard({
                     {item.title || item.id.slice(0, 8)}
                   </button>
                 ))}
+                <small>{t("Filters", "筛选")}</small>
                 <select
                   aria-label={t("Status", "状态")}
                   value={state}
@@ -1018,6 +1258,35 @@ export function OwnerBoard({
                     </option>
                   ))}
                 </select>
+                {filter(
+                  t("All priorities", "所有优先级"),
+                  cards.map((c) => c.Priority),
+                  priority,
+                  setPriority,
+                )}
+                {filter(
+                  t("All tags", "所有标签"),
+                  cards.flatMap((c) => c.Tags ?? []),
+                  tag,
+                  setTag,
+                )}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={history}
+                    onChange={(e) => setHistory(e.target.checked)}
+                  />
+                  {t("Archived & cancelled", "含归档与取消")}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    onChange={(e) => setAll(e.target.checked)}
+                  />
+                  {t("Include descendants", "包含下级")}
+                </label>
+                <small>{t("View", "视图")}</small>
                 <label>
                   <input
                     type="checkbox"
@@ -1077,37 +1346,9 @@ export function OwnerBoard({
                   <option value="en">English</option>
                 </select>
                 <Install onPrompt={() => toggle(false)} />
-                {filter(
-                  t("All priorities", "所有优先级"),
-                  cards.map((c) => c.Priority),
-                  priority,
-                  setPriority,
-                )}
-                {filter(
-                  t("All tags", "所有标签"),
-                  cards.flatMap((c) => c.Tags ?? []),
-                  tag,
-                  setTag,
-                )}
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={history}
-                    onChange={(e) => setHistory(e.target.checked)}
-                  />
-                  {t("Archived & cancelled", "含归档与取消")}
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={all}
-                    onChange={(e) => setAll(e.target.checked)}
-                  />
-                  {t("Include descendants", "包含下级")}
-                </label>
                 <button
                   onClick={() => {
-                    reset();
+                    clearFilters();
                     toggle(false);
                   }}
                 >
@@ -1162,8 +1403,25 @@ export function OwnerBoard({
                       <path d="M2 12l3-8h14l3 8v7H2zM2 12h6l2 3h4l2-3h6" />
                     </svg>
                   </span>
-                  <h2>{needs}</h2>
+                  <h2
+                    title={t(
+                      "Blockers and requests in this project",
+                      "本项目受阻、决定、连接和验收提醒",
+                    )}
+                  >
+                    {needs}
+                  </h2>
                   <span className="badge attention-count">{count}</span>
+                  {expanded && queue.length > 3 && (
+                    <button
+                      className="queue-more"
+                      onClick={() => showQueue(!fullQueue)}
+                    >
+                      {fullQueue
+                        ? t("Show less", "收起列表")
+                        : t("Show all", "查看全部") + " " + queue.length}
+                    </button>
+                  )}
                   <button
                     className="collapse icon-button"
                     aria-label={needs}
@@ -1174,7 +1432,7 @@ export function OwnerBoard({
                   </button>
                 </div>
                 {ready && expanded && (
-                  <div className="queue">
+                  <div className={fullQueue ? "queue full" : "queue"}>
                     {retry && (
                       <button className="queue-row" onClick={() => capture()}>
                         ⚠<strong>{t("Save unconfirmed", "保存待核对")}</strong>
@@ -1213,26 +1471,30 @@ export function OwnerBoard({
                 )}
               </section>
               <section className="work" id="work">
-                {(scope ||
-                  all ||
-                  priority ||
-                  tag ||
-                  history ||
-                  state ||
-                  outline) && (
-                  <button className="primary" onClick={reset}>
-                    ↑ {board} ·{" "}
-                    {byID.get(scope)?.Title ||
-                      [
-                        labels[state],
-                        outline ? t("Task tree", "任务树") : "",
-                        priority,
-                        tag,
-                        history ? t("History", "历史") : "",
-                        all ? t("All levels", "全部层级") : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" / ")}
+                {scope && (
+                  <button
+                    className="scope-up"
+                    onClick={() => setScope(byID.get(scope)?.Parent || "")}
+                  >
+                    ↑ {t("Up one level", "返回上一级")} ·{" "}
+                    {byID.get(scope)?.Title}
+                  </button>
+                )}
+                {filterCount > 0 && (
+                  <button className="scope-up" onClick={clearFilters}>
+                    {t("Clear filters", "清除筛选")} ({filterCount}) ·{" "}
+                    {[
+                      labels[state],
+                      priorityLabel(priority),
+                      tag,
+                      owner,
+                      query,
+                      history ? t("History", "历史") : "",
+                      all ? t("Descendants", "含下级") : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" / ")}{" "}
+                    ×
                   </button>
                 )}
                 <div className="board-toolbar">
@@ -1284,7 +1546,8 @@ export function OwnerBoard({
                   </div>
                 </div>
                 {outline && (
-                  <div className="outline">
+                  <details className="outline" open>
+                    <summary>{t("Task tree navigation", "任务树导航")}</summary>
                     {!hierarchy.length && (
                       <p>{t("No matching tasks", "没有符合条件的任务")}</p>
                     )}
@@ -1324,14 +1587,29 @@ export function OwnerBoard({
                         </div>
                       );
                     })}
-                  </div>
+                  </details>
                 )}
                 <div className="stages">
                   {stages.map((s, i) => (
                     <button
                       key={s}
-                      aria-pressed={i === stage}
-                      onClick={() => setStage(i)}
+                      data-lane={i}
+                      data-end={drop === String(i) || undefined}
+                      onDragOver={(e) => {
+                        if (dragging.current) {
+                          e.preventDefault();
+                          setDrop(String(i));
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        point(e.currentTarget, e.clientY, true);
+                      }}
+                      aria-pressed={i === (capturing ? 0 : stage)}
+                      onClick={() => {
+                        setCapturing(false);
+                        setStage(i);
+                      }}
                     >
                       {labels[s]}{" "}
                       <span className="badge">
@@ -1340,18 +1618,47 @@ export function OwnerBoard({
                     </button>
                   ))}
                 </div>
+                {lanes[1].some((c) => c.State === "blocked") && (
+                  <small className="blocked-count">
+                    {t(
+                      "In progress includes blocked tasks: ",
+                      "进行中含受阻任务 · ",
+                    )}
+                    {lanes[1].filter((c) => c.State === "blocked").length}
+                  </small>
+                )}
                 <div className="columns">
                   {lanes.map((lane, i) => (
                     <section
                       key={i}
                       className="column"
-                      data-active={stage === i ? "" : undefined}
+                      data-lane={i}
+                      data-end={drop === String(i) || undefined}
+                      onDragOver={(e) => {
+                        if (dragging.current) {
+                          e.preventDefault();
+                          point(e.target as Element, e.clientY, false);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        point(e.target as Element, e.clientY, true);
+                      }}
+                      data-active={
+                        (capturing ? 0 : stage) === i ? "" : undefined
+                      }
                     >
                       <header>
                         <i
                           className={"stage-dot " + ["", "doing", "done"][i]}
                         />
                         <h3>{labels[stages[i]]}</h3>
+                        {lane.some((c) => c.State === "blocked") && (
+                          <small>
+                            {t("Blocked", "受阻")}{" "}
+                            {lane.filter((c) => c.State === "blocked").length}
+                          </small>
+                        )}
                         <span className="badge">
                           {ready ? lane.length : "—"}
                         </span>
@@ -1360,6 +1667,12 @@ export function OwnerBoard({
                         <>
                           <form
                             className="capture"
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape" && !busy) {
+                                setCapturing(false);
+                                input.current?.blur();
+                              }
+                            }}
                             onSubmit={(e) => {
                               e.preventDefault();
                               void save();
@@ -1392,6 +1705,18 @@ export function OwnerBoard({
                               {retry ? t("Retry", "重试") : "↵"}
                             </button>
                           </form>
+                          {capturing && (
+                            <button
+                              className="discard-title"
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setCapturing(false)}
+                            >
+                              {title
+                                ? t("Keep draft and return", "保留草稿并返回")
+                                : t("Cancel", "取消")}
+                            </button>
+                          )}
                           {(retry || (readError && title)) && (
                             <button
                               type="button"
@@ -1414,47 +1739,53 @@ export function OwnerBoard({
                           lane.map((c, index) => (
                             <button
                               className="card"
-                              draggable={movable && c.Editable}
+                              draggable={movable}
+                              data-card={c.ID}
+                              data-drop={
+                                drop.endsWith(c.ID)
+                                  ? drop.split(":")[0]
+                                  : undefined
+                              }
+                              title={t(
+                                "Drag to move · Alt + ↑/↓ to reorder",
+                                "拖动移位 · Alt + ↑/↓ 排序",
+                              )}
                               onDragStart={(e) => {
                                 dragging.current = c.ID;
                                 e.dataTransfer.setData("text/plain", c.Key);
+                                e.dataTransfer.effectAllowed = "move";
                               }}
-                              onDragEnd={() => (dragging.current = "")}
-                              onDragOver={(e) => {
-                                if (dragging.current) e.preventDefault();
-                              }}
-                              onDrop={(e) => {
-                                e.preventDefault();
-                                const source = byID.get(dragging.current);
-                                dragging.current = "";
-                                if (source)
-                                  void reorder(
-                                    source,
-                                    c,
-                                    e.clientY <
-                                      e.currentTarget.getBoundingClientRect()
-                                        .top +
-                                        e.currentTarget.offsetHeight / 2
-                                      ? -1
-                                      : 1,
-                                  );
-                              }}
+                              onDragEnd={finishDrag}
                               onKeyDown={(e) => {
                                 if (
                                   !e.altKey ||
-                                  !["ArrowUp", "ArrowDown"].includes(e.key)
+                                  ![
+                                    "ArrowUp",
+                                    "ArrowDown",
+                                    "ArrowLeft",
+                                    "ArrowRight",
+                                  ].includes(e.key)
                                 )
                                   return;
                                 e.preventDefault();
+                                if (
+                                  e.key === "ArrowLeft" ||
+                                  e.key === "ArrowRight"
+                                ) {
+                                  const next =
+                                    i + (e.key === "ArrowLeft" ? -1 : 1);
+                                  if (stages[next]) requestMove(c, next, "");
+                                  return;
+                                }
                                 const step = e.key === "ArrowUp" ? -1 : 1;
-                                const siblings = lane.filter(
-                                  (x) =>
-                                    x.Parent === c.Parent &&
-                                    x.State === c.State,
-                                );
-                                const target =
-                                  siblings[siblings.indexOf(c) + step];
-                                if (target) void reorder(c, target, step);
+                                const target = lane[index + step];
+                                if (target)
+                                  requestMove(
+                                    c,
+                                    i,
+                                    (step < 0 ? "before:" : "after:") +
+                                      target.ID,
+                                  );
                               }}
                               aria-label={[
                                 c.Key,
@@ -1462,13 +1793,73 @@ export function OwnerBoard({
                                 name(c),
                                 labels[c.State],
                                 ...(c.Tags || []),
-                                c.Priority,
+                                priorityLabel(c.Priority || ""),
+                                dueLabel(c),
                               ]
                                 .filter(Boolean)
                                 .join(" · ")}
                               key={c.ID}
                               onClick={() => show(c)}
                             >
+                              <span
+                                className="grip"
+                                title={t(
+                                  "Drag or click to move",
+                                  "拖拽或点击移动",
+                                )}
+                                aria-hidden="true"
+                                onPointerDown={(e) => {
+                                  if (e.pointerType === "mouse" || !movable)
+                                    return;
+                                  e.currentTarget.setPointerCapture(
+                                    e.pointerId,
+                                  );
+                                  dragging.current = c.ID;
+                                }}
+                                onPointerMove={(e) => {
+                                  if (
+                                    e.currentTarget.hasPointerCapture(
+                                      e.pointerId,
+                                    )
+                                  )
+                                    point(
+                                      document.elementFromPoint(
+                                        e.clientX,
+                                        e.clientY,
+                                      ),
+                                      e.clientY,
+                                      false,
+                                    );
+                                }}
+                                onPointerUp={(e) => {
+                                  if (
+                                    e.currentTarget.hasPointerCapture(
+                                      e.pointerId,
+                                    )
+                                  ) {
+                                    if (drop)
+                                      suppressClick.current = Date.now() + 500;
+                                    point(
+                                      document.elementFromPoint(
+                                        e.clientX,
+                                        e.clientY,
+                                      ),
+                                      e.clientY,
+                                      true,
+                                    );
+                                  }
+                                }}
+                                onPointerCancel={finishDrag}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (Date.now() < suppressClick.current)
+                                    return;
+                                  if (!busy && !dialog.current?.open)
+                                    openMove(c, i, "");
+                                }}
+                              >
+                                ⠿
+                              </span>
                               <span className="task-key">{c.Key}</span>
                               {c.Due && (
                                 <time
@@ -1480,7 +1871,7 @@ export function OwnerBoard({
                                       : ""
                                   }
                                 >
-                                  {c.Due}
+                                  {dueLabel(c)}
                                 </time>
                               )}
                               <strong className="card-title">{c.Title}</strong>
@@ -1489,7 +1880,25 @@ export function OwnerBoard({
                           ))}
                         {ready && !lane.length && (
                           <p className="empty">
-                            {t("No matching tasks", "没有符合条件的任务")}
+                            {filterCount
+                              ? t("No matching tasks", "没有符合条件的任务")
+                              : t("No tasks here", "此列暂无任务")}
+                            {lanes.some((l) => l.length > 0) && (
+                              <button
+                                className="other-lane"
+                                onClick={() =>
+                                  setStage(lanes.findIndex((l) => l.length > 0))
+                                }
+                              >
+                                {t("View", "查看")}{" "}
+                                {
+                                  labels[
+                                    stages[lanes.findIndex((l) => l.length > 0)]
+                                  ]
+                                }{" "}
+                                →
+                              </button>
+                            )}
                           </p>
                         )}
                       </div>
@@ -1512,6 +1921,126 @@ export function OwnerBoard({
         />
       )}
       <dialog
+        ref={dialog}
+        className="move-dialog"
+        aria-labelledby="move-title"
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+        onClose={() => chooseMove(null)}
+      >
+        {moving && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void reorder(moving, destination, anchor, note);
+            }}
+          >
+            <h2 id="move-title">{t("Move task", "移动任务")}</h2>
+            <p>{moving.Title}</p>
+            <label>
+              {t("Destination", "目标列")}
+              <select
+                disabled={busy}
+                value={destination}
+                onChange={(e) => {
+                  rejectMove(false);
+                  setDestination(Number(e.target.value));
+                  setAnchor("");
+                  askNote(false);
+                  explain("");
+                }}
+              >
+                {stages.map((v, i) => (
+                  <option key={v} value={i}>
+                    {labels[v]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small>
+              {t(
+                "Alt + ↑/↓ reorders. Alt + ←/→ changes the task status.",
+                "Alt + ↑/↓ 调整顺序，Alt + ←/→ 变更任务状态。",
+              )}
+            </small>
+            <label>
+              {t("Position", "位置")}
+              <select
+                disabled={busy}
+                value={anchor}
+                onChange={(e) => setAnchor(e.target.value)}
+              >
+                <option value="">{t("End of column", "列末尾")}</option>
+                {lanes[destination]
+                  .filter((c) => c.ID !== moving.ID)
+                  .flatMap((c) => [
+                    <option key={"b" + c.ID} value={"before:" + c.ID}>
+                      {t("Before ", "放在此前 · ")}
+                      {c.Title}
+                    </option>,
+                    <option key={"a" + c.ID} value={"after:" + c.ID}>
+                      {t("After ", "放在此后 · ")}
+                      {c.Title}
+                    </option>,
+                  ])}
+              </select>
+            </label>
+            {destination !== laneOf(moving) && (
+              <p>
+                {destination === 2
+                  ? t(
+                      "Confirm work is complete. This records your decision.",
+                      "确认工作已完成。此操作记录你的完成决定。",
+                    )
+                  : destination === 1
+                    ? t(
+                        "Start manual work. No agent will be started.",
+                        "标记为本人进行中，不会自动启动 AI。",
+                      )
+                    : t("Return to the backlog.", "移回待办，保留历史。")}
+              </p>
+            )}
+            {destination === 2 &&
+              laneOf(moving) !== 2 &&
+              moving.Criteria?.map((v, n) => <p key={n}>· {v}</p>)}
+            {(requireNote ||
+              (destination !== laneOf(moving) &&
+                (laneOf(moving) === 2 || destination === 2))) && (
+              <label>
+                {destination === 2
+                  ? t("Outcome / evidence", "完成结果或验收依据")
+                  : t("Reason to reopen", "重开原因")}
+                <textarea
+                  maxLength={2000}
+                  required={
+                    requireNote ||
+                    laneOf(moving) === 2 ||
+                    !!moving.Criteria?.length ||
+                    !!moving.Manual
+                  }
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+            )}
+            {moveError && <p role="alert">{moveError}</p>}
+            <footer>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => dialog.current?.close()}
+              >
+                {moveRejected ? t("Close", "关闭") : t("Cancel", "取消")}
+              </button>
+              <button className="primary" disabled={!movable || moveRejected}>
+                {t("Confirm move", "确认移动")}
+              </button>
+            </footer>
+          </form>
+        )}
+      </dialog>
+      <dialog
         className="detail"
         aria-labelledby="board-detail-title"
         ref={detail}
@@ -1519,6 +2048,7 @@ export function OwnerBoard({
           if (editing) e.preventDefault();
         }}
         onClose={() => {
+          if (window.history.state?.boardDetail) window.history.back();
           setEditing(false);
           inspect("");
           newDraft(null);
@@ -1669,7 +2199,17 @@ export function OwnerBoard({
                   </details>
                 )}
                 <div className="task-actions">
-                  {current.Due && <time>{current.Due}</time>}
+                  {!draft && !editing && (
+                    <button
+                      disabled={!movable}
+                      onClick={() => openMove(current, laneOf(current), "")}
+                    >
+                      {t("Move / reorder", "移动或排序")}
+                    </button>
+                  )}
+                  {current.Due && (
+                    <time dateTime={current.Due}>{dueLabel(current)}</time>
+                  )}
                   {!current.Archived &&
                     (!current.Assignee || current.Historical) &&
                     ["todo", "backlog", "in_progress"].includes(

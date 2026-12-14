@@ -1,0 +1,216 @@
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+const browser = await chromium.launch({ channel: "msedge", headless: true });
+try {
+  const page = await browser.newPage({
+    locale: "zh-CN",
+    serviceWorkers: "block",
+  });
+  page.setDefaultTimeout(4000);
+  const projects = ["Witchup Hub", "Witchup Vault", "Home Assistant"].map(
+    (Name, i) => ({ Name, ID: "11111111-1111-4111-8111-11111111111" + i }),
+  );
+  const errors = [];
+  page.on(
+    "pageerror",
+    (e) => errors.push(e.message) && console.error(e.stack?.slice(0, 350)),
+  );
+  const rows = projects.map((p, i) => [
+    {
+      ID: crypto.randomUUID(),
+      Title: ["检查日历同步", "确认备份目录", "调整客厅照明"][i],
+      State: ["blocked", "todo", "in_progress"][i],
+      Due: i === 1 ? "2026-01-08" : "",
+      Tags: [],
+      Evidence: [],
+      Criteria: [],
+      Key: "WU-0" + i,
+      Description: "",
+      Reason: "",
+      Progress: "",
+      Activity: [],
+      Specs: [],
+      Dependencies: [],
+      Summary: "",
+      Commit: "",
+      Assignee: "",
+      Priority: "",
+      Parent: null,
+    },
+  ]);
+  await page.route("**/*", (r) => {
+    const req = r.request(),
+      path = new URL(req.url()).pathname;
+    const core = (name) =>
+      readFileSync(
+        new URL("../../../cmd/core/" + name, import.meta.url),
+        "utf8",
+      );
+    if (path === "/owner/")
+      return r.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: core("owner.html").replace("/* hub-theme */", core("hub.css")),
+      });
+    if (path === "/owner/app.js")
+      return r.fulfill({
+        contentType: "text/javascript; charset=utf-8",
+        body: core("owner.js"),
+      });
+    if (path === "/owner/devices")
+      return r.fulfill({ json: { projects: [], devices: [], grants: [] } });
+    const asset = {
+      "/app/": "index.html",
+      "/app/calendar.js": "assets/calendar.js",
+      "/app/calendar.css": "calendar.css",
+    }[path];
+    if (asset)
+      return r.fulfill({
+        path: fileURLToPath(
+          new URL("../calendar-dist/" + asset, import.meta.url),
+        ),
+      });
+    if (path === "/owner/sessions")
+      return r.fulfill({
+        json: {
+          current: "fixture",
+          csrf: "test",
+          calendar: true,
+          sessions: [{ id: "fixture", created: new Date().toISOString() }],
+        },
+      });
+    if (path.startsWith("/app/data/"))
+      return r.fulfill({
+        json: [
+          {
+            Title: "项目讨论",
+            Start: path.slice(-10) + "T14:00:00",
+            Kind: "event",
+            Zone: "Europe/London",
+          },
+        ],
+      });
+    if (path === "/app/board/" + projects[0].ID + "/" + rows[0][0].ID)
+      return r.fulfill({ json: rows[0] });
+    if (path === "/app/board") {
+      if (req.method() === "POST") {
+        const body = req.postDataJSON();
+        rows[projects.findIndex((p) => p.ID === body.Project)].push({
+          ...body,
+          State: "todo",
+          Due: "",
+        });
+        return r.fulfill({ status: 204 });
+      }
+      return r.fulfill({ json: projects });
+    }
+    return r.fulfill({
+      json:
+        rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
+    });
+  });
+  await page.goto("https://fixture.invalid/app/");
+  await page.getByText("检查日历同步").waitFor();
+  await page.getByText("项目讨论").waitFor();
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    if (process.env.HOME_SHOTS)
+      await page.screenshot({
+        path: process.env.HOME_SHOTS + "/home-" + width + ".png",
+        fullPage: true,
+      });
+  }
+  await page.locator(".wh select").selectOption(projects[1].ID);
+  await page.locator(".wh input").fill("整理资料");
+  await page.locator(".wh form button").click();
+  await page.getByText("已添加待办").waitFor();
+  assert.equal(rows[1][1].Title, "整理资料");
+  await page.getByText("检查日历同步").click();
+  await page.waitForURL("**/#board?project=*&ticket=*");
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.locator(".project-board .rail").waitFor();
+  assert.equal(
+    await page
+      .locator(".project-board .rail")
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(33, 24, 52)",
+  );
+  assert.equal(
+    await page
+      .locator(".heading .primary")
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(97, 66, 184)",
+  );
+  await page.locator("dialog.detail[open] .detail-header button").click();
+  const quick = page.locator(".capture input");
+  await quick.fill("未提交草稿");
+  await page.locator('.rail a[href="#home"]').click();
+  await page.locator('.hub-rail a[href="#board"]').click();
+  await page.waitForFunction(
+    () => document.querySelector(".capture input")?.value === "未提交草稿",
+  );
+  await quick.fill("");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const search = page.locator(".board-toolbar input");
+  await search.fill("同步");
+  await page.locator(".column[data-active] .card").waitFor();
+  await page.locator(".heading .primary").click();
+  await quick.press("Escape");
+  assert.equal(await search.inputValue(), "同步");
+  await page.locator(".column[data-active] .card").click();
+  await page.locator("dialog.detail[open]").waitFor();
+  await page.goBack();
+  await page.locator("dialog.detail[open]").waitFor({ state: "hidden" });
+  assert.equal(await search.inputValue(), "同步");
+  assert.ok(page.url().includes("#board"));
+  if (process.env.HOME_SHOTS) {
+    await search.fill("");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({
+        path: process.env.HOME_SHOTS + "/board-" + width + ".png",
+      });
+    }
+  }
+  for (const [route, selector] of [
+    ["app/#calendar", ".calendar-content h1"],
+    ["owner/", "#account.hub-shell h1"],
+  ]) {
+    await page.goto("https://fixture.invalid/" + route);
+    await page.locator(selector).waitFor();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 840 });
+      const size = await page.evaluate(() => [
+        innerWidth,
+        document.documentElement.scrollWidth,
+      ]);
+      assert.equal(size[0], size[1], route + " " + size);
+      assert.equal(
+        await page
+          .locator(".hub-rail")
+          .evaluate((el) => getComputedStyle(el).backgroundColor),
+        "rgb(33, 24, 52)",
+      );
+      if (process.env.HOME_SHOTS)
+        await page.screenshot({
+          path:
+            process.env.HOME_SHOTS +
+            "/" +
+            (route === "owner/" ? "account" : "calendar") +
+            "-" +
+            width +
+            ".png",
+        });
+    }
+  }
+  assert.deepEqual(errors, []);
+  console.log("Home checks passed");
+} finally {
+  await browser.close();
+}

@@ -448,6 +448,9 @@ export async function testApp(browser, origin, password) {
   );
   await page.getByRole("button", { name: "Discard draft" }).click();
   await refreshed;
+  // Cancelling a quick capture restores the previously selected Done tab.
+  assert.equal(await page.locator(".stages button").nth(2).getAttribute("aria-pressed"),"true");
+  await page.locator(".stages button").first().click();
   await page.locator('input[aria-label="New ticket"]:read-write').waitFor();
   await page.getByText("Parent item", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("New ticket").inputValue(), "");
@@ -479,6 +482,36 @@ export async function testApp(browser, origin, password) {
     await page.getByText("Confirm shipment", { exact: true }).count(),
     1,
   );
+  await page.setViewportSize({width:1280,height:900});
+  const shipment=page.locator(".cards .card").filter({hasText:"Confirm shipment"});
+  const destination=i=>page.locator(".column").nth(i);
+  const verifyLane=async i=>destination(i).getByText("Confirm shipment",{exact:true}).waitFor();
+  await shipment.dragTo(destination(1),{targetPosition:{x:12,y:12}});
+  await verifyLane(1);
+  await page.reload();
+  await verifyLane(1);
+  await shipment.dragTo(destination(2),{targetPosition:{x:12,y:12}});
+  await page.getByRole("button",{name:"Confirm move"}).click();
+  await verifyLane(2);
+  await shipment.press("Alt+ArrowLeft");
+  await page.locator(".move-dialog textarea").fill("Recheck delivery");
+  await page.getByRole("button",{name:"Confirm move"}).click();
+  await verifyLane(1);
+  await shipment.press("Alt+ArrowLeft");
+  await verifyLane(0);
+  await page.setViewportSize({width:390,height:844});
+  const touch = await page.context().newCDPSession(page);
+  await shipment.scrollIntoViewIfNeeded();
+  const grip = await shipment.locator(".grip").boundingBox();
+  const tab = await page.locator(".stages button").nth(1).boundingBox();
+  const sendTouch=(type,box)=>touch.send("Input.dispatchTouchEvent",{type,touchPoints:box?[{x:box.x+box.width/2,y:box.y+box.height/2}]:[]});
+  await sendTouch("touchStart",grip);
+  await sendTouch("touchMove",tab);
+  await sendTouch("touchEnd");
+  await verifyLane(1);
+  await touch.detach();
+  await shipment.press("Alt+ArrowLeft");
+  await verifyLane(0);
   await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: "Install Witchup" }).click();
   await page.locator(".pop .steps").waitFor();
@@ -521,7 +554,7 @@ export async function testApp(browser, origin, password) {
   const cdp = await page.context().newCDPSession(page);
   const manifest = await cdp.send("Page.getAppManifest");
   assert.equal(manifest.errors.length, 0);
-  assert.equal(JSON.parse(manifest.data).start_url, "/app/#board");
+  assert.equal(JSON.parse(manifest.data).start_url, "/app/#home");
   assert.deepEqual(
     await page.evaluate(async () => {
       const cache = await caches.open("witchup-shell-v1");
@@ -634,7 +667,7 @@ async function responsiveBoard(page, app) {
       i === 4 ? "Evidence submitted" : i === 6 ? "Waiting for connection" : "",
   }));
   await page.route(route, (r) => r.fulfill({ json: rows }));
-  await page.goto(app);
+  await page.goto(app + "#board");
   await page.reload();
   await page.locator(".queue-row").first().waitFor();
   assert.equal(await page.locator(".queue-row").count(), 2);
