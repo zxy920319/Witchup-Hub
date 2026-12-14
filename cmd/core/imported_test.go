@@ -136,9 +136,24 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	peerWriter := issue(authority.Read, authority.PlanWrite)
 	for _, kind := range []string{"spec", "reference", "task", "message"} {
 		m := remote.Request{Kind: kind, Object: uuid.New(), Key: uuid.New(), Title: "Remote record", Source: "docs", Summary: "hello", Recipient: send("status", peerWriter, remote.Request{}, 200).Session, Task: json.RawMessage(`{"Title":"Remote record","Tags":[]}`)}
+		if kind == "spec" {
+			m.Summary = string(bytes.Repeat([]byte("中文长文"), 1024))
+		}
 		send("manage", reader, m, 403)
 		result := send("manage", token, m, 200)
-		send("manage", token, m, 200)
+		replay := send("manage", token, m, 200)
+		identity := send("status", token, remote.Request{}, 200)
+		for _, receipt := range []remote.Response{result, replay} {
+			if receipt.Device == uuid.Nil || receipt.Device != identity.Device || receipt.Session != identity.Session || receipt.Version != result.Version {
+				t.Fatal("management receipt lost authenticated identity or version")
+			}
+		}
+		conflict := m
+		conflict.Title += " changed"
+		send("manage", token, conflict, 409)
+		if kind == "spec" && !bytes.Contains(send("history", token, remote.Request{Object: m.Object}, 200).Context, []byte(m.Summary)) {
+			t.Fatal("long draft did not round trip")
+		}
 		m.Key = uuid.New()
 		m.Version = result.Version
 		if kind == "message" {

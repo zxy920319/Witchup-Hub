@@ -31,7 +31,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in remote.Request
-	if !readBody(w, r, &in) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && action != "overview" && action != "manage" && action != "history" && in.Ticket == uuid.Nil {
+	limit := remote.RequestLimit(action)
+	if r.ContentLength > limit {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	}
+	if !readLimited(w, r, &in, limit) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && action != "overview" && action != "manage" && action != "history" && in.Ticket == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
@@ -266,6 +271,18 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		w.WriteHeader(503)
 	default:
+		if action == "manage" {
+			// Old idempotency records contain only the session, state and version.
+			// Attach the authenticated device on both first delivery and replay.
+			var receipt remote.Response
+			if json.Unmarshal(reply.Body, &receipt) != nil || receipt.Session != sid {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			receipt.Device, receipt.CodexDevice = session.DeviceID, id.Shared
+			_ = json.NewEncoder(w).Encode(receipt)
+			return
+		}
 		_, _ = w.Write(reply.Body)
 	}
 }
