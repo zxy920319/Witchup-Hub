@@ -353,6 +353,10 @@ export async function testApp(browser, origin, password) {
   }, editBody);
   assert.deepEqual(refused, [403, 409, 409, 204, 409]);
   await page.keyboard.press("Escape");
+  // Closing the native dialog schedules a React update to the deep link.
+  // Reload only once the route no longer asks to reopen the edited card.
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.waitForURL((url) => !/[?&]ticket=/.test(url.hash));
   await page.reload();
   await page
     .getByRole("button", { name: /Revised ticket.*Access.*P1/ })
