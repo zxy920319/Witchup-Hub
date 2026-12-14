@@ -147,6 +147,20 @@ func TestRemoteWindows(t *testing.T) {
 	if bytes.Contains(sealed, []byte(data.Token)) {
 		t.Fatal("plaintext token")
 	}
+	plan := uuid.New()
+	body, err := json.Marshal(remote.Request{Kind: "task", Object: plan, Key: uuid.New(), Task: json.RawMessage(`{"Title":"Isolated CLI plan","Tags":[]}`)})
+	must(err)
+	if call(string(body), "", "manage").Version != 2 {
+		t.Fatal("missing plan receipt")
+	}
+	body, err = json.Marshal(remote.Request{Object: plan})
+	must(err)
+	if !bytes.Contains(call(string(body), "", "history").Context, []byte("Isolated CLI plan")) {
+		t.Fatal("plan not persisted")
+	}
+	body, err = json.Marshal(remote.Request{Kind: "calendar", Key: uuid.New()})
+	must(err)
+	call(string(body), "403", "manage")
 	input := map[string]any{"ticket_id": data.Ticket}
 	invoke := func(action, want string) remote.Response {
 		t.Helper()
@@ -184,6 +198,7 @@ func TestRemoteWindows(t *testing.T) {
 	}
 	delete(input, "workspace_report")
 	input["execution_id"], input["row_version"], input["request_id"], input["summary"] = start.Execution, start.Version, uuid.New(), "test progress"
+	invoke("report", "HTTPS connection failed")
 	if invoke("report", "").Provenance != "agent_report" {
 		t.Fatal("missing report provenance")
 	}
@@ -194,6 +209,14 @@ func TestRemoteWindows(t *testing.T) {
 	invoke("report", "")
 	input["summary"] = "different"
 	invoke("report", "409")
+	input["request_id"] = uuid.New()
+	invoke("complete", "400")
+	input["request_id"] = uuid.New()
+	input["evidence"] = map[string]string{"AC-1": "verified isolated report replay"}
+	input["summary"] = "isolated acceptance"
+	if invoke("complete", "").State != "done" || invoke("complete", "").State != "done" || invoke("context", "").State != "done" {
+		t.Fatal("completion replay or readback")
+	}
 	_, err = fmt.Fprintln(stdin, "revoke")
 	must(err)
 	reply, err := reader.ReadString('\n')

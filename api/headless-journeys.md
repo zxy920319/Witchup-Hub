@@ -1,0 +1,32 @@
+# Hub 无界面验收记录
+
+2026-12-14，按宪章 P12 核对。服务端支持某项操作，不代表当前设备获得了相应授权。先用新版 witchup status 核对项目与有效范围。以下流程不依赖旧桌面 Client，也不需要启动浏览器。
+
+| 网页业务 | 新版 CLI 与服务端操作 | 验证与边界 |
+| --- | --- | --- |
+| 选择项目、创建、修改、归档、恢复 | projects、--project、manage | 本机隔离配置与 PostgreSQL 测试。只列已配置的授权项目，不自动授予新项目权限 |
+| 看板建卡、排序、调整层级、取消、归档与恢复 | manage task、history、context | 实机建卡须传 Tags，空数组有效。已启动或已完成卡不可直接改父级。已完成祖先受保护 |
+| 项目 Instructions、规格、参考资料、消息与回执 | manage、history | 草稿、发布历史和版本冲突在隔离数据库验证。发布需独立权限。读取草稿不等于已发布 |
+| 任务归属、执行、进度、阻塞与恢复 | claim、start、report、block、resume、ack、handoff | 实机验证归属、冲突、执行和进度。变更后回读 context。传输失败先对账，重试保留原请求体和 request_id |
+| 交付与验收 | evidence、complete、context | 实机隔离验证普通任务证据、重放和最终状态。代码任务另需真实合并记录。人工验收不由 Agent 代签 |
+| 设备、会话与授权 | status、manage request_access、history | 本人客户端通过 /owner/access 决策。没有代替本人同意的命令，聊天客户端接入未验证 |
+| 项目日历、提醒 | manage calendar 及 entry、reminder 操作 | 隔离验证。只含项目条目和 local-preview，未验证真实外部送达、私人日历或全部重复实例编辑 |
+| Vault 配对、派发、控制、回读 | manage vault_pair、vault_dispatch、vault_control、vault_status | 隔离验证 Hub。只派发既有 Codex 读操作，实际设备确认、执行及后台缓存另属 Vault。历史事件不含文件正文 |
+
+## 复验方式
+
+在 Windows 且 Docker 可用时设置 WITCHUP_TEST_REMOTE=1，运行
+`go test ./cmd/witchup -run '^TestRemoteWindows$' -count=1 -v`。
+测试编译 Windows CLI 和 Linux Hub，通过本地 TLS 连接一次性 PostgreSQL。
+建卡回读与执行使用两个独立样本。执行样本预置普通叶子任务和验收条件。
+首次 report 已提交后主动断开连接，随后重试，核对仅一条记录。
+同机不同会话、独立设备、撤销、缺少授权和验收证据均有断言。
+不使用真实项目令牌。对一次性测试库设置 WITCHUP_TEST_POSTGRES 后运行
+`go test ./cmd/core -run 'TestOwnerSessions|TestVaultPostgres' -count=1`
+可复验迁移、规划和设备事件。设备状态变化由测试夹具模拟。
+
+## 线上只读核对与已授权整理
+
+本次回读 Hub Instructions 发布版为 4，历史桌面材料中的第 5 版附加条款尚未确认迁入，未以旧稿覆盖。宪章发布版为 2，含 P12。仓库改名后 GitHub 数字身份不变，旧 URL 缺少有效绑定修订，重新关联后代码任务准备成功。
+
+本批 12 张卡中，4 张待办已通过新版 CLI 移到改进待办表，并逐一核对父卡、描述、标题、标签、优先级和状态。其余 8 张已开工或完成，保留原层级。未部署、未修改生产授权、未连接真实 Vault。不能据此认定当前线上版本与主分支一致，或所有网页操作已经具备等价的无界面入口。

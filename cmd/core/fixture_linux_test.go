@@ -11,10 +11,12 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -77,17 +79,29 @@ func TestRemoteFixture(t *testing.T) {
 	raceTicket := uuid.New()
 	for _, ticket := range []uuid.UUID{ticket, raceTicket} {
 		must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: w, ProjectID: p, ID: ticket}))
-		data := fmt.Sprintf(`{"ticket":{"id":"%s"}}`, ticket)
+		data := fmt.Sprintf(`{"ready":true,"leaf":true,"ticket":{"type":"general","completion_gate":"work_completed","definition":{"acceptance":[{"id":"AC-1","required":true}]},"id":"%s"}}`, ticket)
 		must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: w, ProjectID: p, TicketID: ticket, ID: uuid.New(), CanonicalJson: data, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
 	}
 	s, device := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), os.Getenv("TEST_DIR"))
 	grants := db.Grants{Owners: store, Keys: h.keys}
-	_, token, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{CodexDevice: true, Session: s, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport}, Expires: time.Now().Add(time.Hour)})
+	_, token, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{CodexDevice: true, Session: s, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, Expires: time.Now().Add(time.Hour)})
 	must(err)
 	peerSession, _ := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), "/opt/isolated-peer")
 	_, peerToken, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: peerSession, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim}, Expires: time.Now().Add(time.Hour)})
 	must(err)
-	server := httptest.NewUnstartedServer(h)
+	// Commit the first report but drop its response before the CLI sees it.
+	var dropped atomic.Bool
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/report") && dropped.CompareAndSwap(false, true) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			if rec.Code != 200 {
+				t.Errorf("first report status %d", rec.Code)
+			}
+			panic(http.ErrAbortHandler)
+		}
+		h.ServeHTTP(w, r)
+	}))
 	must(server.Listener.Close())
 	server.Listener, err = net.Listen("tcp", ":8443")
 	must(err)
