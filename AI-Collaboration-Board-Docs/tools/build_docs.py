@@ -13,6 +13,8 @@ DATE = '2026-12-01'
 def package_files():
     return sorted(
         (p for p in ROOT.rglob('*') if p.is_file()
+         # The new-vision review draft is separate from the 0.14 package.
+         and not p.is_relative_to(ROOT / 'new-vision')
          and '__pycache__' not in p.parts and p.suffix != '.pyc'
          and p.name != 'package-manifest.json'),
         key=lambda p: p.relative_to(ROOT).as_posix(),
