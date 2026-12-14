@@ -24,6 +24,10 @@ type panelCommand struct {
 
 func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
+	if r.Method == "GET" && r.URL.Path == boardPath+"/workspace/reviews" {
+		s.reviews(w, r)
+		return
+	}
 	if r.Method == "GET" && strings.HasPrefix(r.URL.Path, boardPath+"/workspace/changes/") {
 		s.readChanges(w, r)
 		return
@@ -136,6 +140,9 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 	} else {
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			q := db.New(tx)
+			if c.Action == "review" {
+				return reviewResult(ctx, tx, ws, owner, c)
+			}
 			if c.Action == "retro" {
 				if c.ID == uuid.Nil || strings.TrimSpace(c.Title) == "" || strings.TrimSpace(c.Body) == "" {
 					return db.ErrInvalidCommand
