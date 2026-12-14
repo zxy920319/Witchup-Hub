@@ -133,6 +133,39 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		return out
 	}
+	peerWriter := issue(authority.Read, authority.PlanWrite)
+	for _, kind := range []string{"spec", "reference", "task", "message"} {
+		m := remote.Request{Kind: kind, Object: uuid.New(), Key: uuid.New(), Title: "Remote record", Source: "docs", Summary: "hello", Recipient: send("status", peerWriter, remote.Request{}, 200).Session, Task: json.RawMessage(`{"Title":"Remote record","Tags":[]}`)}
+		send("manage", reader, m, 403)
+		result := send("manage", token, m, 200)
+		send("manage", token, m, 200)
+		m.Key = uuid.New()
+		m.Version = result.Version
+		if kind == "message" {
+			m.Kind = "receipt"
+			send("manage", token, m, 400)
+			send("manage", peerWriter, m, 200)
+			if bytes.Contains(send("history", reader, remote.Request{Object: m.Object}, 200).Context, []byte("hello")) {
+				t.Fatal("private message leaked")
+			}
+		} else {
+			m.Title = "Updated"
+			m.Task = json.RawMessage(`{"Title":"Updated","Tags":[]}`)
+			send("manage", token, m, 200)
+		}
+		history := send("history", token, remote.Request{Object: m.Object}, 200)
+		want := "Updated"
+		if kind == "message" {
+			want = "receipt"
+		}
+		if !bytes.Contains(history.Context, []byte(want)) {
+			t.Fatalf("missing %s %s", kind, history.Context)
+		}
+		if kind == "task" {
+			_, err := h.store.Pool.Exec(ctx, "DELETE FROM owner_captures WHERE id=$1", m.Object)
+			must(err)
+		}
+	}
 	before := send("context", token, remote.Request{Ticket: next}, 200)
 	send("claim", token, remote.Request{Ticket: next, Version: before.Version, Snapshot: *before.Snapshot, Key: uuid.New()}, 409)
 	c := send("context", token, remote.Request{Ticket: ticket}, 200)
@@ -158,7 +191,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 	}
 	exec(`INSERT INTO document_revisions SELECT $1,$2,$2,2,'','active instructions',encode(sha256(convert_to('active instructions','UTF8')),'hex'),id,'updated note',now() FROM actors WHERE workspace_id=$1 AND role='owner'`, w, p)
-	exec("UPDATE documents SET published=2 WHERE workspace_id=$1 AND project_id=$2", w, p)
+	exec("UPDATE documents SET published=2 WHERE workspace_id=$1 AND project_id=$2 AND id=$2", w, p)
 	peer := send("context", reader, remote.Request{Ticket: ticket}, 200)
 	if peer.Assigned || peer.Execution != nil {
 		t.Fatal("peer execution exposed")

@@ -20,7 +20,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
-	scope, ok := map[string]authority.Scope{"resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart, "handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete}[action]
+	scope, ok := map[string]authority.Scope{"manage": authority.PlanWrite, "history": authority.Read, "resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart, "handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete}[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -31,7 +31,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in remote.Request
-	if !readBody(w, r, &in) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && action != "overview" && in.Ticket == uuid.Nil {
+	if !readBody(w, r, &in) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && action != "overview" && action != "manage" && action != "history" && in.Ticket == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
@@ -68,6 +68,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "history" {
+		out.Context, err = q.ProjectHistory(ctx, workspace, in.Project, sid, in.Object)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if action == "resume-check" {
 		binding, err := q.ResolveNativeSession(ctx, db.ResolveNativeSessionParams{WorkspaceID: workspace, ProjectID: in.Project, DeviceID: session.DeviceID, ProfileID: session.ProfileID, NativeID: in.Native, ActorID: session.ActorID})
 		if err != nil || binding.SessionID != sid {
@@ -151,12 +160,18 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload, err := json.Marshal(in)
-	if err != nil || in.Key == uuid.Nil || in.Version < 1 || in.Snapshot == uuid.Nil {
+	if err != nil || in.Key == uuid.Nil || action != "manage" && (in.Version < 1 || in.Snapshot == uuid.Nil) {
 		w.WriteHeader(400)
 		return
 	}
 	cmd := db.Command{WorkspaceID: workspace, ProjectID: in.Project, ActorID: session.ActorID, SessionID: &sid, Key: in.Key, Operation: "POST " + r.URL.Path, Payload: payload}
+	if action == "manage" && in.Kind == "task" {
+		cmd.Operation += "/task/" + in.Object.String()
+	}
 	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+		if action == "manage" {
+			return q.ManageProject(ctx, cmd, in)
+		}
 		current, err := q.LiveContext(ctx, target)
 		if err != nil {
 			return db.Reply{}, nil, err

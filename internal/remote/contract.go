@@ -15,6 +15,11 @@ type Merge struct {
 	Result string `json:"result"`
 }
 type Request struct {
+	Kind      string            `json:"kind,omitempty"`
+	Title     string            `json:"title,omitempty"`
+	Source    string            `json:"source,omitempty"`
+	Object    uuid.UUID         `json:"object_id,omitempty"`
+	Task      json.RawMessage   `json:"task,omitempty"`
 	Target    string            `json:"target_branch,omitempty"`
 	Recipient uuid.UUID         `json:"recipient_session_id,omitempty"`
 	Merges    []Merge           `json:"merges,omitempty"`
