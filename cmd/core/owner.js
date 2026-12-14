@@ -157,6 +157,7 @@ const scopeLabels = {
   'execution:complete': t('Complete work','完成任务'),
   'plan:write': t('Edit plans','编辑计划'),
   'instruction:publish': t('Publish instructions','发布指令'),
+  'spec:publish': t('Publish specifications','发布规格'),
   'review:write': t('Write reviews','提交评审'),
   'project:create': t('Create projects across workspace','在工作区创建项目')
 };

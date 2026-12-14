@@ -134,6 +134,37 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		return out
 	}
 	peerWriter := issue(authority.Read, authority.PlanWrite)
+	t.Run("document publication", func(t *testing.T) {
+		sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "test")
+		gid, publisher, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.SpecPublish}, Expires: time.Now().Add(time.Hour)})
+		must(err)
+		doc := uuid.New()
+		draft := remote.Request{Kind: "spec", Object: doc, Key: uuid.New(), Title: "Proposal", Summary: "草稿"}
+		first := send("manage", token, draft, 200)
+		pub := remote.Request{Kind: "publish_spec", Object: doc, Key: uuid.New(), Version: first.Version, Summary: "批准发布"}
+		send("manage", token, pub, 403)
+		wrong := pub
+		wrong.Kind = "publish_instruction"
+		send("manage", publisher, wrong, 403)
+		send("manage", issue(authority.Read, authority.InstructionPublish), wrong, 409)
+		saved := send("manage", publisher, pub, 200)
+		send("manage", publisher, pub, 200)
+		pub.Key = uuid.New()
+		send("manage", publisher, pub, 409)
+		draft.Version = saved.Version
+		draft.Key = uuid.New()
+		draft.Summary = "后续修订"
+		send("manage", token, draft, 200)
+		var result struct {
+			Revisions []db.DocumentRevision
+			Documents []db.Document
+		}
+		must(json.Unmarshal(send("history", reader, remote.Request{Object: doc}, 200).Context, &result))
+		if len(result.Revisions) != 1 || result.Revisions[0].Body != "草稿" || len(result.Documents) != 1 || result.Documents[0].Body != draft.Summary {
+			t.Fatal("draft and publication not isolated")
+		}
+		must(grants.RevokeGrant(ctx, owner, gid))
+	})
 	for _, kind := range []string{"spec", "reference", "task", "message"} {
 		m := remote.Request{Kind: kind, Object: uuid.New(), Key: uuid.New(), Title: "Remote record", Source: "docs", Summary: "hello", Recipient: send("status", peerWriter, remote.Request{}, 200).Session, Task: json.RawMessage(`{"Title":"Remote record","Tags":[]}`)}
 		if kind == "spec" {

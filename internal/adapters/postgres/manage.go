@@ -12,6 +12,8 @@ import (
 func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := q.db.QueryRow(ctx, BoardView+`SELECT json_build_object(
+ 'revisions',(SELECT coalesce(json_agg(r ORDER BY revision DESC),'[]') FROM document_revisions r
+ WHERE workspace_id=$1 AND project_id=$2 AND document_id=$4),
   'contributions',(SELECT coalesce(json_agg(json_build_object('ticket_id',x.ticket_id,'repository',er.payload->'git'->'Repository','target',er.payload->'git'->'Target','merge',m)),'[]')
  FROM executions x JOIN execution_results er ON (er.workspace_id,er.project_id,er.execution_id)=(x.workspace_id,x.project_id,x.id)
  CROSS JOIN LATERAL json_array_elements((er.payload->'git'->'Merges')::json) m
@@ -44,6 +46,18 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 	var reply Reply
 	advance := int64(1)
 	switch in.Kind {
+	case "publish_spec", "publish_instruction":
+		if v == 0 || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 || in.Title != "" || len(in.Task) != 0 {
+			return bad()
+		}
+		// Check the stored kind under lock; a grant for one kind cannot publish the other.
+		err = q.db.QueryRow(ctx, `SELECT id FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=$3
+ AND kind=$4 AND row_version=$5 AND NOT archived AND body ~ '[^[:space:]]' FOR UPDATE`,
+			w, p, id, strings.TrimPrefix(in.Kind, "publish_"), v).Scan(&locked)
+		if err != nil {
+			return Reply{}, nil, err
+		}
+		_, err = q.Publish(ctx, PublishParams{WorkspaceID: w, ProjectID: p, ID: id, RowVersion: v, ActorID: c.ActorID, ChangeNote: in.Summary})
 	case "task":
 		var e BoardEdit
 		if json.Unmarshal(in.Task, &e) != nil {
