@@ -26,6 +26,7 @@ const (
 	ProjectCreate      Scope = "project:create"
 	InstructionPublish Scope = "instruction:publish"
 	SpecPublish        Scope = "spec:publish"
+	ProjectManage      Scope = "project:manage"
 	ReviewWrite        Scope = "review:write"
 	OwnerOnly          Scope = "owner_only"
 )
@@ -147,7 +148,7 @@ func Decide(identity Identity, operation Operation, now time.Time) Decision {
 			return Allowed
 		}
 		return Forbidden
-	case Read, PlanWrite, Claim, ExecutionStart, ExecutionReport, ExecutionComplete, InstructionPublish, SpecPublish, ReviewWrite:
+	case Read, PlanWrite, Claim, ExecutionStart, ExecutionReport, ExecutionComplete, InstructionPublish, SpecPublish, ProjectManage, ReviewWrite:
 		// Project operations are handled below.
 	default:
 		return Forbidden

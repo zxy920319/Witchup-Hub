@@ -134,6 +134,45 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		return out
 	}
 	peerWriter := issue(authority.Read, authority.PlanWrite)
+	t.Run("scoped projects", func(t *testing.T) {
+		newID := uuid.New()
+		create := remote.Request{Kind: "create_project", Object: newID, Key: uuid.New(), Source: "REMOTE1", Title: "Created"}
+		send("manage", token, create, 403)
+		creator := issue(authority.Read, authority.ProjectCreate)
+		send("manage", creator, create, 200)
+		send("manage", creator, create, 200)
+		create.Key = uuid.New()
+		send("manage", creator, create, 409)
+		sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "test")
+		gid, editor, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.ProjectManage}, Expires: time.Now().Add(time.Hour)})
+		must(err)
+		req := remote.Request{Kind: "edit_project", Object: newID, Version: 1, Key: uuid.New(), Title: "Rename"}
+		send("manage", editor, req, 400)
+		req.Object = p
+		req.Key = uuid.New()
+		send("manage", creator, req, 403)
+		send("manage", editor, req, 200)
+		req.Key = uuid.New()
+		send("manage", editor, req, 409)
+		for i, kind := range []string{"archive_project", "restore_project"} {
+			req.Kind = kind
+			req.Key = uuid.New()
+			req.Version = int64(2 + i)
+			send("manage", editor, req, 200)
+			var data struct {
+				Project struct {
+					Archived bool
+					Name     string
+				}
+			}
+			must(json.Unmarshal(send("history", reader, remote.Request{}, 200).Context, &data))
+			if data.Project.Archived != (i == 0) || data.Project.Name != "Rename" {
+				t.Fatal("wrong project state")
+			}
+		}
+		must(grants.RevokeGrant(ctx, owner, gid))
+		exec("DELETE FROM projects WHERE id=$1", newID)
+	})
 	t.Run("document publication", func(t *testing.T) {
 		sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "test")
 		gid, publisher, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.SpecPublish}, Expires: time.Now().Add(time.Hour)})

@@ -37,6 +37,12 @@ func TestManagementLimits(t *testing.T) {
 	}
 }
 
+func TestProjectSelectorMismatch(t *testing.T) {
+	if run([]string{"--project", uuid.NewString(), "config", "https://example.com", uuid.NewString()}, t.TempDir(), "native", nil, nil) != invalid {
+		t.Fatal("allowed configuration of a different project")
+	}
+}
+
 func TestRemoteContract(t *testing.T) {
 	for _, s := range []string{"http://test", "https://user@test", "https://test/", "https://test?token=x", "https://test#fragment", "https://test/path"} {
 		if validOrigin(s) {

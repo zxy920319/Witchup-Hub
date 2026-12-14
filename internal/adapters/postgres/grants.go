@@ -49,7 +49,7 @@ func (g Grants) Issue(ctx context.Context, owner uuid.UUID, in GrantRequest) (uu
 	scopes := []string{}
 	for _, s := range in.Scopes {
 		switch s {
-		case authority.Read, authority.PlanWrite, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.ProjectCreate, authority.InstructionPublish, authority.SpecPublish, authority.ReviewWrite:
+		case authority.Read, authority.PlanWrite, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.ProjectCreate, authority.InstructionPublish, authority.SpecPublish, authority.ProjectManage, authority.ReviewWrite:
 		default:
 			return uuid.Nil, "", ErrGrant
 		}

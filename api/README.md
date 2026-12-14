@@ -290,7 +290,15 @@ IDs from unfiltered history for the same parent and state as Expected, plus
 Anchor and After. Include the moving card in Expected. Placement leaves the
 task version unchanged. Re-read history after sorting.
 
-Require read. Optional project scopes are plan:write, spec:publish, claim, execution:start,
+Migration 00037 adds project:manage for the current project only. Revoke
+these grants before downgrade. In history, project.version is the row_version
+for manage operations edit_project (title and summary replace name and description),
+archive_project and restore_project. Send the bound project ID as object_id.
+Creation uses create_project with project:create, a new object_id, source
+as project key, title as name and summary as description. The new project
+defaults to general tasks. No new access is granted by creation.
+
+Require read. Optional project scopes are plan:write, project:manage, spec:publish, claim, execution:start,
 execution:report, execution:complete, instruction:publish and review:write.
 Only an explicit project:create grants workspace project creation. It gives
 no access to other projects. No owner or personal calendar scope exists.
