@@ -278,12 +278,31 @@ func (l *Ledger) ClosureHash(current Content, id string) (string, error) {
 	if snapshot.SHA256 == hash {
 		return hash, nil
 	}
-	if current.Ticket.Type != "general" {
-		return "", ErrStale
-	}
 	var past, now Content
 	if json.Unmarshal(snapshot.CanonicalJSON, &past) != nil || json.Unmarshal(raw, &now) != nil {
 		return "", ErrInvalid
+	}
+	// A supplemental source is not an instruction. Require a strict superset
+	// and an exact match of every other signed input, including dependencies.
+	if len(now.ReferenceIDs) > len(past.ReferenceIDs) {
+		ids := map[string]bool{}
+		for _, v := range now.ReferenceIDs {
+			ids[v] = true
+		}
+		for _, v := range past.ReferenceIDs {
+			if !ids[v] {
+				return "", ErrStale
+			}
+		}
+		past.ReferenceIDs = now.ReferenceIDs
+		_, candidate, e := encodeContent(past)
+		if e != nil || candidate != hash {
+			return "", ErrStale
+		}
+		return hash, nil
+	}
+	if current.Ticket.Type != "general" {
+		return "", ErrStale
 	}
 	// Only forward publication changes on the same identifiers qualify.
 	advance := func(a *Publication, b Publication) {

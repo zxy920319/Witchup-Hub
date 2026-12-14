@@ -212,3 +212,28 @@ test('standalone merge relaxation pins every field of the current receipt',async
   assert.equal(result.statusCode,Object.keys(mismatch).length?409:200,result.body);
  }
 });
+
+test('M6: five earlier acceptances survive a supplemental reference, ten results remain intact',async t=>{
+ const f=await setup(t),parent=await f.card('M6'),path='/tickets/'+parent.id;
+ const children=[];
+ for(let n=47;n<=56;n++)children.push(await f.card('WU-0'+n,{parent_ticket_id:parent.id}));
+ let last;
+ for(const [index,child] of children.entries()){
+  if(index===5){
+   const ref=await f.write('POST',f.base+'/references',{title:'M6 acceptance note',kind:'document',locator:'774677d',attachment_id:null,provenance:'Acceptance record',access_condition:'Reference only',language:'en',ticket_ids:[parent.id]});
+   assert.equal(ref.statusCode,201,ref.body);
+  }
+  last=await f.start(child);
+  const completed=await f.write('POST','/executions/'+last.execution.id+'/complete',f.input(last),last.ticket.etag);
+  assert.equal(completed.statusCode,200,completed.body);
+ }
+ const preview=(await f.read(path+'/closure-preview')).json().data;
+ assert.equal(preview.eligible,true,JSON.stringify(preview.blockers));
+ const current=(await f.read(path)).json().data,snapshot=(await f.read(path+'/context')).json().data;
+ const closed=await f.write('POST',path+'/closure',{snapshot_id:snapshot.snapshot_id,expected_descendant_signature:preview.descendant_signature,summary:'M6 reviewed',acceptance_results:f.input(last).acceptance_results,session_id:null},current.etag);
+ assert.equal(closed.statusCode,201,closed.body);
+ const reviews=f.store.db.prepare("SELECT object_id,payload FROM hierarchy_events WHERE action='context.references_added'").all();
+ assert.deepEqual(reviews.map(v=>v.object_id).sort(),children.slice(0,5).map(c=>c.id).sort());
+ for(const r of reviews)assert.match(JSON.parse(String(r.payload)).reason,/supplemental reference IDs/);
+ for(const child of children)assert.equal((await f.read('/tickets/'+child.id)).json().data.state,'done');
+});

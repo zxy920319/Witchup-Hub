@@ -1,3 +1,4 @@
+import {resolveDecision} from './owner-recovery.js';
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 
@@ -17,8 +18,7 @@ function Panel({api,initial,dialog,t,onSaved,message}){
   const operation=pending??api.operation('POST',path+action,body,view.etag);
   setPending(operation);setBusy(true);setError('');dialog.dataset.busy='true';
   try{
-   await api.send(operation);
-   const latest=(await api.read(path+'owner-decision')).data;
+   const latest=await resolveDecision(api,operation,!!pending);
    setView(latest);setChecked(false);setReason('');setDelegate('');setPending(null);
    await onSaved();
   }catch(e){
