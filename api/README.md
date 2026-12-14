@@ -638,3 +638,27 @@ Document publication returns HTTP 409 with affected ticket IDs for a material ac
 ### Project repository settings (migration 00023)
 
 GET /app/board/workspace includes repository {URL, Branch, Version}. Send it as Repository on the owner project command together with the project Version. Omission preserves settings. An empty URL detaches the current provider. Branch defaults to main. Store an HTTPS or SSH clone address without credentials. A manual address does not verify GitHub access. Saving a different address suspends imports until an explicit matching bind. Changing only the branch keeps the verified repository and appends a binding revision. Reload after a conflict. Existing legacy addresses and binding history remain readable. Roll back application code with ingestion paused and retain the settings table, since dropping it can reactivate an older binding.
+
+## Cross-project ticket transfer (migration 43)
+
+Use two authorized CLI profiles with plan:write in one workspace. Read source
+contexts first. Supply JSON on stdin, retry uncertain delivery with identical
+input and session. Replace placeholders with UUIDs.
+
+1. Run `witchup --project SOURCE_UUID manage` with
+   `{"kind":"offer_tickets","object_id":"OFFER_UUID","source":"DESTINATION_UUID","task":{"TICKET_UUID":5},"request_id":"FIRST_UUID"}`.
+   Use a new offer ID and map 1–50 ticket IDs to current row versions.
+   The source field names the destination. Offers expire after 30 minutes.
+2. Run `witchup --project DESTINATION_UUID manage` with
+   `{"kind":"accept_tickets","object_id":"OFFER_UUID","request_id":"SECOND_UUID"}`.
+   Acceptance rechecks the source grant and moves the batch atomically.
+3. Read destination contexts by original ID. Verify transfer_origin, scope,
+   acceptance and dependencies. Reattach local specs, parent and branches
+   before preparing against the new project repository.
+
+Only edited native, unclaimed todo/backlog leaves on open boards qualify.
+Include all dependents and unfinished prerequisites. Completed external
+dependencies, source parent and spec IDs become provenance. Historical
+snapshots and receipts stay in the source. Conflicts roll back the batch.
+Existing bound history can prevent movement. Back up before upgrading.
+Downgrade refuses to discard accepted transfers.

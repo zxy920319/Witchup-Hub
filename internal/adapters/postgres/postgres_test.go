@@ -21,13 +21,14 @@ import (
 	"github.com/zxy920319/witchup/migrations"
 )
 
-func TestPostgres(t *testing.T) {
+func isolatedPool(t *testing.T) (context.Context, *pgxpool.Pool) {
+	t.Helper()
 	url := os.Getenv("WITCHUP_TEST_POSTGRES")
 	if url == "" {
 		t.Skip("set WITCHUP_TEST_POSTGRES to a disposable PostgreSQL database")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		t.Fatal("invalid PostgreSQL test configuration")
@@ -37,15 +38,36 @@ func TestPostgres(t *testing.T) {
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	check(t, err)
-	defer db.Close()
+	t.Cleanup(db.Close)
 	_, err = db.Exec(ctx, "CREATE SCHEMA "+schema)
 	check(t, err)
-	defer func() {
+	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		_, err := db.Exec(cleanup, "DROP SCHEMA "+schema+" CASCADE")
 		check(t, err)
-	}()
+	})
+	return ctx, db
+}
+
+func TestTransfers(t *testing.T) {
+	ctx, db := isolatedPool(t)
+	sqlDB := stdlib.OpenDBFromPool(db)
+	defer sqlDB.Close()
+	provider, err := migrations.Provider(sqlDB)
+	check(t, err)
+	_, err = provider.Up(ctx)
+	check(t, err)
+	q := New(db)
+	w, owner := uuid.New(), uuid.New()
+	check(t, q.CreateWorkspace(ctx, w))
+	_, err = q.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: owner, Role: "owner"})
+	check(t, err)
+	testTransfers(t, ctx, db, w, owner)
+}
+
+func TestPostgres(t *testing.T) {
+	ctx, db := isolatedPool(t)
 	sqlDB := stdlib.OpenDBFromPool(db)
 	defer sqlDB.Close()
 	provider, err := migrations.Provider(sqlDB)
@@ -60,7 +82,7 @@ func TestPostgres(t *testing.T) {
 		_, err := provider.DownTo(ctx, 0)
 		check(t, err)
 		var count int
-		check(t, sqlDB.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=$1 AND table_name='actors'", schema).Scan(&count))
+		check(t, sqlDB.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='actors'").Scan(&count))
 		if count != 0 {
 			t.Fatal("down migration left actors")
 		}

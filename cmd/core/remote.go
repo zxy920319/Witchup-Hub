@@ -226,6 +226,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		if action == "manage" {
+			if in.Kind == "offer_tickets" || in.Kind == "accept_tickets" {
+				return q.TransferTickets(ctx, cmd, in, id.Grant)
+			}
 			if scope == authority.VaultManage {
 				return q.ManageVault(ctx, cmd, in)
 			}
