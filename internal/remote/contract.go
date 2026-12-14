@@ -9,7 +9,13 @@ import (
 const Prefix = "/remote/v1/"
 const Version = "1"
 
+type Merge struct {
+	PR     int64  `json:"pr"`
+	Head   string `json:"head"`
+	Result string `json:"result"`
+}
 type Request struct {
+	Merges    []Merge           `json:"merges,omitempty"`
 	Evidence  map[string]string `json:"evidence,omitempty"`
 	Project   uuid.UUID         `json:"project_id"`
 	Native    string            `json:"native_id"`

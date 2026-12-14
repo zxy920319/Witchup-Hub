@@ -172,6 +172,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		if requirements.Ready != nil && (!*requirements.Ready || (!requirements.Leaf && action != "complete")) {
 			return db.Reply{}, nil, pgx.ErrNoRows
 		}
+		var delivery *db.VerifiedDelivery
+		if requirements.Ticket.Type == "code" && requirements.Leaf && action != "report" {
+			delivery, err = s.codeGate(ctx, q, target, requirements, action, in, sid)
+			if err != nil {
+				return db.Reply{}, nil, err
+			}
+		} else if len(in.Merges) > 0 {
+			return db.Reply{}, nil, db.ErrInvalidCommand
+		}
 		switch action {
 		case "complete":
 			if !requirements.Leaf && requirements.Ready != nil {
@@ -180,7 +189,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				}
 				err = q.CloseGroups(ctx, target, sid, in.Summary, in.Evidence)
 			} else {
-				err = q.CompleteRemote(ctx, target, current, sid, in.Execution, in.Summary, in.Evidence)
+				err = q.CompleteRemote(ctx, target, current, sid, in.Execution, in.Summary, in.Evidence, delivery)
 			}
 			out.Execution, out.State = &in.Execution, "done"
 			out.Version++

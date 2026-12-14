@@ -143,7 +143,11 @@ export async function testApp(browser, origin, password) {
     .fill("Do work");
   await page.getByLabel(/References ·/).fill("docs/requirements.md");
   await page.getByLabel(/Skills and MCP/).fill("Local editor");
-  await page.getByLabel(/Prepare general task/).check();
+  await page.getByLabel("Task type").selectOption("code");
+  await page.getByLabel("Work branch", {exact:true}).fill("feature/demo");
+  await page.getByLabel("Target branch").fill("release");
+  await page.getByLabel("Task type").selectOption("general");
+  await page.getByLabel(/Prepare task/).check();
   await page
     .getByLabel("Linked specs")
     .selectOption({ label: "Decision record" });

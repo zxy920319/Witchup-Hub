@@ -134,6 +134,7 @@ export function OwnerBoard({
     const next: Card = {
       ID: id,
       Parent: parent,
+      Type: projects.find((p) => p.ID === project)?.DefaultType || "general",
       Title: "",
       Description: "",
       Priority: "",
@@ -1676,12 +1677,13 @@ export function OwnerBoard({
                 <p>{current.Reason}</p>
               </section>
             )}
+            {!draft && current.Type==="code" && <p>{t("Code","代码")} · {current.WorkBranch||"…"} → {current.TargetBranch||t("Project integration branch","项目整合分支")}</p>}
             {!draft && current.Native && (
               <p>
                 {current.Prepared
                   ? t(
-                      "General task prepared. Claim depends on current documents, hierarchy and dependencies.",
-                      "普通任务已准备，认领仍需满足最新文档、层级和依赖条件。",
+                      "Task prepared. Claim depends on current documents, hierarchy and dependencies.",
+                      "任务已准备，认领仍需满足最新文档、层级和依赖条件。",
                     )
                   : t("Unprepared task", "尚未准备执行")}
               </p>

@@ -1,7 +1,10 @@
 import { t } from "./pwa-language";
 export const url = "/app/board";
-export type Project = { ID: string; Name: string };
+export type Project = { DefaultType?: string; ID: string; Name: string };
 export type Card = {
+  Type?: string;
+  WorkBranch?: string;
+  TargetBranch?: string;
   Scope?: {
     closed: boolean;
     at?: string;

@@ -43,6 +43,7 @@ type RepoInfo struct {
 	Branch   string `json:"default_branch"`
 }
 type pullRef struct {
+	SHA  string
 	Ref  string
 	Repo RepoInfo
 }

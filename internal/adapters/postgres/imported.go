@@ -87,6 +87,8 @@ type Requirements struct {
 	Ready  *bool
 	Leaf   bool
 	Ticket struct {
+		Branch     string `json:"work_branch"`
+		Target     string `json:"target_branch"`
 		Type       string
 		Gate       string `json:"completion_gate"`
 		Definition struct {
@@ -100,7 +102,7 @@ type Requirements struct {
 }
 
 func (r Requirements) Check(summary string, evidence map[string]string) bool {
-	if r.Ready == nil || !*r.Ready || !r.Leaf || r.Ticket.Type != "general" || r.Ticket.Gate != "work_completed" || strings.TrimSpace(summary) == "" || len(summary) > 2048 || len(evidence) == 0 {
+	if r.Ready == nil || !*r.Ready || !r.Leaf || !(r.Ticket.Type == "general" && r.Ticket.Gate == "work_completed" || r.Ticket.Type == "code" && r.Ticket.Gate == "merged") || strings.TrimSpace(summary) == "" || len(summary) > 2048 || len(evidence) == 0 {
 		return false
 	}
 	matched := 0
@@ -119,9 +121,26 @@ func (r Requirements) Check(summary string, evidence map[string]string) bool {
 	return matched == len(evidence)
 }
 
-func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, current RemoteContextRow, sid, run uuid.UUID, summary string, evidence map[string]string) error {
+type VerifiedDelivery struct {
+	Repository int64
+	Target     string
+	Merges     json.RawMessage
+	Result     string
+}
+
+func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, current RemoteContextRow, sid, run uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery) error {
 	var req Requirements
-	if json.Unmarshal([]byte(current.CanonicalJson), &req) != nil || !req.Check(summary, evidence) {
+	if json.Unmarshal([]byte(current.CanonicalJson), &req) != nil {
+		return ErrInvalidCommand
+	}
+	if req.Ticket.Type == "code" {
+		if delivery == nil || delivery.Repository <= 0 || delivery.Result == "" || len(delivery.Merges) == 0 {
+			return ErrInvalidCommand
+		}
+	} else if delivery != nil {
+		return ErrInvalidCommand
+	}
+	if !req.Check(summary, evidence) {
 		return ErrInvalidCommand
 	}
 	_, err := q.lockLiveSession(ctx, lockLiveSessionParams{WorkspaceID: a.WorkspaceID, ProjectID: a.ProjectID, ID: sid})
@@ -137,7 +156,12 @@ func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, cur
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(map[string]any{"summary": summary, "evidence": evidence, "snapshot_id": current.SnapshotID})
+	payload := map[string]any{"summary": summary, "evidence": evidence, "snapshot_id": current.SnapshotID}
+	if delivery != nil {
+		payload["git"] = delivery
+		payload["result_commit"] = delivery.Result
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}

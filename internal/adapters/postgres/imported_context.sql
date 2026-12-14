@@ -23,7 +23,7 @@ WITH RECURSIVE edits AS (/*board_edits*/), board_links AS (/*board_links*/), lin
 ), deps AS (
  SELECT v.id AS ticket_id, w.state, CASE WHEN NOT EXISTS(SELECT FROM outstanding_defects d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.ticket_id=w.id) THEN coalesce(f.id::text,c.source_id) END AS completion_id,
  coalesce(f.payload->>'summary',c.record->>'summary') AS summary,
- c.record->'result'->>'result_commit' AS result_commit
+ coalesce(f.payload->>'result_commit',c.record->'result'->>'result_commit') AS result_commit
  FROM cards a CROSS JOIN LATERAL json_array_elements_text(nullif((a.t->'definition'->'depends_on_ids')::text,'null')::json) v(id)
  LEFT JOIN ticket_work w ON w.workspace_id=$1 AND w.project_id=$2 AND w.id=v.id::uuid
  LEFT JOIN legacy_records dt ON dt.workspace_id=$1 AND dt.collection='tickets'
@@ -54,7 +54,7 @@ SELECT w.state,w.row_version,
  'tool_manifest',(SELECT record FROM legacy_records WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),
  'leaf',NOT EXISTS(SELECT FROM board_links l WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.parent_ticket_id=w.id),
  'ready',NOT EXISTS(SELECT FROM cards ca WHERE ca.edited->>'board_archive'='true') AND NOT coalesce((a.original->>'archived')::boolean,false)
- AND (NOT a.native OR (coalesce((a.t->>'prepared')::boolean,false) AND a.t->>'type'='general' AND p.default_ticket_type='general'))
+ AND (NOT a.native OR (coalesce((a.t->>'prepared')::boolean,false) AND (a.t->>'type'='general' OR (a.t->>'type'='code' AND EXISTS(SELECT FROM active_repository_bindings b WHERE b.workspace_id=$1 AND b.project_id=$2)))))
  AND NOT EXISTS(SELECT FROM cards ca JOIN ticket_work tw ON tw.workspace_id=$1 AND tw.project_id=$2 AND tw.id=(ca.t->>'id')::uuid WHERE ca.depth>0 AND (tw.state IN ('done','cancelled') OR coalesce((ca.original->>'archived')::boolean,false))) AND NOT p.archived AND
  EXISTS(SELECT FROM published WHERE kind='instruction') AND
  NOT EXISTS(SELECT FROM specs x WHERE NOT EXISTS(SELECT FROM published y WHERE y.id=x.id AND y.kind='spec')) AND

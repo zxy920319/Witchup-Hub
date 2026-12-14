@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/witchup/internal/core/repository"
 )
 
 // BoardEdits returns only explicit owner writes. Reading a context also creates
@@ -46,10 +47,11 @@ const BoardEditable = `w.state IN ('todo','backlog') AND w.session_id IS NULL
  WHERE EXISTS(SELECT FROM edits WHERE ticket_id=parent.id AND ticket->>'board_archive'='true') OR parent.state IN ('cancelled','done') OR coalesce((lr.record->>'archived')::boolean,false))`
 
 type BoardPlan struct {
-	Resources, Tools    string `json:",omitempty"`
-	Criteria            []string
-	Specs, Dependencies []uuid.UUID
-	Prepared            bool
+	Type, WorkBranch, TargetBranch string
+	Resources, Tools               string `json:",omitempty"`
+	Criteria                       []string
+	Specs, Dependencies            []uuid.UUID
+	Prepared                       bool
 }
 type BoardEdit struct {
 	Placement                    *Placement `json:",omitempty"`
@@ -104,6 +106,7 @@ func (e BoardEdit) Valid() bool {
 // capture titles used for idempotent creation are updated.
 func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) (Reply, []Message, error) {
 	var imported bool
+	var captureType string
 	{
 		var locked uuid.UUID
 		if err := q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", w, e.Project).Scan(&locked); err != nil {
@@ -137,13 +140,13 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 	if e.State == "todo" {
 		predicate = strings.Replace(predicate, "w.state IN ('todo','backlog')", "(w.state IN ('todo','backlog') OR (w.state='cancelled' AND EXISTS(SELECT FROM edits WHERE ticket_id=w.id AND ticket->>'board_state'='cancelled')))", 1)
 	}
-	err := q.db.QueryRow(ctx, BoardView+`SELECT r.source_id IS NOT NULL FROM ticket_work w
+	err := q.db.QueryRow(ctx, BoardView+`SELECT r.source_id IS NOT NULL, coalesce(c.task_type,'general') FROM ticket_work w
  JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
  AND NOT p.archived AND `+predicate+`
- FOR SHARE OF p FOR UPDATE OF w`, w, e.Project, e.ID, e.Version).Scan(&imported)
+ FOR SHARE OF p FOR UPDATE OF w`, w, e.Project, e.ID, e.Version).Scan(&imported, &captureType)
 	if err != nil {
 		return Reply{}, nil, err
 	}
@@ -160,7 +163,7 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 	} else if !imported && errors.Is(err, pgx.ErrNoRows) {
 		// A quick capture has no execution requirements. Editing does not make it ready.
 		base["ready"] = json.RawMessage("false")
-		base["ticket"], _ = json.Marshal(map[string]any{"id": e.ID, "project_id": e.Project, "type": "general"})
+		base["ticket"], _ = json.Marshal(map[string]any{"id": e.ID, "project_id": e.Project, "type": captureType})
 	} else {
 		return Reply{}, nil, err
 	}
@@ -197,12 +200,34 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 		if plan.Dependencies == nil {
 			plan.Dependencies = []uuid.UUID{}
 		}
+		kind := plan.Type
+		if kind == "" {
+			kind = captureType
+			if raw := ticket["type"]; raw != nil {
+				if json.Unmarshal(raw, &kind) != nil {
+					return Reply{}, nil, ErrInvalidCommand
+				}
+			}
+		}
+		if kind != "general" && kind != "code" {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		ticket["type"], _ = json.Marshal(kind)
+		delete(ticket, "work_branch")
+		delete(ticket, "target_branch")
+		if kind == "code" {
+			if (plan.Prepared || plan.WorkBranch != "") && !repository.ValidBranch(plan.WorkBranch) || plan.TargetBranch != "" && (!repository.ValidBranch(plan.TargetBranch) || plan.TargetBranch == plan.WorkBranch) {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			ticket["work_branch"], _ = json.Marshal(plan.WorkBranch)
+			ticket["target_branch"], _ = json.Marshal(plan.TargetBranch)
+		}
 		var valid bool
 		err = q.db.QueryRow(ctx, BoardView+`
  SELECT (SELECT count(*) FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($3::uuid[]) AND kind='spec' AND published IS NOT NULL AND NOT archived)=cardinality($3)
  AND (SELECT count(*) FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($4::uuid[]) AND state<>'cancelled')=cardinality($4)
  AND NOT EXISTS(WITH RECURSIVE deps(id) AS (SELECT unnest($4::uuid[]) UNION SELECT json_array_elements_text(nullif(coalesce(e.ticket->'definition'->'depends_on_ids',r.record->'definition'->'depends_on_ids')::text,'null')::json)::uuid FROM deps d LEFT JOIN edits e ON e.ticket_id=d.id LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=d.id::text) SELECT FROM deps WHERE id=$5)
- AND (NOT $6 OR (EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='instruction' AND published IS NOT NULL AND NOT archived) AND EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND default_ticket_type='general')))`, w, e.Project, plan.Specs, plan.Dependencies, e.ID, plan.Prepared).Scan(&valid)
+ AND (NOT $6 OR (EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='instruction' AND published IS NOT NULL AND NOT archived) AND ($7='general' OR EXISTS(SELECT FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2 AND binding_revision IS NOT NULL AND coalesce(nullif($9,''),integration_branch)<>$8))))`, w, e.Project, plan.Specs, plan.Dependencies, e.ID, plan.Prepared, kind, plan.WorkBranch, plan.TargetBranch).Scan(&valid)
 		if err != nil {
 			return Reply{}, nil, err
 		}
@@ -216,6 +241,9 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 		definition["depends_on_ids"], _ = json.Marshal(plan.Dependencies)
 		ticket["prepared"], _ = json.Marshal(plan.Prepared)
 		ticket["completion_gate"] = json.RawMessage(`"work_completed"`)
+		if kind == "code" {
+			ticket["completion_gate"] = json.RawMessage(`"merged"`)
+		}
 	}
 	if e.Archived != nil {
 		ticket["board_archive"], _ = json.Marshal(*e.Archived)
@@ -262,6 +290,6 @@ func (q *Queries) CaptureBoardTask(ctx context.Context, w, actor uuid.UUID, e Bo
 	if tag.RowsAffected() != 1 {
 		return pgx.ErrNoRows
 	}
-	_, err = q.db.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title) VALUES($1,$2,$3,$4,$5)`, w, e.Project, e.ID, actor, strings.TrimSpace(e.Title))
+	_, err = q.db.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title,task_type) SELECT $1,$2,$3,$4,$5,default_ticket_type FROM projects WHERE workspace_id=$1 AND id=$2`, w, e.Project, e.ID, actor, strings.TrimSpace(e.Title))
 	return err
 }
