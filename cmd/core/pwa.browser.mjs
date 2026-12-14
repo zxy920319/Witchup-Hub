@@ -41,12 +41,17 @@ export async function testApp(browser, origin, password) {
     branch = panel.getByLabel("Integration branch");
   await address.fill("https://github.com/zxy920319/Witchup-Hub.git");
   await branch.fill("release/test");
+  const aliases=panel.getByLabel(/Repository aliases/), strategy=panel.getByLabel("Preferred merge method");
+  await aliases.fill("hub, legacy");
+  await strategy.selectOption("squash");
   await panel.getByLabel("Project key").fill("demo");
   await panel.getByLabel("Project name").fill("Sample project");
   await panel.getByText("Save project").click();
   await panel.getByText("Archive project").waitFor();
   await panel.getByText(/Import a merged PR/).waitFor();
   assert.equal(await branch.inputValue(), "release/test");
+  assert.equal(await aliases.inputValue(),"hub, legacy");
+  assert.equal(await strategy.inputValue(),"squash");
   assert.equal(
     await address.inputValue(),
     "https://github.com/zxy920319/Witchup-Hub.git",

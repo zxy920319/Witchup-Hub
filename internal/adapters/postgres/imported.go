@@ -84,9 +84,10 @@ func (q *Queries) ReclaimImported(ctx context.Context, a RemoteContextParams, ve
 }
 
 type Requirements struct {
-	Ready  *bool
-	Leaf   bool
-	Ticket struct {
+	Inherited string `json:"inherited_target"`
+	Ready     *bool
+	Leaf      bool
+	Ticket    struct {
 		Branch     string `json:"work_branch"`
 		Target     string `json:"target_branch"`
 		Type       string

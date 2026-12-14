@@ -7,7 +7,13 @@ import { t } from "./pwa-language";
 const base = "/app/board/workspace";
 type Project = {
   guidance?: { English: string; Chinese: string };
-  repository: { URL: string; Branch: string; Version: number };
+  repository: {
+    URL: string;
+    Aliases?: string;
+    Strategy?: string;
+    Branch: string;
+    Version: number;
+  };
   id: string;
   name: string;
   project_key: string;
@@ -301,7 +307,12 @@ export function WorkspacePanel({
               default_ticket_type: "general",
               description: "",
               row_version: 0,
-              repository: { URL: "", Branch: "main", Version: 0 },
+              repository: {
+                URL: "",
+                Branch: "main",
+                Strategy: "merge",
+                Version: 0,
+              },
               archived: false,
             });
             open(undefined);
@@ -465,6 +476,40 @@ export function WorkspacePanel({
                     mark(true);
                   }}
                 />
+              </label>
+              <label>
+                {t(
+                  "Repository aliases (comma separated)",
+                  "仓库别名（用英文逗号分隔）",
+                )}
+                <input
+                  value={p.repository.Aliases || ""}
+                  maxLength={512}
+                  onChange={(e) => {
+                    select({
+                      ...p,
+                      repository: { ...p.repository, Aliases: e.target.value },
+                    });
+                    mark(true);
+                  }}
+                />
+              </label>
+              <label>
+                {t("Preferred merge method", "首选合并策略")}
+                <select
+                  value={p.repository.Strategy || "merge"}
+                  onChange={(e) => {
+                    select({
+                      ...p,
+                      repository: { ...p.repository, Strategy: e.target.value },
+                    });
+                    mark(true);
+                  }}
+                >
+                  <option value="merge">Merge commit</option>
+                  <option value="squash">Squash</option>
+                  <option value="rebase">Rebase</option>
+                </select>
               </label>
               {!!p.row_version && (
                 <label>

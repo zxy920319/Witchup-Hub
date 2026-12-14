@@ -356,7 +356,7 @@ func TestDeliveryPostgres(t *testing.T) {
 	}
 	saveRepo := func(address, branch string, v int64) error {
 		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			return saveSetting(ctx, tx, ws, owner, panelCommand{Project: p, Repository: &repoSetting{address, branch, v}})
+			return saveSetting(ctx, tx, ws, owner, panelCommand{Project: p, Repository: &repoSetting{URL: address, Branch: branch, Version: v}})
 		})
 	}
 	if validRemote("https://user:pass@example.org/repo") || saveRepo("", "bad..branch", 0) == nil {
