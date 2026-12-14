@@ -94,6 +94,9 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			w.Header().Set("Content-Disposition", "attachment; filename="+id.String())
 		} else if path == "" {
 			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
+			if err == nil {
+				result, err = addGuidance(result)
+			}
 		} else {
 			projectPath, docPath, detail := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 			id, parse := uuid.Parse(projectPath)
