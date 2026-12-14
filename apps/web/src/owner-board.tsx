@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import "./owner-board.css";
+import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
 import mark from "./assets/witchup.svg?raw";
@@ -1572,6 +1573,14 @@ export function OwnerBoard({
             ) : (
               <>
                 <p>{current.Description}</p>
+                {current.State === "done" && !offline && (
+                  <ResultReviews
+                    key={current.ID}
+                    project={project}
+                    ticket={current.ID}
+                    csrf={csrf}
+                  />
+                )}
                 {record?.ID === current.ID && !!record.Activity?.length && (
                   <details className="detail-review">
                     <summary>
@@ -1696,7 +1705,7 @@ export function OwnerBoard({
             )}
             {!draft && (
               <TicketContributions
-                key={"contributions-"+current.ID}
+                key={"contributions-" + current.ID}
                 ticket={current.ID}
                 project={project}
               />

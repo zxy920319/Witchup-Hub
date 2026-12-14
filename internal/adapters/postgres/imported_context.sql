@@ -21,7 +21,7 @@ WITH RECURSIVE edits AS (/*board_edits*/), board_links AS (/*board_links*/), lin
  AND dr.project_id=d.project_id AND dr.document_id=d.id AND dr.revision=d.published
  WHERE d.workspace_id=$1 AND d.project_id=$2 AND NOT d.archived
 ), deps AS (
- SELECT v.id AS ticket_id, w.state, coalesce(f.id::text,c.source_id) AS completion_id,
+ SELECT v.id AS ticket_id, w.state, CASE WHEN NOT EXISTS(SELECT FROM outstanding_defects d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.ticket_id=w.id) THEN coalesce(f.id::text,c.source_id) END AS completion_id,
  coalesce(f.payload->>'summary',c.record->>'summary') AS summary,
  c.record->'result'->>'result_commit' AS result_commit
  FROM cards a CROSS JOIN LATERAL json_array_elements_text(nullif((a.t->'definition'->'depends_on_ids')::text,'null')::json) v(id)

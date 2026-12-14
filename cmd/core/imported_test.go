@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"github.com/zxy920319/witchup/internal/core/authority"
 	"github.com/zxy920319/witchup/internal/remote"
@@ -141,6 +142,27 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if send("complete", token, req, 200).State != "done" {
 			t.Fatal("completion")
 		}
+	}
+	var reviewer uuid.UUID
+	if err := h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", h.store.Workspace).Scan(&reviewer); err != nil {
+		t.Fatal(err)
+	}
+	for i, k := range []string{"addition", "defect", "verified"} {
+		cmd := panelCommand{ID: ticket, Project: p, Key: uuid.NewString(), Kind: k, Note: "AC-1 " + k, Version: int64(i)}
+		for range 2 {
+			if err := pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error { return reviewResult(ctx, tx, h.store.Workspace, reviewer, cmd) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := send("context", token, remote.Request{Ticket: next}, 200)
+		var reqs db.Requirements
+		if json.Unmarshal(check.Context, &reqs) != nil || reqs.Ready == nil || *reqs.Ready != (k != "defect") {
+			t.Fatal("dependency review mismatch", k)
+		}
+	}
+	tag, cleanErr := h.store.Pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='AC-1 addition'", p)
+	if cleanErr != nil || tag.RowsAffected() != 1 {
+		t.Fatal("expected exactly one separate task", cleanErr)
 	}
 	after := send("context", token, remote.Request{Ticket: next}, 200)
 	if *after.Snapshot == *before.Snapshot {
