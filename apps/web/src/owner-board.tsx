@@ -157,7 +157,7 @@ export function OwnerBoard({
   );
   const [synced, sync] = useState(0);
   const [draft, newDraft] = useState<Card | null>(null);
-  const [panel, manage] = useState(false);
+  const [panel, manage] = useState(initial.current.has("change"));
   const [outline, tree] = useState(initial.current.has("tree"));
   const [dense, compact] = useState(initial.current.has("compact"));
   const [fold, collapse] = useState<string[]>([]);
@@ -512,6 +512,12 @@ export function OwnerBoard({
     }
     const u = { searchParams: new URLSearchParams() };
     u.searchParams.set("project", project);
+    if (
+      panel &&
+      initial.current.get("project") === project &&
+      initial.current.has("change")
+    )
+      u.searchParams.set("change", initial.current.get("change")!);
     if (scope && !byID.has(scope)) {
       setScope("");
       return;

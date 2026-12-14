@@ -1,3 +1,4 @@
+import { ProjectChanges } from "./project-changes";
 import { useEffect, useRef, useState } from "react";
 import { publicationDiff } from "./document-model.js";
 import { t } from "./pwa-language";
@@ -285,6 +286,15 @@ export function WorkspacePanel({
         {p &&
           (!d ? (
             <>
+              {p.row_version > 0 && (
+                <ProjectChanges
+                  key={p.id}
+                  project={p.id}
+                  csrf={csrf}
+                  repository={activity?.repos[0]?.name}
+                  archived={p.archived}
+                />
+              )}
               <label>
                 {t("Project key", "项目编号")}
                 <input
