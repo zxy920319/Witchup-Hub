@@ -12,7 +12,13 @@ type Change = {
   URL: string;
   SHA: string;
   Merged: string | null;
-  Data: { Title: string; Body: string; Base: string; Head: string };
+  Data: {
+    Sections?: Record<string, string>;
+    Title: string;
+    Body: string;
+    Base: string;
+    Head: string;
+  };
   Notes: { At: string; Actor: string; Body: string }[];
 };
 const base = "/app/board/workspace";
@@ -20,15 +26,19 @@ export function ProjectChanges({
   project,
   csrf,
   repository,
+  lastSync,
   archived,
   onBound,
+  onSpec,
   disabled,
 }: {
   project: string;
   csrf: string;
   repository?: string;
+  lastSync?: string;
   archived: boolean;
   onBound: () => void;
+  onSpec: (title: string, url: string, id: string) => void;
   disabled: boolean;
 }) {
   const url = base + "/changes/" + encodeURIComponent(project);
@@ -85,6 +95,7 @@ export function ProjectChanges({
         );
         return false;
       }
+      if (action === "sync") onBound();
       if (action === "bind") {
         setRepo(body);
         onBound();
@@ -120,7 +131,16 @@ export function ProjectChanges({
           {t("Export Markdown", "导出 Markdown")}
         </a>
       </header>
-      {repo && <small>GitHub · {repo}</small>}
+      {repo && (
+        <small>
+          GitHub · {repo} ·{" "}
+          {lastSync
+            ? t("Last successful sync", "最近同步成功") +
+              " " +
+              new Date(lastSync).toLocaleString()
+            : t("No successful sync recorded", "尚无成功同步记录")}
+        </small>
+      )}
       {repo && !archived && (
         <button
           disabled={disabled || busy}
@@ -213,6 +233,16 @@ export function ProjectChanges({
                     ? t("Closed without merge", "关闭未合并")
                     : t("Open", "尚未合并")}
             </summary>
+            {x.Status === "merged" && !archived && (
+              <button
+                disabled={disabled || busy}
+                onClick={() =>
+                  onSpec(x.Data.Title || "PR #" + x.Number, x.URL, x.ID)
+                }
+              >
+                {t("Draft spec from delivery", "从成果起草规格")}
+              </button>
+            )}
             <button
               onClick={() =>
                 void navigator.clipboard
@@ -252,7 +282,30 @@ export function ProjectChanges({
                 "以下为作者记录。检查、发布、部署和运行状态未独立核实。",
               )}
             </small>
-            <pre>{x.Data.Body || t("Not recorded", "未记录")}</pre>
+            {x.Data.Sections ? (
+              <>
+                {Object.entries({
+                  Problem: t("Problem", "问题"),
+                  Outcome: t("Outcome", "最终行为"),
+                  Decisions: t("Decisions", "取舍"),
+                  Verification: t("Verification", "验证"),
+                  Next: t("Next", "后续想法"),
+                }).map(([key, title]) => (
+                  <div key={key}>
+                    <strong>{title}</strong>
+                    <pre>
+                      {x.Data.Sections?.[key] || t("Not recorded", "未记录")}
+                    </pre>
+                  </div>
+                ))}
+                <details>
+                  <summary>{t("Original PR description", "PR 原文")}</summary>
+                  <pre>{x.Data.Body}</pre>
+                </details>
+              </>
+            ) : (
+              <pre>{x.Data.Body || t("Not recorded", "未记录")}</pre>
+            )}
             {x.Merged && (
               <DeliveryFacts
                 row={x}

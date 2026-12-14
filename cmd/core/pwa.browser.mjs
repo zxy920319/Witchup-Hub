@@ -98,6 +98,13 @@ export async function testApp(browser, origin, password) {
     assert.equal(md.split("### [PR #72]").length, 2);
     assert.ok(md.includes("f9f0cbc4bdefa4c993e0a71bd4ebbac43c44b536"));
     assert.ok(md.includes("Continue with the recorded original."));
+    await changes.getByText("Draft spec from delivery").click();
+    const draftSource = await panel.getByLabel("Markdown source").inputValue();
+    assert.ok(
+      draftSource.includes("/pull/72") && draftSource.includes("&change="),
+    );
+    page.once("dialog", (d) => d.accept());
+    await panel.getByText("← Sample project").click();
   }
   page.once("dialog", (d) => d.accept());
   await panel.getByText("Archive project").click();
@@ -218,6 +225,25 @@ export async function testApp(browser, origin, password) {
     204,
     "todo",
   ]);
+  await page.reload();
+  const moved = page
+    .locator(".cards .card")
+    .filter({ hasText: "Nested capture" });
+  await moved.waitFor();
+  const lane = moved.locator("..");
+  const titles = () => lane.locator(".card-title").allTextContents();
+  const initial = await titles();
+  const at = initial.indexOf("Nested capture");
+  assert.ok(at >= 0 && initial.length > 1);
+  const step = at > 0 ? -1 : 1;
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/board/edit")),
+    moved.press(step < 0 ? "Alt+ArrowUp" : "Alt+ArrowDown"),
+  ]);
+  assert.equal(response.status(), 204);
+  await page.reload();
+  await moved.waitFor();
+  assert.equal((await titles()).indexOf("Nested capture"), at + step);
   await page.getByText("Edit original", { exact: true }).click();
   await page.getByRole("button", { name: "Edit task" }).click();
   await page.getByLabel("Task title").fill("Revised ticket");
