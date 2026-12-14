@@ -128,6 +128,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		w.WriteHeader(400)
 		return
 	}
+	var affected []string
 	var err error
 	if c.Action == "charter" {
 		err = s.adopt(ctx, owner, c)
@@ -196,11 +197,15 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				return pgx.ErrNoRows
 			}
 			if c.Archived || c.Note != "" || c.Version > 0 {
-				var running bool
-				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM executions WHERE workspace_id=$1 AND project_id=$2 AND state='active') AND ($4 OR EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND archived))`, ws, c.Project, c.ID, c.Archived || c.Note != "").Scan(&running); err != nil {
+				rows, err := tx.Query(ctx, documentImpact, ws, c.Project, c.ID, c.Archived, c.Note != "", c.Body)
+				if err != nil {
 					return err
 				}
-				if running {
+				affected, err = pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
+					return err
+				}
+				if len(affected) > 0 {
 					return pgx.ErrNoRows
 				}
 			}
@@ -230,6 +235,10 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 	switch {
 	case err == nil:
 		w.WriteHeader(204)
+	case len(affected) > 0:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(409)
+		json.NewEncoder(w).Encode(map[string]any{"affected": affected})
 	case errors.Is(err, pgx.ErrNoRows), errors.As(err, &pg) && pg.Code == "23505":
 		w.WriteHeader(409)
 	case errors.Is(err, db.ErrInvalidCommand):
@@ -238,3 +247,13 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		w.WriteHeader(503)
 	}
 }
+
+// Compare only documents actually adopted by the active execution.
+const documentImpact = `
+ SELECT e.ticket_id::text FROM executions e
+ JOIN context_snapshots s ON (s.workspace_id,s.project_id,s.ticket_id,s.id)=(e.workspace_id,e.project_id,e.ticket_id,e.snapshot_id)
+ CROSS JOIN LATERAL json_array_elements(json_build_array(s.canonical_json::json->'instruction')) a(doc)
+ WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.state='active'
+ AND EXISTS(SELECT FROM (SELECT a.doc AS ref UNION ALL SELECT value FROM json_array_elements(s.canonical_json::json->'specs')) refs
+ WHERE ref->>'id'=$3::uuid::text AND ($4 OR ($5 AND ref->>'body' IS DISTINCT FROM $6)))
+ ORDER BY e.ticket_id`

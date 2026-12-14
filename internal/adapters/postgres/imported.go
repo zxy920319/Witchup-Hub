@@ -27,6 +27,20 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 	if err != nil {
 		return r, err
 	}
+	// Keep an active execution pinned when publication changed only revision
+	// numbers. The immutable publications still retain both notes and authors.
+	if r.State == "in_progress" {
+		var pinned string
+		err = q.db.QueryRow(ctx, `SELECT s.canonical_json FROM executions e JOIN context_snapshots s
+ ON (s.workspace_id,s.project_id,s.ticket_id,s.id)=(e.workspace_id,e.project_id,e.ticket_id,e.snapshot_id)
+ WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$3 AND e.state='active'`, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&pinned)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return r, err
+		}
+		if err == nil && pinned != r.CanonicalJson && samePublishedContent(pinned, r.CanonicalJson) {
+			r.CanonicalJson = pinned
+		}
+	}
 	params := []any{arg.WorkspaceID, arg.ProjectID, arg.ID, r.CanonicalJson}
 	const digest = "encode(sha256(convert_to($4::text,'UTF8')),'hex')"
 	find := func() error {
@@ -125,4 +139,29 @@ func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, cur
 	}
 	_, err = q.submitResult(ctx, submitResultParams{WorkspaceID: a.WorkspaceID, ProjectID: a.ProjectID, SessionID: sid, ExecutionID: run, ResultID: uuid.New(), Payload: data})
 	return err
+}
+
+func samePublishedContent(a, b string) bool {
+	normalize := func(raw string) string {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal([]byte(raw), &obj) != nil {
+			return ""
+		}
+		type doc map[string]json.RawMessage
+		var instruction doc
+		var specs []doc
+		if json.Unmarshal(obj["instruction"], &instruction) != nil || instruction == nil || json.Unmarshal(obj["specs"], &specs) != nil {
+			return ""
+		}
+		delete(instruction, "revision")
+		for _, spec := range specs {
+			delete(spec, "revision")
+		}
+		obj["instruction"], _ = json.Marshal(instruction)
+		obj["specs"], _ = json.Marshal(specs)
+		result, _ := json.Marshal(obj)
+		return string(result)
+	}
+	x := normalize(a)
+	return x != "" && x == normalize(b)
 }

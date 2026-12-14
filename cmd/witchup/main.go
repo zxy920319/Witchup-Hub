@@ -194,6 +194,38 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 	}
 	out, err := p.call(action, in)
 	if err != nil {
+		if err.Error() == "Core returned HTTP 403" {
+			return fmt.Errorf("%w: access denied for %s; verify session and project grants", err, action)
+		}
+		if in.Ticket != uuid.Nil && action != "context" && (err.Error() == "Core returned HTTP 409" || action == "complete" && err.Error() == "Core returned HTTP 400") {
+			fresh, readErr := p.call("context", remote.Request{Ticket: in.Ticket, Project: in.Project, Native: in.Native})
+			if readErr != nil {
+				return fmt.Errorf("%w: context refresh failed (%v); no retry submitted", err, readErr)
+			}
+			if fresh.Version != in.Version || fresh.Snapshot == nil || *fresh.Snapshot != in.Snapshot {
+				return fmt.Errorf("%w: refreshed %s version %d; compare current requirements and assignment before retrying", err, fresh.State, fresh.Version)
+			}
+			if action == "complete" {
+				var req struct {
+					Ticket struct {
+						Definition struct {
+							Acceptance []struct {
+								ID       string
+								Required bool
+							}
+						}
+					}
+				}
+				if json.Unmarshal(fresh.Context, &req) == nil {
+					for _, ac := range req.Ticket.Definition.Acceptance {
+						if ac.Required && strings.TrimSpace(in.Evidence[ac.ID]) == "" {
+							return fmt.Errorf("%w: missing evidence for %q; verify the result before completion", err, ac.ID)
+						}
+					}
+				}
+			}
+			return fmt.Errorf("%w: refreshed version unchanged; check assignment, execution and request key", err)
+		}
 		return err
 	}
 	if args[0] == "login" {
