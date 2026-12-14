@@ -23,6 +23,7 @@ type boardProject struct {
 }
 type boardCard struct {
 	Type, WorkBranch, TargetBranch         string
+	TaskScope, OutOfScope, ResourceScopes  []string
 	Resources, Tools                       string
 	Native, Prepared                       bool
 	Specs, Dependencies                    []string
@@ -173,7 +174,11 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		ticket = &id
 	}
 	// Read state from Core, using the immutable archive for source metadata only.
-	rows, err := pool.Query(ctx, db.BoardView+` SELECT coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),coalesce(ed.ticket->>'work_branch',r.record->>'work_branch',''),coalesce((SELECT target FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND target IS NOT NULL ORDER BY version DESC LIMIT 1),ed.ticket->>'target_branch',''),coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'definition'->>'board_tools',''),c.id IS NOT NULL,coalesce((ed.ticket->>'prepared')::boolean,false),
+	rows, err := pool.Query(ctx, db.BoardView+` SELECT coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),coalesce(ed.ticket->>'work_branch',r.record->>'work_branch',''),coalesce((SELECT target FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND target IS NOT NULL ORDER BY version DESC LIMIT 1),ed.ticket->>'target_branch',r.record->>'target_branch',''),
+ ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'scope')::text,'null')::json)),
+ ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'out_of_scope')::text,'null')::json)),
+ ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'resource_scopes')::text,'null')::json)),
+coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'definition'->>'board_tools',''),c.id IS NOT NULL,coalesce((ed.ticket->>'prepared')::boolean,false),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'spec_ids')::text,'null')::json,'[]'::json))),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(

@@ -300,7 +300,7 @@ func TestOwnerSessions(t *testing.T) {
 			if handler.app != nil {
 				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})
 				must(err)
-				if updated.RowVersion != 2 || !strings.Contains(updated.CanonicalJson, "Revised ticket") || !strings.Contains(updated.CanonicalJson, "Retain evidence") || !strings.Contains(updated.CanonicalJson, "Show detail") {
+				if updated.RowVersion != 2 || !strings.Contains(updated.CanonicalJson, "Revised ticket") || !strings.Contains(updated.CanonicalJson, "Retain evidence") || !strings.Contains(updated.CanonicalJson, "Board scope") || !strings.Contains(updated.CanonicalJson, "apps/web") || !strings.Contains(updated.CanonicalJson, "Show detail") {
 					t.Fatal("owner edit and CLI context differ")
 				}
 				var original string
