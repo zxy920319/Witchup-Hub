@@ -230,3 +230,28 @@ func TestSnapshotRejectsInvalidUTF8(t *testing.T) {
 		t.Fatalf("valid UTF-8 was rejected: %v", err)
 	}
 }
+
+func TestOnlySupplementalReferencesPreserveClosure(t *testing.T) {
+	c, _ := loadFixture(t)
+	l := NewLedger()
+	before, e := l.Capture(c, time.Now())
+	if e != nil {
+		t.Fatal(e)
+	}
+	c.ReferenceIDs = append(c.ReferenceIDs, "m6-note")
+	if _, e = l.ClosureHash(c, before.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = l.RequireCurrent(c, before.ID); !errors.Is(e, ErrStale) {
+		t.Fatal("active work silently acknowledged", e)
+	}
+	c.ReferenceIDs = []string{"ref-a", "replacement", "other"}
+	if _, e = l.ClosureHash(c, before.ID); !errors.Is(e, ErrStale) {
+		t.Fatal("replacement accepted", e)
+	}
+	c.ReferenceIDs = []string{"ref-a", "ref-b", "m6-note"}
+	c.Ticket.TaskVersion++
+	if _, e = l.ClosureHash(c, before.ID); !errors.Is(e, ErrStale) {
+		t.Fatal("changed requirement accepted", e)
+	}
+}

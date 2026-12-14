@@ -90,6 +90,14 @@ export function registerContext(app:FastifyInstance,store:Store,clock:()=>number
 
 }
 
+export type ReferenceReview={ticket_id:string;snapshot_id:string;before:string;after:string;added:string[];reason:string};
+export function addedReferences(past:{reference_ids:string[]},now:{reference_ids:string[]}):string[]|null{
+ if(!Array.isArray(past.reference_ids)||!Array.isArray(now.reference_ids))return null;
+ const before=new Set(past.reference_ids),after=new Set(now.reference_ids);
+ if(after.size<=before.size||after.size!==now.reference_ids.length||before.size!==past.reference_ids.length||past.reference_ids.some(id=>!after.has(id)))return null;
+ if(contentHash({...past,reference_ids:now.reference_ids})!==contentHash(now))return null;
+ return now.reference_ids.filter(id=>!before.has(id));
+}
 // Completed general work is bound to the task, accepted dependencies and
 // publication identities. Do not apply this rule to a running execution.
 export function closureContext(store:Store,card:Card,snapshotId:string,current:{value:Content;hash:string}){
@@ -99,6 +107,9 @@ export function closureContext(store:Store,card:Card,snapshotId:string,current:{
  if(contentHash(past)!==row.sha256)throw new CommandError(409,'CHECKSUM_MISMATCH');
  if(current.hash===row.sha256)return;
  const now=current.value;
+ const added=addedReferences(past,now);
+ if(added)return {ticket_id:card.id,snapshot_id:snapshotId,before:String(row.sha256),after:current.hash,added,
+  reason:'Only supplemental reference IDs added. Accepted requirements, dependencies and result identity unchanged.'} satisfies ReferenceReview;
  if(card.type==='general'){
   const advance=(a:Publication,b:Publication)=>b.revision>a.revision?b:a;
   past.instruction=advance(past.instruction,now.instruction);
