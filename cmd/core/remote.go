@@ -42,6 +42,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
+		case "calendar":
+			scope = authority.CalendarRead
+		case "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
+			scope = authority.CalendarWrite
 		case "request_access":
 			scope = authority.Read
 		case "create_project":
@@ -99,6 +103,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "manage" && scope == authority.CalendarRead {
+		out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if action == "history" {
 		out.Context, err = q.ProjectHistory(ctx, workspace, in.Project, sid, in.Object)
 		if err != nil {
@@ -202,6 +215,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		if action == "manage" {
+			if scope == authority.CalendarWrite {
+				return q.ManageCalendar(ctx, cmd, in)
+			}
 			if in.Kind == "request_access" {
 				return q.RequestAccess(ctx, cmd, in, id.Grant, session.DeviceID)
 			}

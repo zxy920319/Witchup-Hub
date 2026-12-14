@@ -134,6 +134,61 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		return out
 	}
 	peerWriter := issue(authority.Read, authority.PlanWrite)
+	t.Run("project calendar", func(t *testing.T) {
+		sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "test")
+		gid, key, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.CalendarRead, authority.CalendarWrite}, Expires: time.Now().Add(time.Hour)})
+		must(err)
+		defer func() { must(grants.RevokeGrant(ctx, owner, gid)) }()
+		id := uuid.New()
+		read := remote.Request{Kind: "calendar", Object: id, Key: uuid.New()}
+		send("manage", reader, read, 403)
+		req := remote.Request{Kind: "create_entry", Object: id, Key: uuid.New(), Task: json.RawMessage(`{"Kind":"personal_task","Title":"London","Zone":"Europe/London","Start":"2030-07-12T10:00:00Z"}`)}
+		send("manage", token, req, 403)
+		run := func(want int) remote.Response { return send("manage", key, req, want) }
+		run(200)
+		run(200)
+		req.Kind = "edit_entry"
+		req.Version = 1
+		req.Key = uuid.New()
+		run(200)
+		req.Key = uuid.New()
+		run(409)
+		req.Kind = "create_reminder"
+		req.Version = 2
+		req.Key = uuid.New()
+		req.Task = json.RawMessage(`{"Due":"2030-07-12T09:00:00+01:00"}`)
+		var res struct{ Reminder uuid.UUID }
+		must(json.Unmarshal(run(200).Context, &res))
+		run(200)
+		for _, kind := range []string{"edit_reminder", "cancel_reminder"} {
+			req.Kind = kind
+			req.Key = uuid.New()
+			req.Task = json.RawMessage(`{"Due":"2030-07-12T08:30:00Z","JobVersion":1,"Reminder":"` + res.Reminder.String() + `"}`)
+			out := run(200)
+			if kind == "edit_reminder" {
+				must(json.Unmarshal(out.Context, &res))
+			}
+		}
+		if bytes.Count(send("manage", key, read, 200).Context, []byte("dead")) != 2 {
+			t.Fatal("cancelled jobs")
+		}
+		req.Kind = "cancel_entry"
+		req.Key = uuid.New()
+		run(200)
+		if !bytes.Contains(send("manage", key, read, 200).Context, []byte("true")) {
+			t.Fatal("archive")
+		}
+		private := uuid.New()
+		exec(`INSERT INTO calendar_items(workspace_id,owner_id,id,kind,title,time_zone,local_start,all_day) SELECT workspace_id,owner_id,$2,kind,title,time_zone,local_start,all_day FROM calendar_items WHERE id=$1`, id, private)
+		read.Object = private
+		if string(send("manage", key, read, 200).Context) != "[]" {
+			t.Fatal("private item")
+		}
+		req.Object = private
+		req.Version = 1
+		req.Key = uuid.New()
+		run(409)
+	})
 	t.Run("owner access decisions", func(t *testing.T) {
 		requester := issue(authority.Read)
 		status := send("status", requester, remote.Request{}, 200)
