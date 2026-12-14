@@ -12,6 +12,10 @@ import (
 func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := q.db.QueryRow(ctx, BoardView+`SELECT json_build_object(
+  'contributions',(SELECT coalesce(json_agg(json_build_object('ticket_id',x.ticket_id,'repository',er.payload->'git'->'Repository','target',er.payload->'git'->'Target','merge',m)),'[]')
+ FROM executions x JOIN execution_results er ON (er.workspace_id,er.project_id,er.execution_id)=(x.workspace_id,x.project_id,x.id)
+ CROSS JOIN LATERAL json_array_elements((er.payload->'git'->'Merges')::json) m
+ WHERE x.workspace_id=$1 AND x.project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR x.ticket_id=$4)),
  'records',(SELECT coalesce(json_agg(r ORDER BY created_at),'[]') FROM project_records r WHERE workspace_id=$1 AND project_id=$2 AND ($4::uuid='00000000-0000-0000-0000-000000000000'::uuid OR id=$4) AND (recipient IS NULL OR recipient=$3 OR session_id=$3)),
  'documents',(SELECT coalesce(json_agg(d),'[]') FROM documents d WHERE workspace_id=$1 AND project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR id=$4)),
  'tasks',(SELECT coalesce(json_agg(json_build_object('id',t.id,'version',t.row_version,'state',t.state,'title',coalesce(e.ticket->>'title',l.record->>'title',c.title))),'[]') FROM ticket_work t LEFT JOIN edits e ON e.ticket_id=t.id LEFT JOIN owner_captures c USING(workspace_id,project_id,id) LEFT JOIN legacy_records l ON l.workspace_id=$1 AND l.collection='tickets' AND l.source_id=t.id::text WHERE t.workspace_id=$1 AND t.project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR t.id=$4)),

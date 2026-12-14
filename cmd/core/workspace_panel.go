@@ -93,7 +93,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Disposition", "attachment; filename="+id.String())
 		} else if path == "" {
-			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'Strategy',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 			if err == nil {
 				result, err = addGuidance(result)
 			}

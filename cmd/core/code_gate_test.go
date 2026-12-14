@@ -127,11 +127,18 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	req.Merges = []remote.Merge{{PR: 7, Head: strings.Repeat("c", 40), Result: strings.Repeat("b", 40)}}
 	send("complete", token, req, 400)
 	req.Key = uuid.New()
+	req.Merges[0].Contribution = "Implement delivery"
 	req.Merges[0].Head = strings.Repeat("a", 40)
 	if send("complete", token, req, 200).State != "done" {
 		t.Fatal("not done")
 	}
 	send("complete", token, req, 200)
+	proof := send("history", token, remote.Request{Object: id}, 200)
+	for _, value := range []string{"Implement delivery", "release", req.Merges[0].Result, id.String()} {
+		if !bytes.Contains(proof.Context, []byte(value)) {
+			t.Fatal("missing contribution", value)
+		}
+	}
 	if err := grants.RevokeGrant(ctx, owner, grant); err != nil {
 		t.Fatal(err)
 	}

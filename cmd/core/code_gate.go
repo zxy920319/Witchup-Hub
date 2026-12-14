@@ -34,6 +34,9 @@ func (s *ownerServer) codeGate(ctx context.Context, q *db.Queries, t db.RemoteCo
 	}
 	branch, target := r.Ticket.Branch, r.Ticket.Target
 	if target == "" {
+		target = r.Inherited
+	}
+	if target == "" {
 		target = b.Branch
 	}
 	if !repository.ValidBranch(branch) || !repository.ValidBranch(target) || branch == target || action != "complete" && len(in.Merges) > 0 {
@@ -64,7 +67,13 @@ func (s *ownerServer) codeGate(ctx context.Context, q *db.Queries, t db.RemoteCo
 		return nil, nil
 	}
 	seen := map[int64]bool{}
-	for _, m := range in.Merges {
+	for i, m := range in.Merges {
+		if len(m.Contribution) > 2048 || strings.ContainsRune(m.Contribution, 0) {
+			return nil, db.ErrInvalidCommand
+		}
+		if strings.TrimSpace(m.Contribution) == "" {
+			in.Merges[i].Contribution = in.Summary
+		}
 		if seen[m.PR] || m.PR <= 0 {
 			return nil, db.ErrInvalidCommand
 		}

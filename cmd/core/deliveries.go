@@ -127,7 +127,7 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
 				return pgx.ErrNoRows
 			}
 			var cfg repoSetting
-			if err := tx.QueryRow(ctx, `SELECT canonical_url,integration_branch,version FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2`, ws, c.Project).Scan(&cfg.URL, &cfg.Branch, &cfg.Version); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT canonical_url,integration_branch,version,COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge') FROM effective_repositories e WHERE workspace_id=$1 AND project_id=$2`, ws, c.Project).Scan(&cfg.URL, &cfg.Branch, &cfg.Version, &cfg.Aliases, &cfg.Strategy); err != nil {
 				return err
 			}
 			if cfg.URL == "" {
@@ -149,10 +149,10 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
 			}
 			var next int64
 			if err := tx.QueryRow(ctx, `INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method)
- SELECT $1,$2,$3,coalesce(max(revision),0)+1,$4,$5,$6,'merge' FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 RETURNING revision`, ws, c.Project, c.ID, info.ID, info.FullName, cfg.Branch).Scan(&next); err != nil {
+ SELECT $1,$2,$3,coalesce(max(revision),0)+1,$4,$5,$6,$7 FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 RETURNING revision`, ws, c.Project, c.ID, info.ID, info.FullName, cfg.Branch, cfg.Strategy).Scan(&next); err != nil {
 				return err
 			}
-			return appendSetting(ctx, tx, ws, c.Project, owner, cfg.Version, cfg.URL, cfg.Branch, &next)
+			return appendSetting(ctx, tx, ws, c.Project, owner, cfg.Version, cfg.URL, cfg.Branch, &next, cfg)
 		}
 		var prior string
 		err := tx.QueryRow(ctx, "SELECT body->>'Input' FROM delivery_history WHERE workspace_id=$1 AND project_id=$2 AND request_id=$3", ws, c.Project, c.ID).Scan(&prior)

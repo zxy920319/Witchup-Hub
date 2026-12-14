@@ -327,6 +327,11 @@ func TestOwnerSessions(t *testing.T) {
 				}
 				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID)
 				must(err)
+				if _, err = provider.DownTo(ctx, 32); err == nil {
+					t.Fatal("lost custom preferences")
+				}
+				_, err = pool.Exec(ctx, "TRUNCATE project_repository_settings")
+				must(err)
 				// In the disposable schema, verify rollback cannot drop a populated capture table.
 				if _, err := provider.DownTo(ctx, 16); err == nil {
 					t.Fatal("downgrade lost captures")

@@ -10,9 +10,10 @@ const Prefix = "/remote/v1/"
 const Version = "1"
 
 type Merge struct {
-	PR     int64  `json:"pr"`
-	Head   string `json:"head"`
-	Result string `json:"result"`
+	Contribution string `json:"contribution,omitempty"`
+	PR           int64  `json:"pr"`
+	Head         string `json:"head"`
+	Result       string `json:"result"`
 }
 type Request struct {
 	Kind      string            `json:"kind,omitempty"`
