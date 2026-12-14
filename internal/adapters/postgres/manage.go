@@ -6,12 +6,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/witchup/internal/remote"
+	"regexp"
 	"strings"
 )
 
 func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := q.db.QueryRow(ctx, BoardView+`SELECT json_build_object(
+ 'project',(SELECT json_build_object('id',id,'key',project_key,'name',name,'description',description,'version',row_version,'archived',archived,'default_type',default_ticket_type) FROM projects WHERE workspace_id=$1 AND id=$2),
  'revisions',(SELECT coalesce(json_agg(r ORDER BY revision DESC),'[]') FROM document_revisions r
  WHERE workspace_id=$1 AND project_id=$2 AND document_id=$4),
   'contributions',(SELECT coalesce(json_agg(json_build_object('ticket_id',x.ticket_id,'repository',er.payload->'git'->'Repository','target',er.payload->'git'->'Target','merge',m)),'[]')
@@ -39,13 +41,30 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 		return bad()
 	}
 	var locked uuid.UUID
-	if err := q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", w, p).Scan(&locked); err != nil {
+	if err := q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND (NOT archived OR $3) FOR UPDATE", w, p, in.Kind == "restore_project").Scan(&locked); err != nil {
 		return Reply{}, nil, err
 	}
 	var err error
 	var reply Reply
 	advance := int64(1)
 	switch in.Kind {
+	case "create_project":
+		if v != 0 || strings.TrimSpace(in.Title) == "" || !regexp.MustCompile("^[A-Z][A-Z0-9]{1,15}$").MatchString(in.Source) {
+			return bad()
+		}
+		err = q.db.QueryRow(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type)
+ VALUES($1,$2,$3,$4,$5,'general') ON CONFLICT DO NOTHING RETURNING id`, w, id, in.Source, in.Title, in.Summary).Scan(&locked)
+	case "edit_project", "archive_project", "restore_project":
+		if id != p || v == 0 || in.Kind == "edit_project" && strings.TrimSpace(in.Title) == "" {
+			return bad()
+		}
+		err = q.db.QueryRow(ctx, `UPDATE projects SET name=CASE WHEN $4='edit_project' THEN $5 ELSE name END,
+ description=CASE WHEN $4='edit_project' THEN $6 ELSE description END,
+ archived=($4='archive_project'),row_version=row_version+1
+ WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND archived=($4='restore_project')
+ AND ($4<>'archive_project' OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2
+ AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`,
+			w, p, v, in.Kind, in.Title, in.Summary).Scan(&locked)
 	case "publish_spec", "publish_instruction":
 		if v == 0 || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 || in.Title != "" || len(in.Task) != 0 {
 			return bad()

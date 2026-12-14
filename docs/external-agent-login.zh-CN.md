@@ -2,6 +2,8 @@
 
 ## Windows Go CLI
 
+使用 `witchup projects` 列出本机当前会话可验证的项目 UUID。逐条命令使用 `witchup --project <UUID> history` 等形式切换，未指定时仍使用原连接。新项目可用 `witchup --project <UUID> config <HTTPS来源> <同一UUID>` 和 `witchup --project <UUID> login` 独立配置，登录仅通过受保护的标准输入。一个项目的授权不会继承到新项目。离线或权限已撤销的项目不会出现在列表。
+
 代码卡准备时须先验证 GitHub 绑定。仅保存仓库地址不能用于交付验证。仓库改名时核对 GitHub 数字 ID，更新项目地址后在变更日志中重新连接。启动时 `workspace_report` 包含 `github_id`（数字）、`branch`、`target_branch`、`base_commit`、`checkout` 和 `dirty`（布尔值），并如实报告工作区状态。
 
 `manage` 的 JSON 请求含会话和项目字段最多 2 MiB，其他请求为 4096 字节。响应上限 32 MiB，大项目可按 `object_id` 查询 history。旧服务的管理回执可能缺少设备 ID。遇到响应无效，先核对对象及版本，再决定是否原键重试。

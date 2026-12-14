@@ -154,6 +154,32 @@ func threadProfile(dir, native string) (profile, error) {
 }
 
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) == 1 && args[0] == "projects" {
+		return projects(dir, native, stdout)
+	}
+	if len(args) >= 3 && args[0] == "--project" {
+		id, e := uuid.Parse(args[1])
+		if e != nil || id == uuid.Nil || args[1] != id.String() || native == "" || dir == "" {
+			return invalid
+		}
+		args = args[2:]
+		if args[0] == "config" && (len(args) < 3 || args[2] != id.String()) {
+			return invalid
+		}
+		slot := filepath.Join(dir, "Witchup", "projects", id.String())
+		if args[0] != "config" {
+			// A selected project may use its own slot or the matching default,
+			// never a token issued for another project.
+			if _, err := os.Stat(slot); os.IsNotExist(err) {
+				slot = dir
+			}
+			p, err := threadProfile(slot, native)
+			if err != nil || p.Project != id {
+				return invalid
+			}
+		}
+		dir = slot
+	}
 	if len(args) > 0 && (args[0] == "resume-link" || args[0] == "open-uri" || args[0] == "register-uri") {
 		return resumeCommand(args, dir, native, stdout)
 	}

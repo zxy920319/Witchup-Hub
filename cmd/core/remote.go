@@ -42,6 +42,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
+		case "create_project":
+			scope = authority.ProjectCreate
+		case "edit_project", "archive_project", "restore_project":
+			scope = authority.ProjectManage
 		case "publish_spec":
 			scope = authority.SpecPublish
 		case "publish_instruction":
@@ -51,7 +55,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	workspace := s.store.Workspace
-	id, decision, err := g.AuthorizeNative(ctx, strings.TrimPrefix(raw, "Bearer "), authority.Operation{WorkspaceID: workspace.String(), ProjectID: in.Project.String(), Scope: scope}, in.Native)
+	op := authority.Operation{WorkspaceID: workspace.String(), ProjectID: in.Project.String(), Scope: scope}
+	if scope == authority.ProjectCreate {
+		op.ProjectID = ""
+	}
+	id, decision, err := g.AuthorizeNative(ctx, strings.TrimPrefix(raw, "Bearer "), op, in.Native)
 	if err != nil {
 		w.WriteHeader(503)
 		return
@@ -66,6 +74,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	default:
 		w.WriteHeader(403)
+		return
+	}
+	if id.BoundProjectID != in.Project.String() {
+		w.WriteHeader(404)
+		return
+	}
+	if action == "manage" && in.Kind == "archive_project" && s.app != nil && in.Project == s.app.project {
+		w.WriteHeader(409)
 		return
 	}
 	q := db.New(s.store.Pool)
