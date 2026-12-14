@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -102,12 +103,35 @@ func run(ctx context.Context, addr string) error {
 			}
 			owner.app = &installedCalendar{root: "/web/calendar", project: id}
 		}
+		owner.github, err = configuredApp(os.Getenv("WITCHUP_GITHUB_APP_FILE"))
+		if err != nil {
+			return errors.New("invalid GitHub App configuration")
+		}
+		if path := os.Getenv("WITCHUP_GITHUB_WEBHOOK_SECRET_FILE"); path != "" {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return errors.New("cannot load GitHub webhook key")
+			}
+			owner.hookKey = bytes.TrimSpace(raw)
+			if len(owner.hookKey) < 32 {
+				return errors.New("invalid GitHub webhook key")
+			}
+		}
 		if path := os.Getenv("WITCHUP_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)
 			if err != nil {
 				return err
 			}
 			owner.keys = keys
+		}
+		if v := os.Getenv("WITCHUP_SYNC_PROJECT"); v != "" {
+			id, err := uuid.Parse(v)
+			if err != nil || id == uuid.Nil {
+				return errors.New("invalid sync project")
+			}
+			syncCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			go owner.followMerges(syncCtx, id)
 		}
 		cert, key := os.Getenv("WITCHUP_OWNER_CERT"), os.Getenv("WITCHUP_OWNER_KEY")
 		tailID, tailMode := os.LookupEnv("WITCHUP_OWNER_TAILSCALE_ID")

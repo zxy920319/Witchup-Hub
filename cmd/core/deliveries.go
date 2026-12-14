@@ -22,6 +22,7 @@ type changeRow struct {
 	Merged           *time.Time
 	Data             changeData
 	Notes            []changeNote
+	Facts            []factRevision
 }
 type changeNote struct {
 	Actor uuid.UUID
@@ -30,25 +31,18 @@ type changeNote struct {
 }
 
 func (s *ownerServer) readChanges(w http.ResponseWriter, r *http.Request) {
-	project, err := uuid.Parse(r.URL.Query().Get("project"))
+	path, markdown := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, boardPath+"/workspace/changes/"), "/CHANGELOG.md")
+	project, err := uuid.Parse(path)
 	if err != nil {
 		w.WriteHeader(400)
 		return
 	}
-	rows, err := s.store.Pool.Query(r.Context(), `SELECT d.id,d.github_id,d.pr,d.source_url,d.status,coalesce(d.sha,''),d.merged_at,d.data,
- coalesce((SELECT json_agg(json_build_object('Body',h.body->>'Note','Actor',h.actor,'At',h.recorded_at) ORDER BY h.recorded_at,h.request_id)
- FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='owner'),'[]')
- FROM project_deliveries d WHERE workspace_id=$1 AND project_id=$2 ORDER BY merged_at DESC NULLS LAST,d.id`, s.store.Workspace, project)
+	list, err := s.changes(r.Context(), project, 0)
 	if err != nil {
 		w.WriteHeader(503)
 		return
 	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[changeRow])
-	if err != nil {
-		w.WriteHeader(503)
-		return
-	}
-	if r.URL.Query().Get("format") == "md" {
+	if markdown {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Header().Set("Content-Disposition", "attachment; filename=CHANGELOG.md")
 		fmt.Fprint(w, renderChanges(list))
@@ -63,7 +57,7 @@ func (s *ownerServer) readChanges(w http.ResponseWriter, r *http.Request) {
 const activeBinding = "SELECT revision,github_id,full_name FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1"
 
 func (s *ownerServer) writeChange(ctx context.Context, owner uuid.UUID, c panelCommand) error {
-	return s.importChange(ctx, owner, c, (*githubapp.App)(nil).ReadPull)
+	return s.importChange(ctx, owner, c, s.github.ReadPull)
 }
 func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panelCommand, read func(context.Context, githubapp.PRSource) (githubapp.Pull, error)) error {
 	pool, ws := s.store.Pool, s.store.Workspace
@@ -81,7 +75,7 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
 	var pr githubapp.Pull
 	switch c.Action {
 	case "bind":
-		info, err = githubapp.LookupPublic(ctx, c.Name)
+		info, err = s.lookupRepository(ctx, c.Name)
 		if err != nil {
 			return err
 		}
@@ -91,6 +85,9 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
 			return db.ErrInvalidCommand
 		}
 		pr, err = read(ctx, src)
+		if owner == uuid.Nil && err != nil {
+			return err
+		}
 		if err != nil && (!strings.EqualFold(name, src.Remote.FullName) || errors.Is(err, githubapp.ErrInvalid)) {
 			return db.ErrInvalidCommand
 		}
@@ -182,4 +179,18 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
  FROM project_deliveries d WHERE workspace_id=$1 AND project_id=$2 AND id=$3`, ws, c.Project, id, c.ID, owner, source, input, c.Note)
 		return err
 	})
+}
+
+func (s *ownerServer) changes(ctx context.Context, project uuid.UUID, limit int) ([]changeRow, error) {
+	rows, err := s.store.Pool.Query(ctx, `SELECT d.id,d.github_id,d.pr,d.source_url,d.status,coalesce(d.sha,''),d.merged_at,d.data,
+ coalesce((SELECT json_agg(json_build_object('Body',h.body->>'Note','Actor',h.actor,'At',h.recorded_at) ORDER BY h.recorded_at,h.request_id)
+ FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='owner'),'[]'),
+ coalesce((SELECT json_agg(json_build_object('ID',h.request_id,'Actor',h.actor,'At',h.recorded_at,'Fact',body->'Fact') ORDER BY h.recorded_at,h.request_id)
+ FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='fact'),'[]')
+ FROM project_deliveries d WHERE workspace_id=$1 AND project_id=$2 ORDER BY merged_at DESC NULLS LAST,d.id LIMIT NULLIF($3::int,0)`, s.store.Workspace, project, limit)
+
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[changeRow])
 }

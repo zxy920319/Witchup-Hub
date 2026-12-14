@@ -23,7 +23,7 @@ type panelCommand struct {
 
 func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
-	if r.Method == "GET" && r.URL.Path == boardPath+"/workspace/changes" {
+	if r.Method == "GET" && strings.HasPrefix(r.URL.Path, boardPath+"/workspace/changes/") {
 		s.readChanges(w, r)
 		return
 	}
@@ -31,7 +31,20 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
 		var result []byte
 		var err error
-		if strings.HasPrefix(path, "/specs/") {
+		if strings.HasPrefix(path, "/overview/") {
+			id, parse := uuid.Parse(strings.TrimPrefix(path, "/overview/"))
+			if parse != nil {
+				w.WriteHeader(400)
+				return
+			}
+			o, e := s.overview(ctx, id)
+			if e != nil {
+				w.WriteHeader(404)
+				return
+			}
+			json.NewEncoder(w).Encode(o)
+			return
+		} else if strings.HasPrefix(path, "/specs/") {
 			id, parse := uuid.Parse(strings.TrimPrefix(path, "/specs/"))
 			if parse != nil {
 				w.WriteHeader(400)
@@ -77,14 +90,24 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		} else if path == "" {
 			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type FROM projects WHERE workspace_id=$1)t`, ws).Scan(&result)
 		} else {
-			id, parse := uuid.Parse(strings.TrimPrefix(path, "/"))
+			projectPath, docPath, detail := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+			id, parse := uuid.Parse(projectPath)
 			if parse != nil {
 				w.WriteHeader(400)
 				return
 			}
-			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.kind,t.title),'[]') FROM (SELECT d.id,d.title,d.kind,d.body,d.published,d.row_version,d.archived,
+			if !detail {
+				err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.kind,t.title),'[]') FROM (SELECT id,title,kind,published,row_version,archived FROM documents WHERE workspace_id=$1 AND project_id=$2)t`, ws, id).Scan(&result)
+			} else {
+				doc, invalid := uuid.Parse(docPath)
+				if invalid != nil {
+					w.WriteHeader(400)
+					return
+				}
+				err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.kind,t.title),'[]') FROM (SELECT d.id,d.title,d.kind,d.body,d.published,d.row_version,d.archived,
  (SELECT coalesce(json_agg(json_build_object('revision',v.revision,'body',v.body,'title',v.title,'note',v.change_note,'at',v.published_at,'sha256',v.body_sha256) ORDER BY v.revision DESC),'[]') FROM document_revisions v WHERE (v.workspace_id,v.project_id,v.document_id)=(d.workspace_id,d.project_id,d.id)) revisions
- FROM documents d WHERE d.workspace_id=$1 AND d.project_id=$2)t`, ws, id).Scan(&result)
+ FROM documents d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.id=$3)t`, ws, id, doc).Scan(&result)
+			}
 		}
 		if err != nil {
 			w.WriteHeader(503)
@@ -101,7 +124,13 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		return
 	}
 	var err error
-	if c.Action == "bind" || c.Action == "import" || c.Action == "annotate" {
+	if c.Action == "charter" {
+		err = s.adopt(ctx, owner, c)
+	} else if c.Action == "fact" {
+		err = s.recordFact(ctx, owner, c)
+	} else if c.Action == "sync" && c.ID != uuid.Nil {
+		err = s.reconcile(ctx, c)
+	} else if c.Action == "bind" || c.Action == "import" || c.Action == "annotate" {
 		err = s.writeChange(ctx, owner, c)
 	} else {
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
@@ -125,8 +154,11 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 					return db.ErrInvalidCommand
 				}
 				if c.Version == 0 {
-					_, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type) VALUES($1,$2,$3,$4,$5,$6)`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind)
-					return err
+					_, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind)
+					if err != nil {
+						return err
+					}
+					return tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND project_key=$3 AND name=$4 AND description=$5 AND default_ticket_type=$6 AND NOT archived", ws, c.Project, c.Key, c.Name, c.Description, c.Kind).Scan(&c.Project)
 				}
 				if c.Archived && c.Project == s.app.project {
 					return pgx.ErrNoRows

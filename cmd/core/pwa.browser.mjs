@@ -30,10 +30,55 @@ export async function testApp(browser, origin, password) {
   await page.getByText("Projects & documents").click();
   const panel = page.locator(".workspace-panel");
   await panel.getByText("＋ New project").click();
+  await panel.getByLabel("Start with one sentence").fill("Sample project");
+  assert.equal(await panel.getByLabel("Project key").inputValue(), "SP");
+  assert.equal(
+    await panel.getByLabel("Project name").inputValue(),
+    "Sample project",
+  );
   await panel.getByLabel("Project key").fill("demo");
   await panel.getByLabel("Project name").fill("Sample project");
   await panel.getByText("Save project").click();
   await panel.getByText("Archive project").waitFor();
+  await panel.getByText(/Import a merged PR/).waitFor();
+  const link = await panel.getByText("Export Markdown").getAttribute("href");
+  assert.equal(
+    await page.evaluate(async (path) => (await fetch(path)).text(), link),
+    "# Change Log\n",
+  );
+  if (process.env.WITCHUP_LIVE_PR72 === "yes") {
+    const changes = panel.locator(".project-changes");
+    await changes.getByLabel(/GitHub owner/).fill("zxy920319/Witchup-Hub");
+    await changes.getByRole("button", { name: "Connect", exact: true }).click();
+    for (let i = 0; i < 2; i++) {
+      await changes
+        .getByLabel("GitHub pull request")
+        .fill("https://github.com/zxy920319/Witchup-Hub/pull/72");
+      await changes
+        .getByRole("button", { name: "Import", exact: true })
+        .click();
+      await changes.locator("summary").filter({ hasText: "#72" }).waitFor();
+      await page.locator('.project-changes[aria-busy="false"]').waitFor();
+    }
+    const item = changes.locator("summary").filter({ hasText: "#72" });
+    assert.equal(await item.count(), 1);
+    await item.click();
+    await changes
+      .getByLabel("Context, verification or follow-up")
+      .fill("Continue with the recorded original.");
+    await changes.getByText("Append", { exact: true }).click();
+    await changes
+      .locator("pre")
+      .filter({ hasText: "Continue with the recorded original." })
+      .waitFor();
+    const md = await page.evaluate(
+      async (path) => (await fetch(path)).text(),
+      link,
+    );
+    assert.equal(md.split("### [PR #72]").length, 2);
+    assert.ok(md.includes("f9f0cbc4bdefa4c993e0a71bd4ebbac43c44b536"));
+    assert.ok(md.includes("Continue with the recorded original."));
+  }
   page.once("dialog", (d) => d.accept());
   await panel.getByText("Archive project").click();
   await panel.getByText("Restore project").waitFor();

@@ -156,12 +156,15 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		}
 		return save(path, p)
 	}
-	if len(args) != 1 {
+	if len(args) != 1 && action != "setup" {
 		return invalid
 	}
 	p, err := load(path)
 	if err != nil || p.Native != native {
 		return invalid
+	}
+	if action == "setup" {
+		return setupCommand(p, args, dir, stdout)
 	}
 	var in remote.Request
 	switch action {
@@ -175,7 +178,7 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 			return invalid
 		}
 		action = "status"
-	case "status":
+	case "status", "overview":
 	case "evidence", "context", "claim", "start", "report", "complete":
 		b, err := io.ReadAll(io.LimitReader(stdin, 4097))
 		if err != nil || len(b) > 4096 {

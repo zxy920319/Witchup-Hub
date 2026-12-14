@@ -52,6 +52,7 @@ type BoardPlan struct {
 	Prepared            bool
 }
 type BoardEdit struct {
+	Placement                    *Placement `json:",omitempty"`
 	Archived                     *bool      `json:",omitempty"`
 	Plan                         *BoardPlan `json:",omitempty"`
 	ID, Project, Request         uuid.UUID
@@ -146,6 +147,9 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 	if err != nil {
 		return Reply{}, nil, err
 	}
+	if e.Placement != nil {
+		return q.place(ctx, w, e)
+	}
 	base := map[string]json.RawMessage{}
 	arg := RemoteContextParams{WorkspaceID: w, ProjectID: e.Project, ID: e.ID}
 	current, err := q.LiveContext(ctx, arg)
@@ -221,6 +225,9 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 	}
 	if e.Rank != nil {
 		ticket["board_rank"], _ = json.Marshal(e.Rank)
+		if _, err = q.db.Exec(ctx, "UPDATE board_positions SET position=$4 WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3", w, e.Project, e.ID, *e.Rank); err != nil {
+			return Reply{}, nil, err
+		}
 	}
 	if e.State != "" {
 		ticket["board_state"], _ = json.Marshal(e.State)

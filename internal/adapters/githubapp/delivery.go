@@ -97,6 +97,20 @@ func LookupPublic(ctx context.Context, name string) (RepoInfo, error) {
 	}
 	return info, nil
 }
+func (a *App) Selected(id int64) bool { return a != nil && a.selected[id] }
+func (a *App) Lookup(ctx context.Context, id int64) (RepoInfo, error) {
+	var info RepoInfo
+	if !a.Selected(id) {
+		return info, ErrDenied
+	}
+	if err := a.get(ctx, id, "repositories/"+strconv.FormatInt(id, 10), &info); err != nil {
+		return info, err
+	}
+	if id != info.ID || !(repository.Remote{ID: id, FullName: info.FullName}).Valid() || !repository.ValidBranch(info.Branch) {
+		return RepoInfo{}, ErrInvalid
+	}
+	return info, nil
+}
 func (a *App) ReadPull(ctx context.Context, s PRSource) (Pull, error) {
 	var p Pull
 	if !s.Remote.Valid() || s.Number < 1 {
@@ -104,7 +118,7 @@ func (a *App) ReadPull(ctx context.Context, s PRSource) (Pull, error) {
 	}
 	path := fmt.Sprintf("repos/%s/pulls/%d", s.Remote.FullName, s.Number)
 	var err error
-	if a == nil {
+	if !a.Selected(s.Remote.ID) {
 		err = public(ctx, path, &p)
 	} else {
 		err = a.get(ctx, s.Remote.ID, path, &p)
