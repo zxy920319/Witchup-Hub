@@ -537,3 +537,7 @@ Board drag and keyboard moves send Placement with Anchor, After and Expected (or
 ### Supplemental references and decision recovery
 
 For accepted work, closure comparison permits a strict addition to reference IDs only when the rest of the verified snapshot is identical. Completion, integration, review and dependency checks still apply. The local closure event records before and after identities, added IDs and the reason. Active execution acknowledgement is unchanged. An uncertain direct owner decision is reconciled against the ticket, inspected signature, reason, current disposition and decision history. A retry reads first and retains the original operation.
+
+### Project repository settings (migration 00023)
+
+GET /app/board/workspace includes repository {URL, Branch, Version}. Send it as Repository on the owner project command together with the project Version. Omission preserves settings. An empty URL detaches the current provider. Branch defaults to main. Store an HTTPS or SSH clone address without credentials. A manual address does not verify GitHub access. Saving a different address suspends imports until an explicit matching bind. Changing only the branch keeps the verified repository and appends a binding revision. Reload after a conflict. Existing legacy addresses and binding history remain readable. Roll back application code with ingestion paused and retain the settings table, since dropping it can reactivate an older binding.

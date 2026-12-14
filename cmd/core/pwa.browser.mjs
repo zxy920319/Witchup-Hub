@@ -36,10 +36,30 @@ export async function testApp(browser, origin, password) {
     await panel.getByLabel("Project name").inputValue(),
     "Sample project",
   );
+  const address = panel.getByLabel("Primary repository URL"),
+    branch = panel.getByLabel("Integration branch");
+  await address.fill("https://github.com/zxy920319/Witchup-Hub.git");
+  await branch.fill("release/test");
   await panel.getByLabel("Project key").fill("demo");
   await panel.getByLabel("Project name").fill("Sample project");
   await panel.getByText("Save project").click();
   await panel.getByText("Archive project").waitFor();
+  await panel.getByText(/Import a merged PR/).waitFor();
+  assert.equal(await branch.inputValue(), "release/test");
+  assert.equal(
+    await address.inputValue(),
+    "https://github.com/zxy920319/Witchup-Hub.git",
+  );
+  await branch.fill("main");
+  await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        r.url().endsWith("/workspace") &&
+        r.ok(),
+    ),
+    panel.getByText("Save project").click(),
+  ]);
   await panel.getByText(/Import a merged PR/).waitFor();
   const link = await panel.getByText("Export Markdown").getAttribute("href");
   assert.equal(
