@@ -107,6 +107,10 @@ func (e BoardEdit) Valid() bool {
 // ApplyBoardEdit runs inside ExecuteOnce. Neither historical definitions nor
 // capture titles used for idempotent creation are updated.
 func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) (Reply, []Message, error) {
+	return q.applyBoardEdit(ctx, w, e, true)
+}
+
+func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, allowReopen bool) (Reply, []Message, error) {
 	var imported bool
 	var captureType string
 	{
@@ -124,7 +128,7 @@ func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) 
 			}
 		}
 		if e.Parent != nil {
-			if e.Create && e.State != "cancelled" && (e.Archived == nil || !*e.Archived) {
+			if allowReopen && e.Create && e.State != "cancelled" && (e.Archived == nil || !*e.Archived) {
 				// All changes roll back if parent validation or creation fails.
 				_, err := q.db.Exec(ctx, BoardView+`, REOPEN AS (WITH RECURSIVE chain(id) AS (SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links JOIN chain ON ticket_id=chain.id) SELECT id FROM chain)
  UPDATE ticket_work SET state='in_progress',row_version=row_version+1,session_id=NULL WHERE workspace_id=$1 AND project_id=$2 AND id IN(SELECT id FROM REOPEN) AND state='done'`, w, e.Project, *e.Parent)
