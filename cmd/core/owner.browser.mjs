@@ -58,6 +58,8 @@ try {
   await a.locator('#confirm').click();
   await device(a).getByRole('button',{name:'Grant access'}).click();
   assert.equal(await a.locator('input[name=scope]:checked').count(),1);
+  await a.locator('[name=codex_device]').check();
+  assert.equal(await a.locator('[name=hours]').isDisabled(),true);
   await a.locator('[value=claim]').check();
   await a.locator('#confirm').click();
   await a.locator('#reveal').waitFor();
@@ -66,6 +68,7 @@ try {
   assert.equal(await a.locator('#issued').evaluate(el=>el.value.length),0);
   await b.locator('#refresh').click();
   await device(b).getByText(/领取任务/).waitFor();
+  await device(b).getByText(/全部 Codex 对话.*直到撤销/).waitFor();
   assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   const shots = process.env.WITCHUP_TEST_SETTINGS_SHOTS;
   if (shots) {

@@ -234,7 +234,7 @@ func resumeCommand(args []string, dir, native string, w io.Writer) error {
 	} else if args[0] != "resume-link" || len(args) != 1 || native == "" {
 		return invalid
 	}
-	p, err := load(profilePath(dir, native))
+	p, err := threadProfile(dir, native)
 	if err != nil || p.Native != native {
 		return unsupported
 	}

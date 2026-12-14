@@ -23,10 +23,11 @@ type Grants struct {
 }
 
 type GrantRequest struct {
-	Project uuid.UUID         `json:"project_id"`
-	Session uuid.UUID         `json:"session_id"`
-	Scopes  []authority.Scope `json:"scopes"`
-	Expires time.Time         `json:"expires_at"`
+	CodexDevice bool              `json:"codex_device,omitempty"`
+	Project     uuid.UUID         `json:"project_id"`
+	Session     uuid.UUID         `json:"session_id"`
+	Scopes      []authority.Scope `json:"scopes"`
+	Expires     time.Time         `json:"expires_at"`
 }
 
 var ErrGrant = errors.New("invalid grant")
@@ -58,6 +59,9 @@ func (g Grants) Issue(ctx context.Context, owner uuid.UUID, in GrantRequest) (uu
 		seen[s] = true
 		scopes = append(scopes, string(s))
 	}
+	if in.CodexDevice && in.Expires.IsZero() {
+		in.Expires = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	}
 	if !seen[authority.Read] || !in.Expires.After(time.Now()) || in.Session == uuid.Nil || in.Project == uuid.Nil || g.Keys == nil {
 		return uuid.Nil, "", ErrGrant
 	}
@@ -74,8 +78,19 @@ func (g Grants) Issue(ctx context.Context, owner uuid.UUID, in GrantRequest) (uu
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO agent_grants(workspace_id,id,project_id,session_id,verifier,scopes,issued_by,expires_at)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, g.Workspace, id, in.Project, in.Session, digest[:], scopes, owner, in.Expires)
+		if in.CodexDevice {
+			var ok bool
+			if err = tx.QueryRow(ctx, `SELECT i.provider='codex' FROM collaboration_sessions s
+ JOIN agent_instances i ON (i.workspace_id,i.device_id,i.id)=(s.workspace_id,s.device_id,s.profile_id)
+ WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.id=$3`, g.Workspace, in.Project, in.Session).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return ErrGrant
+			}
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO agent_grants(workspace_id,id,project_id,session_id,verifier,scopes,issued_by,expires_at,codex_device)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, g.Workspace, id, in.Project, in.Session, digest[:], scopes, owner, in.Expires, in.CodexDevice)
 		if err != nil {
 			return err
 		}
@@ -109,7 +124,20 @@ func (g Grants) record(ctx context.Context, tx pgx.Tx, id, owner uuid.UUID, acti
 // Authorize checks one project-bound capability on every call, including retries.
 // Operations and their target IDs come from server routing, never a requested scope.
 func (g Grants) Authorize(ctx context.Context, token string, op authority.Operation) (authority.Identity, authority.Decision, error) {
+	id, decision, err := g.AuthorizeNative(ctx, token, op, "")
+	return id.Identity, decision, err
+}
+
+type SessionAccess struct {
+	authority.Identity
+	Shared bool
+}
+
+// Resolve a native thread only after checking the project and requested scope.
+// Session creation and the audit record commit together under the grant lock.
+func (g Grants) AuthorizeNative(ctx context.Context, token string, op authority.Operation, native string) (SessionAccess, authority.Decision, error) {
 	var identity authority.Identity
+	var shared bool
 	decision := authority.Unauthenticated
 	err := pgx.BeginFunc(ctx, g.Pool, func(tx pgx.Tx) error {
 		var grant uuid.UUID
@@ -120,15 +148,30 @@ func (g Grants) Authorize(ctx context.Context, token string, op authority.Operat
 		} else if !errors.Is(err, authority.ErrUnknownCredential) {
 			return err
 		}
-		return g.record(ctx, tx, grant, uuid.Nil, "authorize", op.Scope, decision)
+		var resolved *uuid.UUID
+		if decision == authority.Allowed && native != "" {
+			var sid uuid.UUID
+			sid, shared, err = g.resolveThread(ctx, tx, grant, native)
+			if errors.Is(err, pgx.ErrNoRows) {
+				decision = authority.Forbidden
+			} else if err != nil {
+				return err
+			} else {
+				identity.SessionID = sid.String()
+				resolved = &sid
+			}
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO agent_grant_audit(workspace_id,grant_id,action,scope,decision,resolved_session_id)
+ VALUES($1,NULLIF($2::uuid,$3),'authorize',$4,$5,$6)`, g.Workspace, grant, uuid.Nil, string(op.Scope), string(decision), resolved)
+		return err
 	})
 	if err != nil {
-		return authority.Identity{}, authority.Unauthenticated, err
+		return SessionAccess{}, authority.Unauthenticated, err
 	}
 	if decision != authority.Allowed {
-		return authority.Identity{}, decision, nil
+		return SessionAccess{}, decision, nil
 	}
-	return identity, decision, nil
+	return SessionAccess{identity, shared}, decision, nil
 }
 
 func (g Grants) lookup(ctx context.Context, tx pgx.Tx, token string) (authority.Identity, uuid.UUID, error) {
@@ -144,7 +187,7 @@ func (g Grants) lookup(ctx context.Context, tx pgx.Tx, token string) (authority.
 	var actor, project, session uuid.UUID
 	var scopes []string
 	err = tx.QueryRow(ctx, `SELECT g.id,s.actor_id,g.project_id,g.session_id,g.scopes,g.expires_at,
- g.revoked_at IS NOT NULL OR d.revoked_at IS NOT NULL OR s.ended_at IS NOT NULL OR g.expires_at<=clock_timestamp(), a.disabled
+ g.revoked_at IS NOT NULL OR d.revoked_at IS NOT NULL OR (NOT g.codex_device AND s.ended_at IS NOT NULL) OR g.expires_at<=clock_timestamp(), a.disabled
  FROM agent_grants g JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id)
  JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
  JOIN actors a ON (a.workspace_id,a.id)=(s.workspace_id,s.actor_id)

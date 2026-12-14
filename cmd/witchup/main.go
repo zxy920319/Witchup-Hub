@@ -120,6 +120,33 @@ func load(path string) (profile, error) {
 func profilePath(dir, native string) string {
 	return filepath.Join(dir, "Witchup", fmt.Sprintf("remote-%x.dpapi", sha256.Sum256([]byte(native))))
 }
+
+// A shared file is only written after Core confirms the Owner explicitly
+// granted device access. Keep explicit per-thread profiles authoritative.
+func devicePath(dir string) string { return filepath.Join(dir, "Witchup", "codex-device.dpapi") }
+func threadProfile(dir, native string) (profile, error) {
+	if native == "" || dir == "" {
+		return profile{}, invalid
+	}
+	path := profilePath(dir, native)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		p, e := load(path)
+		if e != nil || p.Native != native {
+			return profile{}, invalid
+		}
+		return p, nil
+	}
+	if id, err := uuid.Parse(native); err != nil || id == uuid.Nil || id.String() != native {
+		return profile{}, invalid
+	}
+	p, err := load(devicePath(dir))
+	if err != nil || p.Native != "" || p.Token == "" {
+		return profile{}, invalid
+	}
+	p.Native = native
+	return p, nil
+}
+
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) > 0 && (args[0] == "resume-link" || args[0] == "open-uri" || args[0] == "register-uri") {
 		return resumeCommand(args, dir, native, stdout)
@@ -159,7 +186,7 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 	if len(args) != 1 && action != "setup" {
 		return invalid
 	}
-	p, err := load(path)
+	p, err := threadProfile(dir, native)
 	if err != nil || p.Native != native {
 		return invalid
 	}
@@ -167,6 +194,7 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		return setupCommand(p, args, dir, stdout)
 	}
 	var in remote.Request
+	previousToken := p.Token
 	switch action {
 	case "login":
 		b, err := io.ReadAll(io.LimitReader(stdin, 71))
@@ -229,7 +257,20 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		return err
 	}
 	if args[0] == "login" {
-		if err = save(path, p); err != nil {
+		if out.CodexDevice {
+			// Move a successful device login out of the thread-specific config.
+			// Only discard the bootstrap file when it still matches this login.
+			shared := p
+			shared.Native = ""
+			if err = save(devicePath(dir), shared); err != nil {
+				return err
+			}
+			if current, e := load(path); e == nil && current.Token == previousToken && current.Native == native && current.Origin == p.Origin && current.Project == p.Project && bytes.Equal(current.Roots, p.Roots) {
+				if err = os.Remove(path); err != nil {
+					return err
+				}
+			}
+		} else if err = save(path, p); err != nil {
 			return err
 		}
 	}

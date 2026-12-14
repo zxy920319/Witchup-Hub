@@ -257,7 +257,7 @@ and session-bound X-CSRF-Token. Bearer credentials cannot call them.
 
 | Route | Request | Success |
 | --- | --- | --- |
-| /owner/grants | project_id, session_id, scopes array and expires_at (future RFC 3339) | 201 with public id and one-time token |
+| /owner/grants | project_id, session_id, scopes array, expires_at (future RFC 3339) or explicit codex_device mode | 201 with public id and one-time token |
 | /owner/grants/revoke | id of a grant | 204 |
 | /owner/devices/revoke | id of a registered execution device | 204 for all instances on that device |
 
@@ -288,15 +288,16 @@ after recovery. No credentials are imported from the legacy system.
 Build with `go build -o witchup.exe ./cmd/witchup`. Use a registered Codex
 session with CODEX_THREAD_ID supplied by its host. No Windows service or
 localhost bridge is used. Linux Core needs the HTTPS owner configuration,
-device keys, migration 00012, a project-bound grant and a stored ticket
+device keys, migrations through 00035, a project-bound grant and a stored ticket
 snapshot. Use a disposable project for initial verification.
 
 1. Run `witchup config https://core.example PROJECT_UUID`. Optionally append a
    trusted PEM CA path for private TLS. Reconfiguration replaces this native
    session's profile and clears its login. Redirects are refused.
 2. Pipe the newly issued grant from a protected source into `witchup login`
-   on stdin. The command verifies access before saving a per-session DPAPI
-   profile under the current user's configuration directory in Witchup.
+   on stdin. The command verifies access before saving a DPAPI profile in
+   the current Windows user's configuration directory. The default grant
+   remains limited to one conversation.
    Never put a token in arguments, environment variables or shell history.
 3. Use `witchup status` to recheck authorization. The remaining commands read
    one JSON object on stdin. All UUIDs are strings. Read context before writes.
@@ -394,8 +395,26 @@ separately. Refresh to see changes from another browser.
   Archived or unrelated projects return 404. Refresh before retrying an
   uncertain registration. Issuance and revocation use the WU-031 endpoints.
 
-No new migration. Rolling back the UI leaves existing enrollments and grants
-active. Revoke test devices before reverting a persistent environment.
+### Codex device authorization (migration 00035)
+
+Choose **All Codex chats on this device** when granting access, then configure
+and log in once. The owner API accepts `codex_device: true` only for Codex.
+Omitting expiry in this mode means until revoked (stored as 9999-12-31 UTC).
+The selected device, profile, checkout, project and scopes remain fixed.
+Existing session grants retain their original scope and lifetime.
+
+The CLI stores one default connection in `Witchup/codex-device.dpapi`.
+A later device login replaces this default. Explicit thread profiles take
+precedence. Each new CODEX_THREAD_ID resolves on first use to a distinct
+session. Repeated and concurrent requests for that thread reuse its session.
+An ended thread cannot rejoin. Ending one chat leaves other chats authorized.
+The audit log records the resolved session. Revoke the grant or device to
+stop future requests. Revoke shared grants before downgrading the schema.
+
+The token is a bearer credential. DPAPI protects local storage for the
+Windows user. Native thread IDs attribute work within this trusted client.
+They do not prove physical device possession or isolate malicious processes
+running as the same Windows user.
 
 ### Integration checks
 
