@@ -1,6 +1,13 @@
 import { t } from "./pwa-language";
 export const url = "/app/board";
-export type Project = { DefaultType?: string; ID: string; Name: string };
+export type Project = {
+  Category?: string;
+  Background?: string;
+  Dimming?: number;
+  DefaultType?: string;
+  ID: string;
+  Name: string;
+};
 export type Card = {
   Type?: string;
   WorkBranch?: string;

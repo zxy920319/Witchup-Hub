@@ -24,7 +24,7 @@ func (s *ownerServer) shell(w http.ResponseWriter, r *http.Request) bool {
 	if !ok || s.app == nil || r.Method != "GET" {
 		return false
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 	if file == "manifest.webmanifest" {
 		w.Header().Set("Content-Type", "application/manifest+json")
 	}

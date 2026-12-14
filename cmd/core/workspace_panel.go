@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
@@ -15,6 +16,8 @@ import (
 )
 
 type panelCommand struct {
+	Category, Background                                    string
+	Dimming                                                 int
 	Repository                                              *repoSetting
 	Action, Name, Key, Description, Body, Title, Kind, Note string
 	Project, ID                                             uuid.UUID
@@ -100,7 +103,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Disposition", "attachment; filename="+id.String())
 		} else if path == "" {
-			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'Strategy',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'Strategy',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 			if err == nil {
 				result, err = addGuidance(result)
 			}
@@ -181,15 +184,27 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
  SELECT $1,$2,$3,$4::bigint+1,$5,json_build_object('title',$6::text,'body',$7::text,'source','owner-board') WHERE $4=coalesce((SELECT max(revision) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND report->>'source'='owner-board'),0) RETURNING id`, ws, c.Project, c.ID, c.Version, owner, c.Title, c.Body).Scan(&c.ID)
 			}
 			if c.Action == "project" {
+				if utf8.RuneCountInString(c.Category) > 80 || strings.ContainsAny(c.Category, "\x00\r\n") || c.Dimming < 0 || c.Dimming > 90 || len(c.Background) > 1<<20 {
+					return db.ErrInvalidCommand
+				}
+				switch c.Background {
+				case "", "mist", "dusk", "forest":
+				default:
+					prefix, raw, ok := strings.Cut(c.Background, ",")
+					data, e := base64.StdEncoding.Strict().DecodeString(raw)
+					if !ok || e != nil || strings.ContainsAny(raw, "\r\n") || (prefix != "data:image/jpeg;base64" && prefix != "data:image/png;base64") || prefix != "data:"+http.DetectContentType(data)+";base64" {
+						return db.ErrInvalidCommand
+					}
+				}
 				if strings.TrimSpace(c.Name) == "" || !regexp.MustCompile("^[A-Z][A-Z0-9]{1,15}$").MatchString(c.Key) || (c.Kind != "general" && c.Kind != "code") {
 					return db.ErrInvalidCommand
 				}
 				if c.Version == 0 {
-					inserted, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind)
+					inserted, err := tx.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type,category,background,dimming) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING`, ws, c.Project, c.Key, c.Name, c.Description, c.Kind, c.Category, c.Background, c.Dimming)
 					if err != nil {
 						return err
 					}
-					if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND project_key=$3 AND name=$4 AND description=$5 AND default_ticket_type=$6 AND NOT archived", ws, c.Project, c.Key, c.Name, c.Description, c.Kind).Scan(&c.Project); err != nil {
+					if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND project_key=$3 AND name=$4 AND description=$5 AND default_ticket_type=$6 AND category=$7 AND background=$8 AND dimming=$9 AND NOT archived", ws, c.Project, c.Key, c.Name, c.Description, c.Kind, c.Category, c.Background, c.Dimming).Scan(&c.Project); err != nil {
 						return err
 					}
 					if inserted.RowsAffected() == 0 && c.Repository != nil {
@@ -203,7 +218,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				if c.Archived && c.Project == s.app.project {
 					return pgx.ErrNoRows
 				}
-				if err := tx.QueryRow(ctx, `UPDATE projects SET name=$4,description=$5,default_ticket_type=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived).Scan(&c.Project); err != nil {
+				if err := tx.QueryRow(ctx, `UPDATE projects SET name=$4,description=$5,default_ticket_type=$6,archived=$7,category=$8,background=$9,dimming=$10,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived, c.Category, c.Background, c.Dimming).Scan(&c.Project); err != nil {
 					return err
 				}
 				return saveSetting(ctx, tx, ws, owner, c)

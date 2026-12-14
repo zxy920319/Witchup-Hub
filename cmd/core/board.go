@@ -17,9 +17,11 @@ import (
 const boardPath = "/app/board"
 
 type boardProject struct {
-	DefaultType string
-	ID          uuid.UUID
-	Name        string
+	Category, Background string
+	Dimming              int
+	DefaultType          string
+	ID                   uuid.UUID
+	Name                 string
 }
 type boardCard struct {
 	Type, WorkBranch, TargetBranch         string
@@ -144,7 +146,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		return
 	}
 	if r.URL.Path == boardPath {
-		rows, err := pool.Query(ctx, `SELECT default_ticket_type,id,name FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id=$2 DESC,name,id`, workspace, s.app.project)
+		rows, err := pool.Query(ctx, `SELECT category,background,dimming,default_ticket_type,id,name FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id=$2 DESC,name,id`, workspace, s.app.project)
 		if err != nil {
 			w.WriteHeader(503)
 			return

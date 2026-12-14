@@ -7,6 +7,9 @@ import { publicationDiff } from "./document-model.js";
 import { t } from "./pwa-language";
 const base = "/app/board/workspace";
 type Project = {
+  category?: string;
+  background?: string;
+  dimming?: number;
   guidance?: { English: string; Chinese: string };
   repository: {
     URL: string;
@@ -202,6 +205,9 @@ export function WorkspacePanel({
         }
       : {
           Action: "project",
+          Category: p.category || "",
+          Background: p.background || "",
+          Dimming: p.dimming || 0,
           Repository: p.repository,
           Project: p.id,
           Key: p.project_key,
@@ -294,6 +300,7 @@ export function WorkspacePanel({
           {projects.map((x) => (
             <option key={x.id} value={x.id}>
               {x.archived ? "◌ " : ""}
+              {x.category ? x.category + " · " : ""}
               {x.project_key} · {x.name}
             </option>
           ))}
@@ -434,6 +441,80 @@ export function WorkspacePanel({
                   value={p.name}
                   onChange={(e) => {
                     select({ ...p, name: e.target.value });
+                    mark(true);
+                  }}
+                />
+              </label>
+              <label>
+                {t("Project category", "项目分类")}
+                <input
+                  value={p.category || ""}
+                  maxLength={80}
+                  onChange={(e) => {
+                    select({ ...p, category: e.target.value });
+                    mark(true);
+                  }}
+                />
+              </label>
+              <label>
+                {t("Board background", "看板背景")}
+                <select
+                  value={
+                    p.background?.startsWith("data:")
+                      ? "photo"
+                      : p.background || ""
+                  }
+                  onChange={(e) => {
+                    select({ ...p, background: e.target.value });
+                    mark(true);
+                  }}
+                >
+                  <option value="">{t("Default", "默认")}</option>
+                  <option value="mist">{t("Mist", "薄雾")}</option>
+                  <option value="forest">{t("Forest", "森林")}</option>
+                  <option value="dusk">{t("Dusk", "黄昏")}</option>
+                  {p.background?.startsWith("data:") && (
+                    <option value="photo">{t("Photo", "照片")}</option>
+                  )}
+                </select>
+              </label>
+              <label>
+                {t(
+                  "Background photo · PNG or JPEG up to 760 KiB",
+                  "背景照片 · PNG 或 JPEG，上限 760 KiB",
+                )}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (file.size > 760 * 1024) {
+                      warn(t("Photo too large", "照片过大"));
+                      return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      select((old) =>
+                        old?.id === p.id
+                          ? { ...old, background: String(reader.result) }
+                          : old,
+                      );
+                      mark(true);
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+              <label>
+                {t("Dimming", "暗度")} · {p.dimming || 0}%
+                <input
+                  type="range"
+                  min="0"
+                  max="90"
+                  value={p.dimming || 0}
+                  onChange={(e) => {
+                    select({ ...p, dimming: Number(e.target.value) });
                     mark(true);
                   }}
                 />

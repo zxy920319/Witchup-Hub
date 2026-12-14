@@ -44,18 +44,27 @@ export async function testApp(browser, origin, password) {
   const aliases=panel.getByLabel(/Repository aliases/), strategy=panel.getByLabel("Preferred merge method");
   await aliases.fill("hub, legacy");
   await strategy.selectOption("squash");
+  await panel.getByLabel("Project category").fill("Research");
+  await panel.getByLabel("Board background").selectOption("forest");
+  await panel.getByLabel(/Dimming/).fill("25");
   await panel.getByLabel("Project key").fill("demo");
   await panel.getByLabel("Project name").fill("Sample project");
   await panel.getByText("Save project").click();
   await panel.getByText("Archive project").waitFor();
   await panel.getByText(/Import a merged PR/).waitFor();
   assert.equal(await branch.inputValue(), "release/test");
+  assert.equal(await panel.getByLabel("Project category").inputValue(),"Research");
+  assert.equal(await panel.getByLabel("Board background").inputValue(),"forest");
+  assert.equal(await panel.getByLabel(/Dimming/).inputValue(),"25");
   assert.equal(await aliases.inputValue(),"hub, legacy");
   assert.equal(await strategy.inputValue(),"squash");
   assert.equal(
     await address.inputValue(),
     "https://github.com/zxy920319/Witchup-Hub.git",
   );
+  const pixel="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  await panel.getByLabel(/Background photo/).setInputFiles({name:"test.png",mimeType:"image/png",buffer:Buffer.from(pixel,"base64")});
+  await panel.getByLabel("Board background").locator("option[value=photo]").waitFor({state:"attached"});
   await branch.fill("main");
   await Promise.all([
     page.waitForResponse(
@@ -67,6 +76,9 @@ export async function testApp(browser, origin, password) {
     panel.getByText("Save project").click(),
   ]);
   await panel.getByText(/Import a merged PR/).waitFor();
+  const savedPhoto=await page.evaluate(async ()=>(await (await fetch("/app/board/workspace")).json()).find(p=>p.category==="Research").background);
+  assert.equal(savedPhoto,"data:image/png;base64,"+pixel);
+  await page.evaluate(async src=>{const img=new Image();img.src=src;await img.decode()},savedPhoto);
   const resourcesPanel=panel.getByText("Resources, tools and follow-ups");
   await resourcesPanel.click();
   await panel.getByLabel("Record type").selectOption("attachment");

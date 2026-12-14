@@ -3,8 +3,8 @@ import "./owner-board.css";
 import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
-import {Devices} from "./vault";
-import {VaultTask} from "./vault-task";
+import { Devices } from "./vault";
+import { VaultTask } from "./vault-task";
 import mark from "./assets/witchup.svg?raw";
 import { stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
@@ -402,7 +402,19 @@ export function OwnerBoard({
   const input = useRef<HTMLInputElement>(null),
     finder = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
-  const projectName = projects.find((p) => p.ID === project)?.Name;
+  const activeProject = projects.find((p) => p.ID === project);
+  const projectName = activeProject?.Name;
+  const bg = activeProject?.Background || "";
+  const picture = bg.startsWith("data:image/")
+    ? 'url("' + bg + '")'
+    : (
+        {
+          mist: "linear-gradient(130deg,#d9e7f2,#eeeaf6)",
+          dusk: "linear-gradient(130deg,#ffdfbe,#ecbdc8)",
+          forest: "linear-gradient(130deg,#d7e6d3,#aecfc8)",
+        } as Record<string, string>
+      )[bg];
+  const shade = "rgba(0,0,0," + (activeProject?.Dimming || 0) / 100 + ")";
   useEffect(() => {
     const old = document.title;
     document.title =
@@ -824,17 +836,41 @@ export function OwnerBoard({
         {c.Archived && <span>{t("Archived", "已归档")}</span>}
         {!!kids.length && (
           <span>
-            {t("Ended", "已结束")} {kids.filter(k=>["done","cancelled"].includes(k.State)).length}/{kids.length}
-            {" · "}{t("Completed","成功完成")} {kids.filter(k=>k.State==="done").length}
-            {" · "}{t("Cancelled","取消")} {kids.filter(k=>k.State==="cancelled"&&!k.ClosedAsIs).length}
-            {" · "}{t("Closed as-is","按现状关闭")} {kids.filter(k=>k.ClosedAsIs).length}
+            {t("Ended", "已结束")}{" "}
+            {kids.filter((k) => ["done", "cancelled"].includes(k.State)).length}
+            /{kids.length}
+            {" · "}
+            {t("Completed", "成功完成")}{" "}
+            {kids.filter((k) => k.State === "done").length}
+            {" · "}
+            {t("Cancelled", "取消")}{" "}
+            {
+              kids.filter((k) => k.State === "cancelled" && !k.ClosedAsIs)
+                .length
+            }
+            {" · "}
+            {t("Closed as-is", "按现状关闭")}{" "}
+            {kids.filter((k) => k.ClosedAsIs).length}
           </span>
         )}
       </span>
     );
   }
   return (
-    <div className="project-board" data-dense={dense}>
+    <div
+      className="project-board"
+      data-dense={dense}
+      style={
+        picture
+          ? {
+              backgroundImage:
+                "linear-gradient(" + shade + "," + shade + ")," + picture,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }
+          : undefined
+      }
+    >
       <aside className="rail">
         <div className="brand">{logo("rail")}witchup</div>
         <div className="rail-content">
@@ -900,6 +936,7 @@ export function OwnerBoard({
               )}
               {projects.map((p) => (
                 <option key={p.ID} value={p.ID}>
+                  {p.Category ? p.Category + " · " : ""}
                   {p.Name}
                 </option>
               ))}
@@ -1091,7 +1128,9 @@ export function OwnerBoard({
               ＋ {t("Add task", "添加任务")}
             </button>
           </div>
-          {project && !offline && <Devices key={project} csrf={csrf} project={project}/>}
+          {project && !offline && (
+            <Devices key={project} csrf={csrf} project={project} />
+          )}
           {offline && (
             <p role="status">
               {t(
@@ -1509,7 +1548,15 @@ export function OwnerBoard({
               {draft ? t("New task", "新建任务") : current.Title}
             </h1>
             {meta(current)}
-            {!editing && !current.Archived && <VaultTask key={current.ID} csrf={csrf} project={project} task={current.ID} title={current.Title}/>}
+            {!editing && !current.Archived && (
+              <VaultTask
+                key={current.ID}
+                csrf={csrf}
+                project={project}
+                task={current.ID}
+                title={current.Title}
+              />
+            )}
             {editing ? (
               <EditTicket
                 key={current.ID}
@@ -1679,7 +1726,13 @@ export function OwnerBoard({
                 <p>{current.Reason}</p>
               </section>
             )}
-            {!draft && current.Type==="code" && <p>{t("Code","代码")} · {current.WorkBranch||"…"} → {current.TargetBranch||t("Project integration branch","项目整合分支")}</p>}
+            {!draft && current.Type === "code" && (
+              <p>
+                {t("Code", "代码")} · {current.WorkBranch || "…"} →{" "}
+                {current.TargetBranch ||
+                  t("Project integration branch", "项目整合分支")}
+              </p>
+            )}
             {!draft && current.Native && (
               <p>
                 {current.Prepared
@@ -1798,7 +1851,10 @@ export function OwnerBoard({
                 <section className="detail-review">
                   <p>
                     {current.Manual
-                      ? t("Review requested · AI may close", "已记录本人验收意愿，AI 仍可关闭")
+                      ? t(
+                          "Review requested · AI may close",
+                          "已记录本人验收意愿，AI 仍可关闭",
+                        )
                       : current.Criteria.length
                         ? t(
                             "Check parent criteria once children finish",
