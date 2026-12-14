@@ -195,9 +195,9 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
  coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
  AND ex.state='active' ORDER BY pr.recorded_at DESC LIMIT 1),''),
- w.row_version, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),coalesce((ed.ticket->>'board_rank')::bigint,0),coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false)
+ w.row_version, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),`+db.EffectiveRank+`,coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false)
  FROM ticket_work w JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
- LEFT JOIN edits ed ON ed.ticket_id=w.id
+ LEFT JOIN edits ed ON ed.ticket_id=w.id `+db.PositionJoin+`
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
  AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(w.workspace_id,w.project_id,w.session_id)
@@ -211,7 +211,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
  LEFT JOIN board_links l ON l.workspace_id=w.workspace_id AND l.project_id=w.project_id AND l.ticket_id=w.id
  LEFT JOIN owner_captures c ON c.workspace_id=w.workspace_id AND c.project_id=w.project_id AND c.id=w.id
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND NOT p.archived AND ($3::uuid IS NULL OR w.id=$3)
- ORDER BY coalesce((ed.ticket->>'board_rank')::bigint,0),c.created_at DESC NULLS LAST,r.ordinal,w.id`, workspace, project, ticket)
+ ORDER BY `+db.PositionOrder, workspace, project, ticket)
 	if err != nil {
 		w.WriteHeader(503)
 		return

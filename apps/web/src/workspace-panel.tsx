@@ -1,3 +1,4 @@
+import { suggestProject } from "./project-setup";
 import { ProjectChanges } from "./project-changes";
 import { useEffect, useRef, useState } from "react";
 import { publicationDiff } from "./document-model.js";
@@ -124,7 +125,11 @@ export function WorkspacePanel({
       list(rows);
       select(next);
       show(data);
-      open(data.find((x) => x.id === doc));
+      open(
+        doc && next && data.some((x) => x.id === doc)
+          ? (await read<Doc[]>("/" + next.id + "/" + doc))[0]
+          : undefined,
+      );
       mark(false);
       change("");
       compare(0);
@@ -286,7 +291,38 @@ export function WorkspacePanel({
         {p &&
           (!d ? (
             <>
-              {p.row_version > 0 && (
+              {!p.row_version && (
+                <label>
+                  {t("Start with one sentence", "用一句话介绍你的想法")}
+                  <textarea
+                    value={p.description}
+                    onChange={(e) => {
+                      const idea = e.target.value,
+                        keys = projects.map((x) => x.project_key),
+                        old = suggestProject(p.description, keys),
+                        next = suggestProject(idea, keys);
+                      select({
+                        ...p,
+                        description: idea,
+                        name:
+                          !p.name || p.name === old.name ? next.name : p.name,
+                        project_key:
+                          !p.project_key || p.project_key === old.key
+                            ? next.key
+                            : p.project_key,
+                      });
+                      mark(true);
+                    }}
+                  />
+                </label>
+              )}
+              {!!p.row_version && (
+                <>
+                  <h3>{p.name}</h3>
+                  <p>{p.description || t("Goal not recorded", "目标未记录")}</p>
+                </>
+              )}
+              {!!p.row_version && (
                 <ProjectChanges
                   key={p.id}
                   project={p.id}
@@ -319,16 +355,18 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
-              <label>
-                {t("Description", "描述")}
-                <textarea
-                  value={p.description}
-                  onChange={(e) => {
-                    select({ ...p, description: e.target.value });
-                    mark(true);
-                  }}
-                />
-              </label>
+              {!!p.row_version && (
+                <label>
+                  {t("Description", "描述")}
+                  <textarea
+                    value={p.description}
+                    onChange={(e) => {
+                      select({ ...p, description: e.target.value });
+                      mark(true);
+                    }}
+                  />
+                </label>
+              )}
               <label>
                 {t("Default type", "默认类型")}
                 <select
@@ -568,7 +606,21 @@ export function WorkspacePanel({
                     <button
                       key={doc.id}
                       disabled={dirty}
-                      onClick={() => choose(doc)}
+                      onClick={async () => {
+                        if (busy) return;
+                        wait(true);
+                        try {
+                          const [detail] = await read<Doc[]>(
+                            "/" + p.id + "/" + doc.id,
+                          );
+                          if (!detail) throw Error();
+                          choose(detail);
+                        } catch {
+                          warn(t("Could not load document", "文档读取失败"));
+                        } finally {
+                          wait(false);
+                        }
+                      }}
                     >
                       {doc.archived ? "◌ " : ""}
                       {doc.title || "Instructions"} ·{" "}

@@ -1,3 +1,4 @@
+import {clearBoardDrafts} from "./board-drafts";
 import "./calendar.css";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -437,8 +438,7 @@ function Calendar() {
     keep(null);
   }
   async function endSession() {
-    sessionStorage.removeItem("witchup-board-draft");
-    sessionStorage.removeItem("witchup-editor");
+    clearBoardDrafts();
     discard();
     if ("caches" in window) await caches.delete("witchup-shell-v1");
     location.replace("/owner/");

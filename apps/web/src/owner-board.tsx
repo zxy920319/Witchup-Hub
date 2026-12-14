@@ -123,14 +123,7 @@ const columns = [
   ["done", "cancelled"],
 ];
 
-function readSession(key: string, sessionID: string) {
-  try {
-    const item = JSON.parse(sessionStorage.getItem(key) || "null");
-    if (item?.sessionID === sessionID) return item;
-    sessionStorage.removeItem(key);
-  } catch {}
-  return null;
-}
+import { draftKey, readSession, creations } from "./board-drafts";
 export function OwnerBoard({
   sessionID,
   csrf,
@@ -144,12 +137,16 @@ export function OwnerBoard({
 }) {
   const [projects, list] = useState<Project[]>([]);
   const [project, select] = useState("");
-  const last = useRef(readSession("witchup-board-draft", sessionID));
   const initial = useRef(new URLSearchParams(location.hash.split("?")[1]));
   const [requested, choose] = useState(() => {
     const id = initial.current.get("project") || "";
     return /^[0-9a-f-]{36}$/i.test(id) ? id : "";
   });
+  const quick = draftKey(sessionID, project, "quick");
+  const last = useRef(
+    readSession(draftKey(sessionID, requested, "quick"), sessionID) ??
+      readSession("witchup-board-draft", sessionID),
+  );
   const [state, setState] = useState(
     Object.hasOwn(labels, initial.current.get("state") || "")
       ? initial.current.get("state") || ""
@@ -161,10 +158,10 @@ export function OwnerBoard({
   const [outline, tree] = useState(initial.current.has("tree"));
   const [dense, compact] = useState(initial.current.has("compact"));
   const [fold, collapse] = useState<string[]>([]);
-  function create(parent: string | null) {
+  function create(parent: string | null, id = crypto.randomUUID() as string) {
     toggle(false);
     const next: Card = {
-      ID: crypto.randomUUID(),
+      ID: id,
       Parent: parent,
       Title: "",
       Description: "",
@@ -222,7 +219,7 @@ export function OwnerBoard({
     try {
       if (title)
         sessionStorage.setItem(
-          "witchup-board-draft",
+          quick,
           JSON.stringify({
             sessionID,
             project,
@@ -230,10 +227,8 @@ export function OwnerBoard({
             pending: pending.current,
           }),
         );
-      else if (
-        readSession("witchup-board-draft", sessionID)?.project === project
-      )
-        sessionStorage.removeItem("witchup-board-draft");
+      else if (readSession(quick, sessionID)?.project === project)
+        sessionStorage.removeItem(quick);
     } catch {
       notify(
         t(
@@ -708,7 +703,9 @@ export function OwnerBoard({
       source === target
     )
       return;
-    const rank = target.Rank + direction;
+    const expected = cards
+      .filter((x) => x.Parent === source.Parent && x.State === source.State)
+      .map((x) => x.ID);
     lock(true);
     try {
       const response = await fetch(url + "/edit", {
@@ -725,7 +722,11 @@ export function OwnerBoard({
           Description: source.Description,
           Priority: source.Priority,
           Tags: source.Tags,
-          Rank: rank,
+          Placement: {
+            Anchor: target.ID,
+            After: direction > 0,
+            Expected: expected,
+          },
         }),
       });
       if (response.status !== 204) throw Error();
@@ -980,6 +981,16 @@ export function OwnerBoard({
                 >
                   {t("New task with details", "完整新建任务")}
                 </button>
+                {creations(sessionID, project).map((item) => (
+                  <button
+                    key={item.id}
+                    disabled={busy || !!title}
+                    onClick={() => create(item.parent || null, item.id)}
+                  >
+                    {t("Resume draft", "继续草稿")} ·{" "}
+                    {item.title || item.id.slice(0, 8)}
+                  </button>
+                ))}
                 <select
                   aria-label={t("Status", "状态")}
                   value={state}
@@ -1421,7 +1432,13 @@ export function OwnerBoard({
                                   return;
                                 e.preventDefault();
                                 const step = e.key === "ArrowUp" ? -1 : 1;
-                                const target = lane[index + step];
+                                const siblings = lane.filter(
+                                  (x) =>
+                                    x.Parent === c.Parent &&
+                                    x.State === c.State,
+                                );
+                                const target =
+                                  siblings[siblings.indexOf(c) + step];
                                 if (target) void reorder(c, target, step);
                               }}
                               aria-label={[
@@ -1801,13 +1818,19 @@ function EditTicket({
     [message, notify] = useState(""),
     [pending, keep] = useState("");
   const locked = busy || !!pending;
+  const editorKey = draftKey(
+    sessionID,
+    project,
+    creating ? "create" : "edit",
+    card.ID,
+  );
   const restored = useRef(false);
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
-    const saved = readSession("witchup-editor", sessionID);
+    const saved = readSession(editorKey, sessionID);
     if (saved?.project !== project || saved.id !== card.ID) return;
-    if (saved.version !== card.Version) {
+    if (saved.version !== card.Version && !saved.pending) {
       notify(
         t(
           "A newer version exists. Your draft is available below.",
@@ -1836,13 +1859,11 @@ function EditTicket({
       t("Draft restored. Check before saving.", "已恢复草稿，请核对后保存。"),
     );
   }, []);
-  const [prior, showPrior] = useState(() =>
-    readSession("witchup-editor", sessionID),
-  );
-  function stash() {
+  const [prior, showPrior] = useState(() => readSession(editorKey, sessionID));
+  function stash(request = pending) {
     try {
       sessionStorage.setItem(
-        "witchup-editor",
+        editorKey,
         JSON.stringify({
           sessionID,
           project,
@@ -1863,7 +1884,7 @@ function EditTicket({
           prepared,
           refs,
           deps,
-          pending,
+          pending: request,
         }),
       );
     } catch {
@@ -1873,7 +1894,7 @@ function EditTicket({
     }
   }
   useEffect(() => {
-    if (creating) return;
+    if (!restored.current) return;
     if (prior?.id === card.ID && prior.version !== card.Version) return;
     if (
       archived !== card.Archived ||
@@ -1890,8 +1911,8 @@ function EditTicket({
       resources !== (card.Resources || "") ||
       tools !== (card.Tools || "") ||
       prepared !== !!card.Prepared ||
-      refs.join() !== card.Specs?.join() ||
-      deps.join() !== card.Dependencies?.join()
+      refs.join() !== (card.Specs || []).join() ||
+      deps.join() !== (card.Dependencies || []).join()
     )
       stash();
   }, [
@@ -1914,8 +1935,8 @@ function EditTicket({
     prior,
   ]);
   function clearDraft() {
-    if (readSession("witchup-editor", sessionID)?.id === card.ID)
-      sessionStorage.removeItem("witchup-editor");
+    if (readSession(editorKey, sessionID)?.id === card.ID)
+      sessionStorage.removeItem(editorKey);
   }
   useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => {
@@ -1949,7 +1970,7 @@ function EditTicket({
         Create: creating,
         Archived: archived,
         Due: due,
-        Rank: rank,
+        ...(rank !== card.Rank ? { Rank: rank } : {}),
         State: state,
         ...(creating || parent !== (card.Parent || "")
           ? { Move: true, Parent: parent || null }
@@ -1965,6 +1986,7 @@ function EditTicket({
           .map((v) => v.trim())
           .filter(Boolean),
       });
+    stash(body);
     keep(body);
     setBusy(true);
     notify("");

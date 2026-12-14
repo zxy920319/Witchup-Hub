@@ -126,6 +126,22 @@ func TestDeliveryPostgres(t *testing.T) {
 	must(server.writeChange(ctx, owner, note))
 	cmd.ID = uuid.New()
 	must(server.importChange(ctx, owner, cmd, reader))
+	event := uuid.New()
+	src, err := githubapp.ParsePR(link, 1478474222)
+	must(err)
+	if server.ingest(ctx, event, src, denied) == nil {
+		t.Fatal("delivery lost on revoked access")
+	}
+	must(server.ingest(ctx, event, src, reader))
+	must(server.ingest(ctx, event, src, denied))
+	bad := src
+	bad.Remote.ID++
+	must(server.ingest(ctx, uuid.New(), bad, denied))
+	var outcome string
+	must(pool.QueryRow(ctx, "SELECT outcome FROM delivery_inbox WHERE github_id=$1", bad.Remote.ID).Scan(&outcome))
+	if outcome != "unmapped" {
+		t.Fatal(outcome)
+	}
 	md := get("md")
 	if strings.Count(md, "Follow-up") != 1 || strings.Count(md, "### [PR #72]") != 1 || !strings.Contains(md, pull.Title) {
 		t.Fatal(md)
@@ -156,6 +172,51 @@ func TestDeliveryPostgres(t *testing.T) {
 	must(pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE workspace_id=$1", ws).Scan(&count))
 	if count != 1 {
 		t.Fatal("capture replay")
+	}
+	for i := 0; i < 2; i++ {
+		raw, _ := json.Marshal(map[string]any{"ID": uuid.New(), "Project": p, "Title": "Another"})
+		r := httptest.NewRequest("POST", boardPath, strings.NewReader(string(raw)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.board(w, r, owner)
+		if w.Code != 204 {
+			t.Fatal(w.Code)
+		}
+	}
+	list := func() []uuid.UUID {
+		r := httptest.NewRequest("GET", boardPath+"/"+p.String(), nil)
+		w := httptest.NewRecorder()
+		server.board(w, r, owner)
+		if w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+		var items []struct{ ID uuid.UUID }
+		must(json.Unmarshal(w.Body.Bytes(), &items))
+		var order []uuid.UUID
+		for _, it := range items {
+			order = append(order, it.ID)
+		}
+		return order
+	}
+	ids := list()
+	move := func(request uuid.UUID) int {
+		raw, _ := json.Marshal(db.BoardEdit{ID: ids[2], Request: request, Version: 1, Project: p, Title: "Another", Tags: []string{}, Placement: &db.Placement{Expected: ids, Anchor: ids[1]}})
+		r := httptest.NewRequest("POST", boardPath+"/edit", strings.NewReader(string(raw)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.board(w, r, owner)
+		return w.Code
+	}
+	req := uuid.New()
+	if code := move(req); code != 204 {
+		t.Fatal("move", code)
+	}
+	if move(req) != 204 || move(uuid.New()) != 409 {
+		t.Fatal("move replay/conflict")
+	}
+	after := list()
+	if after[0] != ids[0] || after[1] != ids[2] || after[2] != ids[1] {
+		t.Fatal(ids, after)
 	}
 	_, err = provider.DownTo(ctx, 18)
 	must(err)

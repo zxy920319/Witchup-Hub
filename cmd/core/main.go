@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -101,6 +102,16 @@ func run(ctx context.Context, addr string) error {
 				return errors.New("invalid calendar project")
 			}
 			owner.app = &installedCalendar{root: "/web/calendar", project: id}
+		}
+		if path := os.Getenv("WITCHUP_GITHUB_WEBHOOK_SECRET_FILE"); path != "" {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return errors.New("cannot load GitHub webhook key")
+			}
+			owner.hookKey = bytes.TrimSpace(raw)
+			if len(owner.hookKey) < 32 {
+				return errors.New("invalid GitHub webhook key")
+			}
 		}
 		if path := os.Getenv("WITCHUP_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)

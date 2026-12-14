@@ -111,6 +111,11 @@ export function ProjectChanges({
         </a>
       </header>
       {repo && <small>GitHub · {repo}</small>}
+      {repo && !archived && (
+        <button disabled={busy} onClick={() => void save("sync", "")}>
+          {t("Reconcile recent merges", "核对最近合并")}
+        </button>
+      )}
       {!archived && (
         <form
           onSubmit={(e) => {

@@ -39,6 +39,7 @@ var ownerHTML []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	hookKey      []byte
 	tailnet      *tailnetOwner
 	app          *installedCalendar
 	keys         db.DeviceKeys
@@ -124,7 +125,7 @@ func (s *ownerServer) trusted(r *http.Request) bool {
 	if r.Host != s.host || r.URL.IsAbs() || r.URL.RawQuery != "" {
 		return false
 	}
-	if len(r.Header.Values("Origin")) != 0 || r.Method != "GET" {
+	if len(r.Header.Values("Origin")) != 0 || (r.Method != "GET" && r.URL.Path != "/hooks/github") {
 		if !single(r, "Origin", s.origin) {
 			return false
 		}
@@ -229,6 +230,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.tailnet != nil && !s.tailnet.allows(r) {
 		w.WriteHeader(403)
+		return
+	}
+	if r.URL.Path == "/hooks/github" {
+		s.githubEvent(w, r)
 		return
 	}
 	if s.shell(w, r) {

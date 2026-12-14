@@ -92,6 +92,9 @@ func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panel
 			return db.ErrInvalidCommand
 		}
 		pr, err = read(ctx, src)
+		if owner == uuid.Nil && err != nil {
+			return err
+		}
 		if err != nil && (!strings.EqualFold(name, src.Remote.FullName) || errors.Is(err, githubapp.ErrInvalid)) {
 			return db.ErrInvalidCommand
 		}
