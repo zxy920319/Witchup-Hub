@@ -32,7 +32,7 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 	if r.State == "in_progress" {
 		var pinned string
 		err = q.db.QueryRow(ctx, `SELECT s.canonical_json FROM executions e JOIN context_snapshots s
- ON (s.workspace_id,s.project_id,s.ticket_id,s.id)=(e.workspace_id,e.project_id,e.ticket_id,e.snapshot_id)
+ ON (s.workspace_id,s.project_id,s.ticket_id,s.id)=(e.workspace_id,e.project_id,e.ticket_id,coalesce((SELECT acknowledged FROM run_events WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND execution_id=e.id AND acknowledged IS NOT NULL ORDER BY version DESC LIMIT 1),e.snapshot_id))
  WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$3 AND e.state='active'`, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&pinned)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return r, err
@@ -147,12 +147,16 @@ func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, cur
 	if err != nil {
 		return err
 	}
+	initial, err := q.CheckRun(ctx, a, sid, run, current.SnapshotID)
+	if err != nil {
+		return err
+	}
 	var ok bool
 	err = q.db.QueryRow(ctx, `SELECT true FROM ticket_work t JOIN executions e USING(workspace_id,project_id)
  WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$4
  AND e.ticket_id=t.id AND e.id=$5 AND e.snapshot_id=$6 AND e.session_id=$7 AND e.state='active'
  AND t.session_id=e.session_id AND t.assignment_epoch=e.assignment_epoch AND t.state='in_progress'
- FOR UPDATE OF t,e`, a.WorkspaceID, a.ProjectID, a.ID, current.RowVersion, run, current.SnapshotID, sid).Scan(&ok)
+ FOR UPDATE OF t,e`, a.WorkspaceID, a.ProjectID, a.ID, current.RowVersion, run, initial, sid).Scan(&ok)
 	if err != nil {
 		return err
 	}

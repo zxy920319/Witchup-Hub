@@ -15,6 +15,8 @@ type Merge struct {
 	Result string `json:"result"`
 }
 type Request struct {
+	Target    string            `json:"target_branch,omitempty"`
+	Recipient uuid.UUID         `json:"recipient_session_id,omitempty"`
 	Merges    []Merge           `json:"merges,omitempty"`
 	Evidence  map[string]string `json:"evidence,omitempty"`
 	Project   uuid.UUID         `json:"project_id"`

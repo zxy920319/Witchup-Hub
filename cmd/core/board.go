@@ -173,12 +173,13 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		ticket = &id
 	}
 	// Read state from Core, using the immutable archive for source metadata only.
-	rows, err := pool.Query(ctx, db.BoardView+` SELECT coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),coalesce(ed.ticket->>'work_branch',r.record->>'work_branch',''),coalesce(ed.ticket->>'target_branch',''),coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'definition'->>'board_tools',''),c.id IS NOT NULL,coalesce((ed.ticket->>'prepared')::boolean,false),
+	rows, err := pool.Query(ctx, db.BoardView+` SELECT coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),coalesce(ed.ticket->>'work_branch',r.record->>'work_branch',''),coalesce((SELECT target FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND target IS NOT NULL ORDER BY version DESC LIMIT 1),ed.ticket->>'target_branch',''),coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'definition'->>'board_tools',''),c.id IS NOT NULL,coalesce((ed.ticket->>'prepared')::boolean,false),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'spec_ids')::text,'null')::json,'[]'::json))),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
  SELECT line FROM (
- SELECT ex.started_at AS at,concat_ws(' · ',ex.started_at,ai.provider,ex.state,ex.id) AS line FROM executions ex
+ SELECT recorded_at AS at,concat_ws(' · ',recorded_at,kind,session_id,reason,nullif(previous_target,''),target,recipient,acknowledged) AS line FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
+ UNION ALL SELECT ex.started_at AS at,concat_ws(' · ',ex.started_at,ai.provider,ex.state,ex.id) AS line FROM executions ex
  JOIN collaboration_sessions cs ON (cs.workspace_id,cs.project_id,cs.id)=(ex.workspace_id,ex.project_id,ex.session_id)
  LEFT JOIN agent_instances ai ON ai.workspace_id=cs.workspace_id AND ai.actor_id=cs.actor_id
  WHERE (ex.workspace_id,ex.project_id,ex.ticket_id)=(w.workspace_id,w.project_id,w.id)

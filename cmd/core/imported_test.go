@@ -105,7 +105,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		return token
 	}
-	token := issue(authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete)
+	token := issue(authority.Read, authority.PlanWrite, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete)
 	reader := issue(authority.Read)
 	send := func(op, key string, in remote.Request, want int) remote.Response {
 		t.Helper()
@@ -245,7 +245,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	scopeRead(false)
 	must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error { return db.StopAsIs(ctx, tx, w, p, next, reviewer, start.Version, "") }))
 	scopeRead(true)
-	testCodeTicket(t, ctx, h, reviewer, p, send, token)
+	testCodeTicket(t, ctx, h, reviewer, p, send, token, owner)
 	var passed, total int
 	must(h.store.Pool.QueryRow(ctx, `SELECT count(ac->>'evidence'),count(*) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(criteria) ac WHERE st.ticket_id=$1`, next).Scan(&passed, &total))
 	if passed != 3 || total != 5 {

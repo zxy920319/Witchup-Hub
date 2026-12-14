@@ -201,6 +201,12 @@ func TestOwnerSessions(t *testing.T) {
 	first, second := list(a), list(b)
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
+	// Clear only the disposable test schema so older rollback scenarios still run.
+	if _, err := provider.DownTo(ctx, 30); err == nil {
+		t.Fatal("lost execution history on rollback")
+	}
+	_, err = pool.Exec(ctx, "TRUNCATE run_events")
+	must(err)
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
 	other := db.Owners{Pool: pool, Workspace: uuid.New()}

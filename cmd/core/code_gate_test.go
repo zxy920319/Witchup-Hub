@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core/authority"
 	"github.com/zxy920319/witchup/internal/remote"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type mergeFixture struct{}
@@ -29,7 +31,7 @@ func (mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
-func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p uuid.UUID, send func(string, string, remote.Request, int) remote.Response, token string) {
+func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p uuid.UUID, send func(string, string, remote.Request, int) remote.Response, token string, owner uuid.UUID) {
 	t.Helper()
 	w := h.store.Workspace
 	exec := func(sql string, args ...any) {
@@ -56,7 +58,7 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	if err := h.store.Pool.QueryRow(ctx, "SELECT task_type FROM owner_captures WHERE id=$1", id).Scan(&kind); err != nil || kind != "code" {
 		t.Fatal(kind, err)
 	}
-	post("/edit", db.BoardEdit{ID: id, Project: p, Version: 1, Request: uuid.New(), Title: "Ship code", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "code", WorkBranch: "feature/demo", TargetBranch: "release", Prepared: true, Criteria: []string{"Works"}}})
+	post("/edit", db.BoardEdit{ID: id, Project: p, Version: 1, Request: uuid.New(), Title: "Ship code", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "code", WorkBranch: "feature/demo", TargetBranch: "main", Prepared: true, Criteria: []string{"Works"}}})
 	c := send("context", token, remote.Request{Ticket: id}, 200)
 	req := remote.Request{Ticket: id, Snapshot: *c.Snapshot, Version: c.Version, Key: uuid.New()}
 	req.Version = send("claim", token, req, 200).Version
@@ -64,11 +66,54 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	req.Workspace = json.RawMessage(`{"checkout":"isolated"}`)
 	send("start", token, req, 400)
 	req.Key = uuid.New()
-	req.Workspace = json.RawMessage(`{"checkout":"isolated","github_id":42,"branch":"feature/demo","target_branch":"release","base_commit":"cccccccccccccccccccccccccccccccccccccccc","dirty":false}`)
+	req.Workspace = json.RawMessage(`{"checkout":"isolated","github_id":42,"branch":"feature/demo","target_branch":"main","base_commit":"cccccccccccccccccccccccccccccccccccccccc","dirty":false}`)
 	run := send("start", token, req, 200)
 	req.Execution = *run.Execution
 	req.Version = run.Version
+	sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "second")
+	grants := db.Grants{Owners: h.store, Keys: h.keys}
+	grant, other, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, Expires: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Recipient = sid
+	req.Summary = "transfer work"
+	req.Key = uuid.New()
+	send("handoff", other, req, 409)
+	req.Key = uuid.New()
+	req.Version = send("handoff", token, req, 200).Version
+	req.Key = uuid.New()
+	send("report", token, req, 409)
+	token = other
+	req.Recipient = uuid.Nil
+	req.Execution = uuid.Nil
+	req.Key = uuid.New()
+	run = send("start", token, req, 200)
+	req.Execution = *run.Execution
+	req.Version = run.Version
 	req.Workspace = nil
+	req.Key = uuid.New()
+	req.Summary = "switch to feature target"
+	req.Target = "release"
+	req.Version = send("retarget", token, req, 200).Version
+	req.Key = uuid.New()
+	req.Target = ""
+	send("report", token, req, 409)
+	fresh := send("context", token, remote.Request{Ticket: id}, 200)
+	if fresh.Execution == nil || *fresh.Execution != req.Execution || !bytes.Contains(fresh.Context, []byte("release")) {
+		t.Fatal("retarget")
+	}
+	req.Snapshot = *fresh.Snapshot
+	req.Key = uuid.New()
+	send("report", token, req, 409)
+	for _, action := range []string{"ack", "block", "resume"} {
+		req.Key = uuid.New()
+		req.Version = send(action, token, req, 200).Version
+		if action == "block" {
+			req.Key = uuid.New()
+			send("report", token, req, 409)
+		}
+	}
 	req.Key = uuid.New()
 	req.Summary = "Code delivery"
 	req.Evidence = map[string]string{"AC-1": "verified"}
@@ -87,4 +132,8 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		t.Fatal("not done")
 	}
 	send("complete", token, req, 200)
+	if err := grants.RevokeGrant(ctx, owner, grant); err != nil {
+		t.Fatal(err)
+	}
+	send("complete", token, req, 401)
 }
