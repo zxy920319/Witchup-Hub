@@ -207,6 +207,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return db.Reply{}, nil, db.ErrInvalidCommand
 			}
 			_, err = q.RecordProgress(ctx, db.RecordProgressParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: in.Version, ExecutionID: in.Execution, RequestID: in.Key, Summary: in.Summary, SnapshotID: in.Snapshot})
+			if err == nil {
+				err = q.PartialChecks(ctx, target, in.Execution, in.Key, requirements, in.Evidence)
+			}
 			out.Execution = &in.Execution
 		}
 		if err != nil {
