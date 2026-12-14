@@ -1547,13 +1547,23 @@ export function OwnerBoard({
                 <p>{current.Description}</p>
                 {current.CanStop && !current.Archived && !offline && (
                   <button
-                    disabled={!ready}
+                    disabled={!ready || record?.ID !== current.ID}
                     onClick={async () => {
+                      const remaining =
+                        record?.Scope?.items?.filter((x) => !x.evidence) ?? [];
                       const note = prompt(
-                        t(
-                          "Close as-is and keep the recorded checks? This stops the Hub execution only. Note (optional)",
-                          "按现状关闭并保留已有验证记录？仅停止 Hub 执行记录，外部进程可能仍在运行。说明（选填）",
-                        ),
+                        (remaining.length
+                          ? t("Still unverified", "尚未核验") +
+                            " · " +
+                            remaining.length +
+                            "\n" +
+                            remaining.map((x) => x.text || x.id).join("\n") +
+                            "\n\n"
+                          : "") +
+                          t(
+                            "Close as-is and keep the recorded checks? This stops the Hub execution only. Note (optional)",
+                            "按现状关闭并保留已有验证记录？仅停止 Hub 执行记录，外部进程可能仍在运行。说明（选填）",
+                          ),
                       );
                       if (note === null) return;
                       try {
@@ -1725,6 +1735,26 @@ export function OwnerBoard({
                 ticket={current.ID}
                 project={project}
               />
+            )}
+            {record?.ID === current.ID && record.Scope?.closed && (
+              <section className="detail-review">
+                <h2>{t("Closed as-is", "按现状关闭")}</h2>
+                <p>
+                  {t("Completed", "完成")}{" "}
+                  {record.Scope.items.filter((x) => x.evidence).length} ·{" "}
+                  {t("Removed from scope", "移出范围")}{" "}
+                  {record.Scope.items.filter((x) => !x.evidence).length} ·{" "}
+                  {t("To do", "待做")} 0
+                </p>
+                <ul>
+                  {record.Scope.items.map((x) => (
+                    <li key={x.id}>
+                      {x.evidence ? x.text || x.id : <s>{x.text || x.id}</s>} ·{" "}
+                      {x.evidence || t("Unverified", "未验证")}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
             {!!current.Criteria?.length && (
               <section className="detail-review">

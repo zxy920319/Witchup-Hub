@@ -2,6 +2,12 @@ import { t } from "./pwa-language";
 export const url = "/app/board";
 export type Project = { ID: string; Name: string };
 export type Card = {
+  Scope?: {
+    closed: boolean;
+    at?: string;
+    note?: string;
+    items: { id: string; text: string | null; evidence: string | null }[];
+  };
   ID: string;
   Key: string;
   Activity?: string[];
