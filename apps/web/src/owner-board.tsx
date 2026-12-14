@@ -30,6 +30,7 @@ type Card = {
   Due: string;
   Rank: number;
   Restorable: boolean;
+  Manual?: boolean;
   Assignee: string;
   Historical: boolean;
   Archived: boolean;
@@ -1743,6 +1744,67 @@ export function OwnerBoard({
                 <code>{current.Commit}</code>
               </section>
             )}
+            {children(current.ID).length > 0 &&
+              ["todo", "in_progress"].includes(current.State) && (
+                <section className="detail-review">
+                  <p>
+                    {current.Manual
+                      ? t("Owner review required", "等待本人验收")
+                      : current.Criteria.length
+                        ? t(
+                            "Check parent criteria once children finish",
+                            "子任务完成后由 AI 核验父卡要求",
+                          )
+                        : t(
+                            "Closes after child results are verified",
+                            "子任务成果核验后自动收口",
+                          )}
+                  </p>
+                  {!current.Manual && (
+                    <button
+                      disabled={!ready}
+                      onClick={async () => {
+                        if (
+                          !confirm(
+                            t(
+                              "Require your own acceptance for this parent?",
+                              "将这张父卡设为必须由你本人验收？",
+                            ),
+                          )
+                        )
+                          return;
+                        try {
+                          const r = await fetch("/app/board/workspace", {
+                            method: "POST",
+                            headers: {
+                              "Content-Type": "application/json",
+                              "X-CSRF-Token": csrf,
+                            },
+                            body: JSON.stringify({
+                              Action: "manual",
+                              Project: project,
+                              ID: current.ID,
+                              Version: current.Version,
+                            }),
+                          });
+                          if (!r.ok) throw Error();
+                        } catch {
+                          warn(
+                            t(
+                              "Check the refreshed review setting",
+                              "请核对刷新后的验收设置",
+                            ),
+                          );
+                        } finally {
+                          reload((v) => v + 1);
+                        }
+                      }}
+                    >
+                      {t("Require my acceptance", "指定本人验收")}
+                    </button>
+                  )}
+                </section>
+              )}
             {!!children(current.ID).length && (
               <button
                 onClick={() => {

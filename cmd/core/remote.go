@@ -169,12 +169,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal([]byte(current.CanonicalJson), &requirements) != nil {
 			return db.Reply{}, nil, db.ErrInvalidCommand
 		}
-		if requirements.Ready != nil && (!*requirements.Ready || !requirements.Leaf) {
+		if requirements.Ready != nil && (!*requirements.Ready || (!requirements.Leaf && action != "complete")) {
 			return db.Reply{}, nil, pgx.ErrNoRows
 		}
 		switch action {
 		case "complete":
-			err = q.CompleteRemote(ctx, target, current, sid, in.Execution, in.Summary, in.Evidence)
+			if !requirements.Leaf && requirements.Ready != nil {
+				if in.Execution != uuid.Nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 {
+					return db.Reply{}, nil, db.ErrInvalidCommand
+				}
+				err = q.CloseGroups(ctx, target, sid, in.Summary, in.Evidence)
+			} else {
+				err = q.CompleteRemote(ctx, target, current, sid, in.Execution, in.Summary, in.Evidence)
+			}
 			out.Execution, out.State = &in.Execution, "done"
 			out.Version++
 		case "claim":

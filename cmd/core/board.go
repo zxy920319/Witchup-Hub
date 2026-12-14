@@ -36,7 +36,7 @@ type boardCard struct {
 	Editable                               bool
 	Due                                    string
 	Rank                                   int64
-	Restorable                             bool
+	Restorable, Manual                     bool
 }
 
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
@@ -179,7 +179,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,
  coalesce(ed.ticket->>'priority',r.record->>'priority',''),
  coalesce(nullif(r.record->'attention'->>'kind','none'),''),
- coalesce(res.payload->>'summary',cl.record->>'summary',done.record->>'summary',''),
+ coalesce((SELECT summary FROM group_decisions g WHERE g.workspace_id=w.workspace_id AND g.project_id=w.project_id AND g.ticket_id=w.id AND g.version=w.row_version),res.payload->>'summary',cl.record->>'summary',done.record->>'summary',''),
  ARRAY(SELECT criterion->>'text' FROM json_array_elements(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json,'[]'::json)) criterion WHERE criterion->>'text' IS NOT NULL),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif(coalesce(ed.ticket->'tags',r.record->'tags')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
@@ -195,7 +195,8 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
  coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
  AND ex.state='active' ORDER BY pr.recorded_at DESC LIMIT 1),''),
- w.row_version, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),`+db.EffectiveRank+`,coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false)
+ w.row_version, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),`+db.EffectiveRank+`,coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false),
+ EXISTS(SELECT FROM manual_reviews m WHERE m.workspace_id=w.workspace_id AND m.project_id=w.project_id AND m.ticket_id=w.id) OR coalesce(r.record->>'manual_acceptance'='true',false) OR EXISTS(SELECT FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json) ac WHERE ac->>'verification'='human' AND ac->>'required'='true')
  FROM ticket_work w JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN edits ed ON ed.ticket_id=w.id `+db.PositionJoin+`
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'

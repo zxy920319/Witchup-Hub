@@ -133,11 +133,12 @@ func (d ParentDecision) apply(ctx context.Context, tx pgx.Tx, w, p uuid.UUID) er
 // Keep every link in the comparison. A missing, active or unresolved
 // child invalidates the batch even if the request omitted it.
 const parentResults = BoardView + `SELECT t.id::text,CASE
+ WHEN EXISTS(SELECT FROM outstanding_defects d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.ticket_id=t.id) THEN ''
  WHEN EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=t.id AND e.state='active') THEN ''
  WHEN t.state='cancelled' AND r.record->>'state'='cancelled' THEN 'cancelled'
  WHEN t.state<>'done' THEN ''
  WHEN EXISTS(SELECT FROM board_links n WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.parent_ticket_id=t.id)
- THEN coalesce(a.id::text,b.source_id,'')
+ THEN coalesce((SELECT g.id::text FROM group_decisions g WHERE g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=t.id AND g.version=t.row_version),a.id::text,b.source_id,'')
  WHEN f.id IS NOT NULL THEN f.id::text
  WHEN c.source_id IS NOT NULL AND r.record->'attention'->>'kind'='context_changed' THEN 'context_changed:'||c.source_id
  WHEN r.record->'attention'->>'kind'='none' THEN coalesce(c.source_id,'')
