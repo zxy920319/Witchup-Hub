@@ -40,6 +40,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	if action == "manage" {
+		switch in.Kind {
+		case "publish_spec":
+			scope = authority.SpecPublish
+		case "publish_instruction":
+			scope = authority.InstructionPublish
+		}
+	}
 	ctx := r.Context()
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	workspace := s.store.Workspace

@@ -269,7 +269,15 @@ grant records before retrying. Unknown targets return 404, invalid requests
 400, missing authentication 401, invalid origin or CSRF 403 and unavailable
 storage or keys 503.
 
-Require read. Optional project scopes are plan:write, claim, execution:start,
+Use `history` with a document object_id to compare the draft in documents
+against revisions ordered newest first. For publication send `manage` with
+kind `publish_spec` or `publish_instruction`, object_id, the inspected row_version,
+a fresh request_id and a change note in summary. Publication snapshots the
+stored draft. Never resend its body as the change note. Re-read after success.
+Migration 00036 adds spec:publish. Revoke these grants before downgrade.
+Existing draft access does not confer publication rights.
+
+Require read. Optional project scopes are plan:write, spec:publish, claim, execution:start,
 execution:report, execution:complete, instruction:publish and review:write.
 Only an explicit project:create grants workspace project creation. It gives
 no access to other projects. No owner or personal calendar scope exists.
