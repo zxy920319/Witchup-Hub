@@ -232,8 +232,8 @@ test('M6: five earlier acceptances survive a supplemental reference, ten results
  const current=(await f.read(path)).json().data,snapshot=(await f.read(path+'/context')).json().data;
  const closed=await f.write('POST',path+'/closure',{snapshot_id:snapshot.snapshot_id,expected_descendant_signature:preview.descendant_signature,summary:'M6 reviewed',acceptance_results:f.input(last).acceptance_results,session_id:null},current.etag);
  assert.equal(closed.statusCode,201,closed.body);
- const audit=f.store.db.prepare("SELECT payload FROM hierarchy_events WHERE object_id=? AND action='parent.closed'").get(parent.id);
- const reviews=JSON.parse(String(audit?.payload)).reference_reviews;
- assert.deepEqual(reviews.map((v:any)=>v.ticket_id).sort(),children.slice(0,5).map(c=>c.id).sort());
+ const reviews=f.store.db.prepare("SELECT object_id,payload FROM hierarchy_events WHERE action='context.references_added'").all();
+ assert.deepEqual(reviews.map(v=>v.object_id).sort(),children.slice(0,5).map(c=>c.id).sort());
+ for(const r of reviews)assert.match(JSON.parse(String(r.payload)).reason,/supplemental reference IDs/);
  for(const child of children)assert.equal((await f.read('/tickets/'+child.id)).json().data.state,'done');
 });
