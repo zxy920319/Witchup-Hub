@@ -71,3 +71,24 @@ func TestRemoteContract(t *testing.T) {
 		}
 	}
 }
+
+func TestCompleteBytes(t *testing.T) {
+	p := profile{Project: uuid.New(), Native: "native"}
+	req := remote.Request{Evidence: map[string]string{"AC-1": "中文"}, Merges: []remote.Merge{{PR: 1}, {PR: 2}}}
+	limit := int(remote.RequestLimit("complete"))
+	base, err := p.encodeRequest("complete", req)
+	if err != nil || limit != 256<<10 {
+		t.Fatal("wrong budget", err)
+	}
+	for _, delta := range []int{-1, 0, 1} {
+		req.Evidence["AC-1"] = "中文" + strings.Repeat("a", limit-len(base)+delta)
+		raw, err := p.encodeRequest("complete", req)
+		if delta > 0 {
+			if err == nil || !strings.Contains(err.Error(), "excess bytes: 1)") {
+				t.Fatal("overrun", err)
+			}
+		} else if err != nil || len(raw) != limit+delta {
+			t.Fatal("boundary", delta, err)
+		}
+	}
+}

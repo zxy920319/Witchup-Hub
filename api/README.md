@@ -398,7 +398,7 @@ snapshot. Use a disposable project for initial verification.
 | report | Same versioned fields with a fresh request_id, execution_id and summary | Progress on the active execution only |
 
 The client adds project_id and native_id. POST /remote/v1/{command} uses
-JSON up to 4096 bytes (2 MiB for `manage`, including native and project metadata),
+JSON up to 4096 bytes (2 MiB for `manage` and 256 KiB for `complete`, including native and project metadata),
 matching Origin, bearer authorization without cookies
 and Witchup-Version 1 in both directions. Login calls status. Expect 200,
 400 for malformed input, 413 for a declared body above the limit, 401 for unavailable credentials, 403 for denied

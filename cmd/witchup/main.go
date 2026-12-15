@@ -58,15 +58,23 @@ func (p profile) httpsClient() (*http.Client, error) {
 	client := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return client, nil
 }
-func (p profile) callWithClient(client *http.Client, action string, in remote.Request) (remote.Response, error) {
-	var out remote.Response
+func (p profile) encodeRequest(action string, in remote.Request) ([]byte, error) {
 	in.Project, in.Native = p.Project, p.Native
 	b, err := json.Marshal(in)
 	if err != nil {
-		return out, invalid
+		return nil, invalid
 	}
 	if limit := remote.RequestLimit(action); int64(len(b)) > limit {
-		return out, fmt.Errorf("%s request exceeds %d bytes including session metadata", action, limit)
+		return nil, fmt.Errorf("%s request exceeds %d bytes including session metadata (excess bytes: %d)", action, limit, int64(len(b))-limit)
+	}
+	return b, nil
+}
+
+func (p profile) callWithClient(client *http.Client, action string, in remote.Request) (remote.Response, error) {
+	var out remote.Response
+	b, err := p.encodeRequest(action, in)
+	if err != nil {
+		return out, err
 	}
 	req, err := http.NewRequest("POST", p.Origin+remote.Prefix+action, bytes.NewReader(b))
 	if err != nil {
@@ -268,7 +276,8 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		}
 		return save(path, p)
 	}
-	if len(args) != 1 && action != "setup" {
+	sizeOnly := len(args) == 2 && action == "complete" && args[1] == "--check-size"
+	if len(args) != 1 && action != "setup" && !sizeOnly {
 		return invalid
 	}
 	p, err := threadProfile(dir, native)
@@ -308,6 +317,15 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		}
 	default:
 		return invalid
+	}
+	if sizeOnly {
+		body, err := p.encodeRequest(action, in)
+		if err != nil {
+			return err
+		}
+		n := int64(len(body))
+		limit := remote.RequestLimit(action)
+		return json.NewEncoder(stdout).Encode(map[string]int64{"request_bytes": n, "limit_bytes": limit, "remaining_bytes": limit - n})
 	}
 	out, err := p.call(action, in)
 	if err != nil {

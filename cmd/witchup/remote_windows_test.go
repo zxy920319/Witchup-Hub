@@ -95,6 +95,14 @@ func TestRemoteWindows(t *testing.T) {
 			t.Fatalf("%s expected %q got %s", args[0], want, b)
 		}
 		var res remote.Response
+		if len(args) == 2 && args[1] == "--check-size" {
+			var sizes map[string]int64
+			must(json.Unmarshal(b, &sizes))
+			if sizes["request_bytes"] <= 4096 || sizes["request_bytes"]+sizes["remaining_bytes"] != remote.RequestLimit("complete") || sizes["limit_bytes"] != remote.RequestLimit("complete") {
+				t.Fatal("wrong size preview")
+			}
+			return res
+		}
 		if args[0] == "doctor" {
 			var d diagnostics
 			must(json.Unmarshal(b, &d))
@@ -244,9 +252,23 @@ func TestRemoteWindows(t *testing.T) {
 	input["request_id"] = uuid.New()
 	invoke("complete", "400")
 	input["request_id"] = uuid.New()
-	input["evidence"] = map[string]string{"AC-1": "verified isolated report replay"}
+	proof := map[string]string{}
+	for i := 1; i < 100; i++ {
+		proof[fmt.Sprintf("AC-%d", i)] = strings.Repeat("测", 12)
+	}
+	input["evidence"] = proof
+	invoke("complete", "400")
+	input["request_id"] = uuid.New()
+	proof["AC-100"] = strings.Repeat("测", 12)
 	input["summary"] = "isolated acceptance"
-	if invoke("complete", "").State != "done" || invoke("complete", "").State != "done" || invoke("context", "").State != "done" {
+	sizeInput, err := json.Marshal(input)
+	must(err)
+	call(string(sizeInput), "", "complete", "--check-size")
+	readState := func() string { return call(fmt.Sprintf(`{"ticket_id":"%s"}`, data.Ticket), "", "context").State }
+	if readState() != "in_progress" {
+		t.Fatal("preflight submitted work")
+	}
+	if invoke("complete", "").State != "done" || invoke("complete", "").State != "done" || readState() != "done" {
 		t.Fatal("completion replay or readback")
 	}
 	_, err = fmt.Fprintln(stdin, "revoke")
@@ -266,6 +288,7 @@ func TestRemoteWindows(t *testing.T) {
 		t.Fatal("peer lost after targeted revocation")
 	}
 	t.Log("Independent peer remained authorized after Windows revocation")
+	delete(input, "evidence")
 	input["summary"] = "test progress"
 	invoke("report", "401")
 	_, err = fmt.Fprintln(stdin, "done")

@@ -79,7 +79,11 @@ func TestRemoteFixture(t *testing.T) {
 	raceTicket := uuid.New()
 	for _, ticket := range []uuid.UUID{ticket, raceTicket} {
 		must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: w, ProjectID: p, ID: ticket}))
-		data := fmt.Sprintf(`{"ready":true,"leaf":true,"ticket":{"type":"general","completion_gate":"work_completed","definition":{"acceptance":[{"id":"AC-1","required":true}]},"id":"%s"}}`, ticket)
+		var criteria []string
+		for i := 1; i <= 100; i++ {
+			criteria = append(criteria, fmt.Sprintf(`{"id":"AC-%d","required":true}`, i))
+		}
+		data := fmt.Sprintf(`{"ready":true,"leaf":true,"ticket":{"type":"general","completion_gate":"work_completed","definition":{"acceptance":[%s]},"id":"%s"}}`, strings.Join(criteria, ","), ticket)
 		must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: w, ProjectID: p, TicketID: ticket, ID: uuid.New(), CanonicalJson: data, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
 	}
 	s, device := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), os.Getenv("TEST_DIR"))
@@ -126,6 +130,15 @@ func TestRemoteFixture(t *testing.T) {
 	must(pool.QueryRow(ctx, "SELECT count(*) FROM remote_progress WHERE workspace_id=$1", w).Scan(&n))
 	if n != 1 {
 		t.Fatal("unexpected report count", n)
+	}
+	var proof map[string]string
+	var raw []byte
+	must(pool.QueryRow(ctx, `SELECT payload->'evidence' FROM execution_results r JOIN executions e ON e.id=r.execution_id AND e.workspace_id=r.workspace_id AND e.project_id=r.project_id WHERE r.workspace_id=$1 AND r.project_id=$2 AND e.ticket_id=$3`, w, p, ticket).Scan(&raw))
+	must(json.Unmarshal(raw, &proof))
+	for i := 1; i <= 100; i++ {
+		if proof[fmt.Sprintf("AC-%d", i)] != strings.Repeat("测", 12) {
+			t.Fatal("missing proof", i)
+		}
 	}
 	fmt.Println("revoked")
 	if !scanner.Scan() || scanner.Text() != "done" {
