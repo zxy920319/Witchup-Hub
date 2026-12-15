@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { vaultAPI } from "./vault";
+import { useState } from "react";
+import { useVaultRows, vaultAPI } from "./vault";
 import { t } from "./pwa-language";
 type Run = {
   id: string;
@@ -51,29 +51,8 @@ function label(state: string) {
   return t(observations[state] ?? state, names[state] ?? state);
 }
 export function History({ task, csrf }: { task: string; csrf: string }) {
-  const [runs, set] = useState<Run[]>([]),
-    [lost, offline] = useState(false),
-    [error, fail] = useState(false);
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
-      try {
-        const rows = await vaultAPI("/history/" + task, csrf);
-        if (active) {
-          set(rows);
-          offline(false);
-        }
-      } catch {
-        if (active) offline(true);
-      }
-    };
-    void load();
-    const timer = setInterval(load, 3000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [task, csrf]);
+  const {rows:runs,set,lost,retry,loaded} = useVaultRows<Run>("/history/" + task, csrf, true, 3000);
+  const [error, fail] = useState(false);
   async function control(id: string, action: string) {
     fail(false);
     try {
@@ -81,18 +60,21 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
       set((prev) =>
         prev.map((r) => (r.id === id ? { ...r, control: action } : r)),
       );
+      retry();
     } catch {
       fail(true);
     }
   }
   return (
     <section>
+      {!loaded && !lost && <p role="status">{t("Loading history…", "正在读取历史…")}</p>}
       {lost && (
         <p role="status">
           {t(
-            "Hub unreachable. Last known status only.",
-            "Hub 失联，仅显示上次状态。",
+            "History unavailable. Only previous observations are shown.",
+            "历史读取失败，仅显示上次记录。",
           )}
+          <button type="button" onClick={retry}>{t("Retry", "重试")}</button>
         </p>
       )}
       {error && (

@@ -245,6 +245,7 @@ try {
   );
   await quick.fill("");
   await page.setViewportSize({ width: 390, height: 844 });
+  await vaultPolling(page);
   const search = page.locator(".board-toolbar input");
   await search.fill("同步");
   await page.locator(".column[data-active] .card").waitFor();
@@ -302,4 +303,80 @@ try {
   console.log("Home checks passed");
 } finally {
   await browser.close();
+}
+
+async function vaultPolling(page) {
+  // Mock only the Vault API. A delayed response deliberately ignores abort.
+  await page.evaluate(() => {
+    const original = window.fetch;
+    const device = {Device:"Fixture Vault",Online:true,Revoked:false,Codex:true};
+    const timer = window.setTimeout;
+    const fixture = window.vaultFixture = {original, timer, count:0};
+    // Drive the Vault timeout and poll ticks explicitly in this fixture.
+    window.setTimeout = (fn, delay, ...args) => {
+      if (delay === 8000 || delay === 4000) {
+        fixture[delay] = () => { void fn(...args); };
+        return timer(() => {}, delay);
+      }
+      return timer(fn, delay, ...args);
+    };
+    window.fetch = async (path, options) => {
+      if (path !== "/app/board/vault") return original(path, options);
+      if (options.method === "POST") {
+        device.Revoked = true;
+        return Response.json(true);
+      }
+      switch (++fixture.count) {
+        case 1:
+          return new Promise((_, reject) => options.signal.addEventListener("abort", () => reject(Error("timeout"))));
+        case 2: return Response.json([]);
+        case 4:
+        case 6:
+          return new Promise(resolve => {
+            fixture.release = () => resolve(Response.json([{...device,Revoked:false}]));
+          });
+        case 7: return new Response(null,{status:503});
+        default: return Response.json([device]);
+      }
+    };
+  });
+  const panel = page.locator(".vault-panel");
+  const toggle = panel.locator("summary");
+  await toggle.click();
+  await panel.getByText("正在读取设备…").waitFor();
+  await page.evaluate(() => window.vaultFixture[8000]());
+  await panel.getByText(/设备读取失败/).waitFor();
+  const retry = panel.getByRole("button",{name:"重试"});
+  await retry.click();
+  await panel.getByText("暂无已连接设备。").waitFor();
+  const reopen = async () => {
+    await toggle.click();
+    await panel.locator("section").waitFor({state:"detached"});
+    await toggle.click();
+  };
+  await reopen();
+  const revoke = panel.getByRole("button",{name:"撤销 Vault 访问权限"});
+  await revoke.waitFor();
+  await page.evaluate(() => window.vaultFixture[4000]());
+  await page.waitForFunction(() => window.vaultFixture.count === 4);
+  page.once("dialog", dialog => dialog.accept());
+  await revoke.click();
+  await page.waitForFunction(() => window.vaultFixture.count === 5);
+  await page.evaluate(() => window.vaultFixture.release());
+  await panel.getByText(/已撤销.*本机停止未确认/).waitFor();
+  await page.evaluate(() => window.vaultFixture[4000]());
+  await page.waitForFunction(() => window.vaultFixture.count === 6);
+  await reopen();
+  await panel.getByText(/设备刷新失败/).waitFor();
+  await page.evaluate(() => window.vaultFixture.release());
+  assert.equal(await revoke.count(),0);
+  await retry.click();
+  await retry.waitFor({state:"detached"});
+  await toggle.click();
+  await panel.locator("section").waitFor({state:"detached"});
+  await page.evaluate(() => {
+    window.setTimeout = window.vaultFixture.timer;
+    window.fetch = window.vaultFixture.original;
+    delete window.vaultFixture;
+  });
 }
