@@ -40,14 +40,26 @@ func (p profile) call(action string, in remote.Request) (remote.Response, error)
 	if !validOrigin(p.Origin) || p.Project == uuid.Nil || p.Native == "" || p.Token == "" {
 		return out, invalid
 	}
+	client, err := p.httpsClient()
+	if err != nil {
+		return out, err
+	}
+	return p.callWithClient(client, action, in)
+}
+
+func (p profile) httpsClient() (*http.Client, error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if len(p.Roots) > 0 {
 		cfg.RootCAs = x509.NewCertPool()
 		if !cfg.RootCAs.AppendCertsFromPEM(p.Roots) {
-			return out, invalid
+			return nil, invalid
 		}
 	}
-	client := http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return client, nil
+}
+func (p profile) callWithClient(client *http.Client, action string, in remote.Request) (remote.Response, error) {
+	var out remote.Response
 	in.Project, in.Native = p.Project, p.Native
 	b, err := json.Marshal(in)
 	if err != nil {
@@ -154,11 +166,13 @@ func threadProfile(dir, native string) (profile, error) {
 }
 
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	var device uuid.UUID
 	if len(args) >= 3 && args[0] == "--device" {
 		id, e := uuid.Parse(args[1])
 		if e != nil || id == uuid.Nil || id.String() != args[1] || dir == "" || native == "" || (args[2] != "projects" && args[2] != "--project") {
 			return invalid
 		}
+		device = id
 		dir = deviceDir(dir, id)
 		args = args[2:]
 	}
@@ -188,6 +202,20 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 			if err != nil || p.Project != id {
 				return invalid
 			}
+		}
+		if args[0] == "memory" {
+			if len(args) != 2 {
+				return invalid
+			}
+			hub, err := threadProfile(slot, native)
+			if err != nil || hub.Project != id {
+				return invalid
+			}
+			product, err := load(filepath.Join(dir, "Witchup", "products", "memory", id.String()+".dpapi"))
+			if err != nil {
+				return memoryDenied
+			}
+			return hub.memory(product, device, args[1], stdin, stdout)
 		}
 		dir = slot
 	}
