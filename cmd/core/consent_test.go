@@ -13,6 +13,7 @@ import (
 	"github.com/zxy920319/witchup/internal/remote"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 )
@@ -23,6 +24,9 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	w := h.store.Workspace
 	q := db.New(h.store.Pool)
 	p1, p2 := uuid.New(), uuid.New()
+	if os.Getenv("MI_ACCEPTANCE") != "" {
+		p1 = uuid.MustParse("04c5f01d-3d8f-451e-9cb6-70770a243ab6")
+	}
 	for i, p := range []uuid.UUID{p1, p2} {
 		if _, err := q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: []string{"TRUST1", "TRUST2"}[i], Name: "Trust", DefaultTicketType: "general"}); err != nil {
 			t.Fatal(err)
@@ -138,6 +142,9 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	}
 	verifyMemory(p1, true)
 	verifyRead := testMemoryAPI(t, h, p1, p2, b.Memory[p1])
+	if dir := os.Getenv("MI_ACCEPTANCE"); dir != "" {
+		testMemoryArchive(t, h, p1, b, dir)
+	}
 	grant2 := verifyMemory(p2, true)
 	if _, err := h.store.Pool.Exec(ctx, "UPDATE projects SET archived=true WHERE workspace_id=$1 AND id=$2", w, p2); err != nil {
 		t.Fatal(err)
