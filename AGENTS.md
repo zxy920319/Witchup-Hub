@@ -58,3 +58,12 @@
 - 用户要求复盘时关联原任务/看板和具体证据，允许零产出。经验与建议先作为提案，owner 分类审批后落实到对应原件；批准建议不等于完成改进或效果已验证。后续 action 按普通待办流程管理。
 - 修改代码时同步受影响的契约、迁移与文档，按变化运行有意义的验证；完整检查入口为 `npm run check`。文档修改遵循 [贡献约定](CONTRIBUTING.md) 运行 `npm run docs:build` 与 `npm run docs:check`；生成的 FULL-SPEC 编辑源文件后再生成，不直接改阅读副本。
 - 凭据留在受保护配置中，不进入聊天、任务正文、命令参数、日志、截图或仓库；不因任务执行自行扩权或取得 owner 凭据。
+
+
+<!-- witchup:start -->
+## Witchup 协作
+
+在本仓库的 `.witchup/project.yaml` 核对项目。运行 `witchup projects` 查看本机已授权项目，用 `witchup --project <UUID> status` 核对身份、权限和有效期。项目不明确时先确认，不能沿用其他项目的授权。
+
+向 `witchup --project <UUID> overview` 和 `witchup --project <UUID> history` 的标准输入传入 `{}`，核对当前发布的指令和任务范围。跨项目协作前，先核对接口所属项目的权威文档和访问权限。使用 Memory 前先运行 `witchup --project <UUID> memory status`。无法访问时说明验证缺口，不推断批准或发布状态。
+<!-- witchup:end -->
