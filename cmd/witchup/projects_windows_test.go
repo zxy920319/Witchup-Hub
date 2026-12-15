@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestIsolatedProjects(t *testing.T) {
@@ -68,5 +70,69 @@ func TestIsolatedProjects(t *testing.T) {
 	buf.Reset()
 	if err := run([]string{"projects"}, dir, native, nil, &buf); err != nil || bytes.Count(buf.Bytes(), []byte(b.String())) != 1 {
 		t.Fatal("duplicate project")
+	}
+}
+
+func TestProjectDiagnostics(t *testing.T) {
+	dir, native := t.TempDir(), uuid.NewString()
+	diagnose := func() string {
+		var buf bytes.Buffer
+		if err := run([]string{"projects", "--diagnostics"}, dir, native, nil, &buf); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	if !bytes.Contains([]byte(diagnose()), []byte("unconfigured")) {
+		t.Fatal("empty config")
+	}
+	good, revoked, device := uuid.New(), uuid.New(), uuid.New()
+	var live, peak atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Witchup-Version", remote.Version)
+		var in remote.Request
+		if json.NewDecoder(r.Body).Decode(&in) != nil {
+			t.Error("decode")
+			return
+		}
+		switch in.Project {
+		case revoked:
+			w.WriteHeader(401)
+		case good:
+			json.NewEncoder(w).Encode(remote.Response{Session: in.Project, Device: device})
+		default:
+			n := live.Add(1)
+			defer live.Add(-1)
+			for prev := peak.Load(); n > prev && !peak.CompareAndSwap(prev, n); prev = peak.Load() {
+			}
+			<-r.Context().Done()
+		}
+	}))
+	defer server.Close()
+	makeProbe := func(id uuid.UUID) projectProbe {
+		root := filepath.Join(dir, "Witchup", "projects", id.String())
+		if err := save(profilePath(root, native), profile{Origin: server.URL, Project: id, Native: native, Token: "private-token", Roots: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})}); err != nil {
+			t.Fatal(err)
+		}
+		return projectProbe{path: root, expected: id}
+	}
+	makeProbe(good)
+	makeProbe(revoked)
+	got := diagnose()
+	for _, secret := range []string{"private-token", server.URL, revoked.String(), good.String(), device.String()} {
+		if bytes.Contains([]byte(got), []byte(secret)) {
+			t.Fatal("diagnostic disclosure")
+		}
+	}
+	if !bytes.Contains([]byte(got), []byte("partial")) || !bytes.Contains([]byte(got), []byte("revoked_or_invalid")) {
+		t.Fatal(got)
+	}
+	probes := []projectProbe{makeProbe(uuid.New()), makeProbe(good), makeProbe(revoked)}
+	for range 10 {
+		probes = append(probes, makeProbe(uuid.New()))
+	}
+	start := time.Now()
+	probeProjects(probes, native, time.Second, 750*time.Millisecond)
+	if time.Since(start) > 2*time.Second || peak.Load() < 2 || peak.Load() > 4 || probes[0].failure != "timeout" || probes[1].access.Project != good || probes[2].failure != "revoked_or_invalid" || probes[len(probes)-1].failure != "timeout" {
+		t.Fatal("probe budget or classification", peak.Load(), probes[0].failure, probes[2].failure)
 	}
 }

@@ -35,6 +35,10 @@ func validOrigin(raw string) bool {
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && raw == "https://"+u.Host && !strings.ContainsAny(u.Host, "%, \t")
 }
 
+type coreHTTPError int
+
+func (e coreHTTPError) Error() string { return fmt.Sprintf("Core returned HTTP %d", int(e)) }
+
 func (p profile) call(action string, in remote.Request) (remote.Response, error) {
 	var out remote.Response
 	if !validOrigin(p.Origin) || p.Project == uuid.Nil || p.Native == "" || p.Token == "" {
@@ -107,7 +111,7 @@ func (p profile) callWithClient(client *http.Client, action string, in remote.Re
 		}
 	}
 	if res.StatusCode != 200 {
-		return out, fmt.Errorf("Core returned HTTP %d", res.StatusCode)
+		return out, coreHTTPError(res.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, remote.ResponseLimit+1))
 	if len(body) > remote.ResponseLimit {
@@ -201,8 +205,8 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 	if len(args) == 3 && args[0] == "connect" {
 		return connect(dir, native, args[1], args[2], stdout)
 	}
-	if len(args) > 0 && args[0] == "projects" && (len(args) == 1 || len(args) == 2 && args[1] == "--access") {
-		return projects(dir, native, stdout, device, len(args) == 2)
+	if len(args) > 0 && args[0] == "projects" && (len(args) == 1 || len(args) == 2 && (args[1] == "--access" || args[1] == "--diagnostics")) {
+		return projects(dir, native, stdout, device, args[len(args)-1])
 	}
 	if len(args) >= 3 && args[0] == "--project" {
 		id, e := uuid.Parse(args[1])
