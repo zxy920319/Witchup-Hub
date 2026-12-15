@@ -38,12 +38,15 @@ type section struct {
 	path  []string
 }
 
-func sections(body string) ([]section, map[int]bool) {
+func sections(body string, canonicalRoot bool) ([]section, map[int]bool) {
 	data := []byte(body)
 	tree := goldmark.DefaultParser().Parse(text.NewReader(data))
 	out := []section{{0, []string{}}}
 	var levels []int
 	var headings []string
+	if canonicalRoot {
+		headings = []string{}
+	}
 	counts := map[string]int{}
 	used := map[string]bool{}
 	breaks := map[int]bool{}
@@ -130,11 +133,26 @@ func splitAt(s string, offset int, breaks map[int]bool) int {
 	return len(s)
 }
 
+// Keep the v1 addresses of every publishable document. In v1 the first
+// heading has a nil parent while later top-level headings have an empty
+// parent. Only re-split when that distinction would violate chunk uniqueness.
 func SplitDocument(d Document) []Chunk {
+	chunks := splitDocument(d, false)
+	seen := make(map[string]struct{}, len(chunks))
+	for _, c := range chunks {
+		if _, exists := seen[c.ID]; exists {
+			return splitDocument(d, true)
+		}
+		seen[c.ID] = struct{}{}
+	}
+	return chunks
+}
+
+func splitDocument(d Document, canonicalRoot bool) []Chunk {
 	var breaks map[int]bool
 	ss := []section{{0, []string{}}}
 	if d.Type != "change" {
-		ss, breaks = sections(d.Body)
+		ss, breaks = sections(d.Body, canonicalRoot)
 	}
 	line := d.BodyLine
 	var chunks []Chunk
