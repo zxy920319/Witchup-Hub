@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -17,7 +18,7 @@ func messengerRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.Method + " " + strings.TrimPrefix(r.URL.Path, messengerPath) {
-	case "GET active", "GET history", "GET preferences", "GET desktop", "POST preferences", "POST state":
+	case "GET changes", "GET active", "GET history", "GET preferences", "GET desktop", "POST preferences", "POST state":
 		return true
 	}
 	return false
@@ -52,6 +53,14 @@ func serveMessenger(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(503)
 		return
 	}
+	if r.URL.Path == messengerPath+"changes" {
+		cursor := r.Header.Get("X-Messenger-Cursor")
+		if len(cursor) > 64 {
+			w.WriteHeader(400)
+			return
+		}
+		req.Header.Set("X-Messenger-Cursor", cursor)
+	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(key)))
 	req.Header.Set("Content-Type", "application/json")
 	client := http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -78,4 +87,51 @@ func serveMessenger(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(payload)
+}
+
+// Board transactions remain authoritative during Messenger downtime.
+// Bound concurrent invalidations and coalesce bursts without holding a DB lock.
+var boardWake = make(chan struct{}, 1)
+
+func boardCommitted() {
+	select {
+	case boardWake <- struct{}{}:
+	default:
+	}
+}
+func forwardBoards(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-boardWake:
+		}
+		if !sendBoardWake(ctx) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+				boardCommitted()
+			}
+		}
+	}
+}
+func sendBoardWake(ctx context.Context) bool {
+	key, err := os.ReadFile(producerFile)
+	if err != nil {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://127.0.0.1:8787/v1/board", strings.NewReader("{}"))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(key)))
+	req.Header.Set("Content-Type", "application/json")
+	client := http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	return res.StatusCode == 200
 }

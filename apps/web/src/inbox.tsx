@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { t } from "./pwa-language";
 import { mountCentre } from "./centre.js";
 import "./centre.css";
+import {followChanges} from "./live";
 
 export function Inbox({csrf}:{csrf:string}) {
   const ref = useRef<HTMLDivElement>(null);
@@ -20,7 +21,8 @@ export function Inbox({csrf}:{csrf:string}) {
       }
       return res.json();
     }, n=>{setAvailable(true); setCount(n);});
-    return () => { controller.abort(); centre.destroy(); };
+    const stop=followChanges({},(old,next)=>{if(old.notices!==next.notices)void centre.refresh()});
+    return () => { stop(); controller.abort(); centre.destroy(); };
   },[csrf]);
   return <details className="wh-inbox" hidden={!available}>
     <summary>{t("Notifications","通知")}{count ? " · "+count : ""}</summary>
