@@ -89,6 +89,14 @@ func TestRemoteFixture(t *testing.T) {
 	peerSession, _ := registerBoundSession(t, ctx, q, w, p, os.Getenv("TEST_NATIVE"), "/opt/isolated-peer")
 	_, peerToken, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: peerSession, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim}, Expires: time.Now().Add(time.Hour)})
 	must(err)
+	doc := uuid.New()
+	_, err = pool.Exec(ctx, `INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,'spec','Long','draft')`, w, p, doc)
+	must(err)
+	_, err = pool.Exec(ctx, `INSERT INTO document_revisions(workspace_id,project_id,document_id,revision,title,body,body_sha256,actor_id,change_note)
+ SELECT $1,$2,$3,n,'Long',b,encode(sha256(convert_to(b,'UTF8')),'hex'),a.id,'test'
+ FROM (SELECT id FROM actors WHERE workspace_id=$1 LIMIT 1) a,generate_series(1,33) n,
+ LATERAL (SELECT rpad(n::text,1048576,'x') b) payload`, w, p, doc)
+	must(err)
 	// Commit the first report but drop its response before the CLI sees it.
 	var dropped atomic.Bool
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +116,7 @@ func TestRemoteFixture(t *testing.T) {
 	server.StartTLS()
 	defer server.Close()
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	must(json.NewEncoder(os.Stdout).Encode(map[string]any{"race": raceTicket, "peer": peerToken, "project": p, "token": token, "ticket": ticket, "cert": cert}))
+	must(json.NewEncoder(os.Stdout).Encode(map[string]any{"doc": doc, "race": raceTicket, "peer": peerToken, "project": p, "token": token, "ticket": ticket, "cert": cert}))
 	scanner := bufio.NewScanner(os.Stdin)
 	if !scanner.Scan() || scanner.Text() != "revoke" {
 		t.Fatal("missing revoke")

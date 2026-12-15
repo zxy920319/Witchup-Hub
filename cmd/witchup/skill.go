@@ -209,7 +209,7 @@ func writeSkill(home, action string, w io.Writer) error {
 		}
 		// Recognize the unmodified pre-discovery skill on LF and CRLF installations.
 		previous := fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))))
-		if action == "install" || (!bytes.Equal(data, []byte(skillV1)) && !bytes.Equal(data, []byte(skillV2)) && !bytes.Equal(data, []byte(skillV3)) && previous != "93d2699fcb8a787ec08ca96b377f8a3996c9ad15e2a026f183fda6feca704a8a") {
+		if action == "install" || (!bytes.Equal(data, []byte(skillV1)) && !bytes.Equal(data, []byte(skillV2)) && !bytes.Equal(data, []byte(skillV3)) && previous != "d6ec31b80b0aba1cdfd36873a62308797403652b25fd0e3d4da65ffe475b1d0d" && previous != "93d2699fcb8a787ec08ca96b377f8a3996c9ad15e2a026f183fda6feca704a8a") {
 			return modified
 		}
 		// Move aside before exclusive creation. A concurrent editor's changes

@@ -8,7 +8,12 @@
 
 代码卡准备时须先验证 GitHub 绑定。仅保存仓库地址不能用于交付验证。仓库改名时核对 GitHub 数字 ID，更新项目地址后在变更日志中重新连接。启动时 `workspace_report` 包含 `github_id`（数字）、`branch`、`target_branch`、`base_commit`、`checkout` 和 `dirty`（布尔值），并如实报告工作区状态。
 
-`manage` 的 JSON 请求含会话和项目字段最多 2 MiB，其他请求为 4096 字节。响应上限 32 MiB，大项目可按 `object_id` 查询 history。旧服务的管理回执可能缺少设备 ID。遇到响应无效，先核对对象及版本，再决定是否原键重试。
+`manage` 的 JSON 请求含会话和项目字段最多 2 MiB，其他请求为 4096 字节。响应上限 32 MiB，默认推荐按页查询 history。旧请求 `{}` 和仅含 `object_id` 的请求保持原行为，长历史仍可能超限。
+
+- 版本目录用 `{"object_id":"<文档 UUID>","history_page":"index"}`，每页最多 50 版。将 index 换成 revisions 可读正文，每页最多 2 版。按版本降序，在下一次请求中保留文档和模式，将 `context.next_before_revision` 填到 `before_revision`。返回 null 时结束。保存游标即可续读，期间新发布的版本从首页另取。
+- 单版正文加 `"exact_revision":7`，不能同时指定 before_revision。版本号为正整数。
+- 会话单独用 `{"history_page":"sessions"}`，每页最多 100 条，按 UUID 升序。将 `context.next_after_session` 作为下一次的 `after_session`，直到 null。会话列表为实时查询，新增会话可能排在已读位置之前。
+- 分页需要支持该功能的 CLI 与 Hub。依然需要当前项目读取权限。旧服务的管理回执可能缺少设备 ID。遇到响应无效，先核对对象及版本，再决定是否原键重试。
 
 从仓库根目录执行 `go build -o witchup.exe ./cmd/witchup`。在当前 Codex 会话中运行 `.\witchup.exe doctor` 核对授权。CLI 使用当前 CODEX_THREAD_ID 和 Windows DPAPI，不能借用另一会话的配置。
 

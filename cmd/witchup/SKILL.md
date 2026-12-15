@@ -41,8 +41,12 @@ Never retry a denied operation under a different identity.
 
 ## Hub
 
-Use overview and history with {} for discovery. Use history with
-{"object_id":"<uuid>"} for published revisions. Read current instructions,
+Use overview and history with {} for discovery. Prefer history with
+{"object_id":"<uuid>","history_page":"index"} for revision metadata or
+"revisions" for bodies. Pass context.next_before_revision as before_revision
+until null. Use exact_revision for one version. For {"history_page":"sessions"}
+pass next_after_session as after_session until null. Omit history_page only
+for legacy full reads on small projects. Read current instructions,
 specs, parent constraints, dependencies and context. Respect direct work
 without inventing tickets. For planning changes verify operation-specific
 permissions, use a fresh request_id and read back the object and parent.
