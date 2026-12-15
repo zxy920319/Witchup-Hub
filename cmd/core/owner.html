@@ -37,8 +37,14 @@ dialog::backdrop{background:#2118347a}
 fieldset{border:0;padding:0;margin:0;min-width:0}
 select{font:inherit;width:100%;padding:10px;border-radius:9px;border:1px solid var(--line);background:white;color:inherit;margin:6px 0 16px}
 .choice{display:flex;align-items:center;gap:10px;min-height:40px}
-.choice input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
-.choice small{margin-left:auto}
+.choice input{flex:none;padding:0;width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
+.choice small{margin-left:auto;overflow-wrap:anywhere}
+.choice span{overflow-wrap:anywhere}
+.choice.bulk{font-weight:600;border-bottom:1px solid var(--line)}
+@media(max-width:540px){
+  .choice.scope-option{display:grid;grid-template-columns:18px 1fr;gap:0 10px;padding-block:6px}
+  .choice small{grid-column:2;margin:0}
+}
 #settings-error{color:#982e2e}
 #issued{font:14px monospace}
 [hidden]{display:none!important}
@@ -123,7 +129,7 @@ main>.hub-brand{display:flex;align-items:center;gap:8px}
 <label class="choice"><input type="checkbox" name="worktree"><span data-zh="独立工作树">Linked worktree</span></label>
 </fieldset>
 <fieldset id="permissions" hidden disabled>
-<label><input type="checkbox" name="codex_device"><span data-zh="此设备上的所有 Codex 对话 · 仅限此项目，直到撤销">All Codex chats on this device · this project until revoked</span></label>
+<label class="choice"><input type="checkbox" name="codex_device"><span data-zh="此设备上的所有 Codex 对话 · 仅限此项目，直到撤销">All Codex chats on this device · this project until revoked</span></label>
 <label><span data-zh="有效期">Expires in</span><select name="hours">
 <option value="1" data-zh="1 小时">1 hour</option>
 <option value="24" data-zh="1 天">1 day</option>
