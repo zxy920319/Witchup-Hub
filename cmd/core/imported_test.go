@@ -182,6 +182,20 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if bytes.Contains(send("manage", peer, read, 200).Context, []byte(id.String())) {
 			t.Fatal("foreign run")
 		}
+		trusted := send("status", key, remote.Request{}, 200).Session
+		for range 2 {
+			must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error {
+				reply := map[string]any{}
+				if err := vaultNext(ctx, tx, w, device, reply); err != nil {
+					return err
+				}
+				order, ok := reply["request"].(map[string]any)
+				if !ok || order["session"] != trusted.String() || order["id"] != id.String() {
+					t.Fatal("missing or untrusted session")
+				}
+				return nil
+			}))
+		}
 		req = remote.Request{Kind: "vault_control", Object: id, Key: uuid.New(), Source: "stop"}
 		send("manage", peer, req, 409)
 		for _, pair := range [][2]string{{"running", "pause"}, {"paused", "resume"}} {
