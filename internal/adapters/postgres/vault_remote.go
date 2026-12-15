@@ -13,6 +13,7 @@ import (
 // it cannot establish that a local process exited.
 const VaultRunStatusSQL = `CASE WHEN r.state IN ('queued','requested') AND r.expires<=now() THEN 'expired' ELSE r.state END AS state,
  r.state AS recorded_state,r.offered,
+ coalesce((SELECT disposition='ambiguous' FROM vault_events ev WHERE ev.workspace_id=r.workspace_id AND ev.execution=r.id AND disposition IN ('ambiguous','applied') ORDER BY seq DESC LIMIT 1),false) AS order_uncertain,
  CASE
  WHEN r.state IN ('queued','expired') AND NOT r.offered AND r.expires<=now() THEN 'expired_unsent'
  WHEN r.offered AND (r.state='queued' OR (r.state='expired' AND NOT EXISTS(SELECT 1 FROM vault_events ev WHERE ev.workspace_id=r.workspace_id AND ev.execution=r.id))) THEN 'unconfirmed'
@@ -28,7 +29,7 @@ func (q *Queries) VaultStatus(ctx context.Context, w, p, s uuid.UUID) (json.RawM
 'devices',(SELECT json_agg(json_build_object('device',device,'online',NOT revoked AND seen>now()-interval '15 seconds','revoked',revoked,'codex',codex)) FROM vault_pairs WHERE workspace_id=$1 AND project_id=$2 AND owner_id=a.id AND token_hash IS NOT NULL),
 'requests',(SELECT json_agg(json_build_object('id',id,'device',device,'state',CASE WHEN state='pending' AND expires<=now() THEN 'expired' ELSE state END)) FROM vault_proposals WHERE workspace_id=$1 AND project_id=$2 AND session_id=$3),
 'runs',(SELECT json_agg(log) FROM (SELECT r.id,r.device,r.task,`+VaultRunStatusSQL+`,r.control,r.expires,
-(SELECT json_agg(json_build_object('state',state,'at',at) ORDER BY seq) FROM vault_events WHERE workspace_id=$1 AND execution=r.id) AS events
+(SELECT json_agg(json_build_object('state',state,'at',at,'sequence',device_sequence,'disposition',disposition) ORDER BY seq) FROM vault_events WHERE workspace_id=$1 AND execution=r.id) AS events
 FROM vault_runs r JOIN vault_pairs d USING(workspace_id,device) WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.agent_session=$3 ORDER BY r.created DESC LIMIT 50) log))
 FROM actors a JOIN projects p ON p.workspace_id=a.workspace_id WHERE a.workspace_id=$1 AND a.role='owner' AND NOT a.disabled AND p.id=$2 AND NOT p.archived`, w, p, s).Scan(&result)
 	return result, err
