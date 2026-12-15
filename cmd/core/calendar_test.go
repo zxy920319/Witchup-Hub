@@ -68,6 +68,25 @@ func TestCalendarBrowser(t *testing.T) {
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: v.workspace, ID: v.project, ProjectKey: "DEMO", Name: "Calendar", DefaultTicketType: "general"})
 	must(err)
+	t.Run("calendar create receipts", func(t *testing.T) {
+		post := func(key, title string, want int) {
+			body := `{"Action":"create","RequestID":"` + key + `","Row":{"Kind":"event","Title":"` + title + `","Start":"2024-05-04T09:00","Zone":"UTC"}}`
+			w := httptest.NewRecorder()
+			v.authorized(w, httptest.NewRequest("POST", "/app/data", strings.NewReader(body)), "")
+			if w.Code != want {
+				t.Fatalf("create got %d want %d", w.Code, want)
+			}
+		}
+		key := uuid.NewString()
+		post(key, "repeat", 204)
+		post(key, "repeat", 204)
+		post(key, "conflict", 409)
+		post(uuid.NewString(), "repeat", 204)
+		var count int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM calendar_items WHERE owner_id=$1 AND title='repeat'", v.owner).Scan(&count); err != nil || count != 2 {
+			t.Fatal(count, err)
+		}
+	})
 	t.Run("feeds", func(t *testing.T) { testFeed(t, ctx, v) })
 	id := uuid.New()
 	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: v.workspace, ProjectID: v.project, ID: id}))
