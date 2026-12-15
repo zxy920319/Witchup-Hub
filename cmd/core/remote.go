@@ -234,6 +234,25 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	if action == "report" {
 		out.Provenance = "agent_report"
 	}
+	if action == "context" && in.Kind == "publication" {
+		if in.Object == uuid.Nil || in.Snapshot == uuid.Nil || in.Offset < 0 {
+			w.WriteHeader(400)
+			return
+		}
+		page, e := q.PublicationPage(ctx, target, in.Snapshot, in.Object, in.Offset)
+		if errors.Is(e, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Snapshot = &in.Snapshot
+		out.Context = page
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if action == "context" {
 		current, err := q.LiveContext(ctx, target)
 		if errors.Is(err, pgx.ErrNoRows) {

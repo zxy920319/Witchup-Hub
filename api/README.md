@@ -671,3 +671,15 @@ dependencies, source parent and spec IDs become provenance. Historical
 snapshots and receipts stay in the source. Conflicts roll back the batch.
 Existing bound history can prevent movement. Back up before upgrading.
 Downgrade refuses to discard accepted transfers.
+
+## Large task publications
+
+If context lists body_bytes instead of body, read every referenced
+instruction and spec before work. Pipe JSON to the same witchup context
+command with kind=publication, ticket_id, snapshot_id, object_id (document
+id) and offset=0. Use context.next as the next offset until null. Each page
+has up to 16384 Unicode characters. Resume on the same snapshot and offset.
+Concatenate body without separators and verify UTF-8 length and SHA-256
+against the original reference. Never substitute a newer publication.
+On 404 refresh context and compare versions. Do not silently skip missing
+requirements. The 512 KiB snapshot budget still applies to metadata.

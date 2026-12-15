@@ -26,6 +26,7 @@ type Merge struct {
 	Result       string `json:"result"`
 }
 type Request struct {
+	Offset    int               `json:"offset,omitempty"`
 	Kind      string            `json:"kind,omitempty"`
 	Title     string            `json:"title,omitempty"`
 	Source    string            `json:"source,omitempty"`

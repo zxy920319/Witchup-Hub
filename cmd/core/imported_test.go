@@ -606,6 +606,69 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	scopeRead(true)
 	testRecords(t, h, reviewer, p, ticket)
 	testCodeTicket(t, ctx, h, reviewer, p, send, token, owner)
+	t.Run("large publication", func(t *testing.T) {
+		id, doc := uuid.New(), uuid.New()
+		sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "test")
+		gid, publisher, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.SpecPublish}, Expires: time.Now().Add(time.Hour)})
+		must(err)
+		defer func() { must(grants.RevokeGrant(ctx, owner, gid)) }()
+		defer exec("DELETE FROM owner_captures WHERE id=$1", id)
+		publish := func(body string, v int64) int64 {
+			draft := send("manage", token, remote.Request{Kind: "spec", Title: "Long", Summary: body, Version: v, Key: uuid.New(), Object: doc}, 200)
+			return send("manage", publisher, remote.Request{Kind: "publish_spec", Summary: "new", Object: doc, Key: uuid.New(), Version: draft.Version}, 200).Version
+		}
+		original := string(bytes.Repeat([]byte("中文"), 102400))
+		version := publish(original, 0)
+		parent := uuid.New()
+		defer exec("DELETE FROM owner_captures WHERE id=$1", parent)
+		group, err := json.Marshal(db.BoardEdit{Title: "Parent", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Specs: []uuid.UUID{doc}}})
+		must(err)
+		send("manage", token, remote.Request{Kind: "task", Object: parent, Key: uuid.New(), Task: group}, 200)
+		task, err := json.Marshal(db.BoardEdit{Title: "Large", Move: true, Parent: &parent, Description: "check", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"ok"}}})
+		must(err)
+		send("manage", token, remote.Request{Kind: "task", Object: id, Key: uuid.New(), Task: task}, 200)
+		current := send("context", reader, remote.Request{Ticket: id}, 200)
+		if !bytes.Contains(current.Context, []byte("body_bytes")) || len(current.Context) > 524288 {
+			t.Fatal("not compacted")
+		}
+		take := send("claim", token, remote.Request{Ticket: id, Version: current.Version, Snapshot: *current.Snapshot, Key: uuid.New()}, 200)
+		send("start", token, remote.Request{Ticket: id, Version: take.Version, Snapshot: *current.Snapshot, Key: uuid.New(), Workspace: json.RawMessage(`{"test":true}`)}, 200)
+		req := remote.Request{Ticket: id, Kind: "publication", Snapshot: *current.Snapshot, Object: doc}
+		bad := req
+		var impacts int
+		must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ("+documentImpact+") x", w, p, doc, false, true, original).Scan(&impacts))
+		if impacts != 0 {
+			t.Fatal("unchanged reference counted as changed")
+		}
+		bad.Ticket = next
+		send("context", reader, bad, 404)
+		var got bytes.Buffer
+		for {
+			var page struct {
+				Body string
+				Next *int
+			}
+			must(json.Unmarshal(send("context", reader, req, 200).Context, &page))
+			got.WriteString(page.Body)
+			if req.Offset == 0 {
+				publish("changed", version)
+			}
+			if page.Next == nil {
+				break
+			}
+			if *page.Next <= req.Offset {
+				t.Fatal("offset")
+			}
+			req.Offset = *page.Next
+		}
+		if got.String() != original {
+			t.Fatal("mixed publication")
+		}
+		changed := send("context", reader, remote.Request{Ticket: id}, 200)
+		if *changed.Snapshot == req.Snapshot || !bytes.Contains(changed.Context, []byte("changed")) {
+			t.Fatal("stale")
+		}
+	})
 	var passed, total int
 	must(h.store.Pool.QueryRow(ctx, `SELECT count(ac->>'evidence'),count(*) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(criteria) ac WHERE st.ticket_id=$1`, next).Scan(&passed, &total))
 	if passed != 3 || total != 5 {
