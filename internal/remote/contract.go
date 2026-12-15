@@ -13,6 +13,9 @@ const ResponseLimit = 32 << 20
 
 // RequestLimit includes the project and native session added by the CLI.
 func RequestLimit(action string) int64 {
+	if action == "complete" {
+		return 256 << 10
+	}
 	if action == "manage" {
 		return 2 << 20
 	}
