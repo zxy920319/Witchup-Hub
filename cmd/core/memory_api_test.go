@@ -3,6 +3,8 @@ package main
 import (
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -118,6 +120,38 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 	hits := res["hits"].([]any)
 	if res["mode"] != "lexical" || res["snapshot"] != id.String() || len(hits) != 1 || hits[0].(map[string]any)["excerpt"] != shared.Body {
 		t.Fatal(res)
+	}
+	task := `{"project_id":"` + p.String() + `","task":"Shared","token_budget":`
+	post("context", task+"128001}", 400)
+	post("context", task+"128000}", 503)
+	q := db.New(h.store.Pool)
+	var owner uuid.UUID
+	if err := h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", index.Workspace).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	instruction := db.CreateDocumentParams{ID: uuid.New(), WorkspaceID: index.Workspace, ProjectID: p, Kind: "instruction", Body: "必须 <通过> & verify"}
+	if _, err := q.CreateDocument(ctx, instruction); err != nil {
+		t.Fatal(err)
+	}
+	post("context", task+"128000}", 503)
+	if _, err := q.Publish(ctx, db.PublishParams{WorkspaceID: index.Workspace, ProjectID: p, ID: instruction.ID, ActorID: owner, RowVersion: 1, ChangeNote: "initial"}); err != nil {
+		t.Fatal(err)
+	}
+	base := post("context", task+`128000,"include_shared":false}`, 200)
+	if len(base["evidence"].([]any)) != 0 || base["instructions"].([]any)[0].(map[string]any)["text"] != instruction.Body {
+		t.Fatal(base)
+	}
+	budget := int(base["tokens_used"].(float64))
+	post("context", fmt.Sprintf("%s%d}", task, budget-1), 422)
+	small := post("context", fmt.Sprintf("%s%d}", task, budget), 200)
+	if small["truncated"] != true || len(small["evidence"].([]any)) != 0 {
+		t.Fatal(small)
+	}
+	full := post("context", task+"128000}", 200)
+	i, _ := json.Marshal(full["instructions"])
+	e, _ := json.Marshal(full["evidence"])
+	if full["tokens_used"] != float64(len([]rune(string(i)+string(e)))) || full["truncated"] != false || len(full["evidence"].([]any)) == 0 {
+		t.Fatal(full)
 	}
 	chunk := "chunks/" + knowledge.SplitDocument(shared)[0].ID
 	get(chunk+query+"old&include_shared=false", 404)
