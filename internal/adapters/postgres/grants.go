@@ -181,7 +181,24 @@ func (g Grants) AuthorizeNative(ctx context.Context, token string, op authority.
 	return SessionAccess{identity, shared, grant}, decision, nil
 }
 
-func (g Grants) lookup(ctx context.Context, tx pgx.Tx, token string) (authority.Identity, uuid.UUID, error) {
+// RecheckDelivery holds the original grant and project through the final
+// write. The live execution check separately binds the resolved native session.
+func (g Grants) RecheckDelivery(ctx context.Context, q *Queries, token string, op authority.Operation, expected uuid.UUID, project uuid.UUID) error {
+	var locked uuid.UUID
+	if err := q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR SHARE", g.Workspace, project).Scan(&locked); err != nil {
+		return err
+	}
+	identity, grant, err := g.lookup(ctx, q.db, token)
+	if err != nil {
+		return err
+	}
+	if grant != expected || identity.BoundProjectID != project.String() || authority.Decide(identity, op, time.Now()) != authority.Allowed {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+func (g Grants) lookup(ctx context.Context, tx DBTX, token string) (authority.Identity, uuid.UUID, error) {
 	var identity authority.Identity
 	var grant uuid.UUID
 	if g.Keys == nil {

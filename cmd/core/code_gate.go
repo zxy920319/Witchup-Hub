@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/witchup/internal/adapters/githubapp"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"github.com/zxy920319/witchup/internal/core/repository"
 	"github.com/zxy920319/witchup/internal/remote"
 	"strings"
+	"time"
 )
 
 type codeCheckout struct {
@@ -21,7 +23,34 @@ type codeCheckout struct {
 	Dirty  *bool  `json:"dirty"`
 }
 
-func (s *ownerServer) codeGate(ctx context.Context, q *db.Queries, t db.RemoteContextParams, r db.Requirements, action string, in remote.Request, sid uuid.UUID) (*db.VerifiedDelivery, error) {
+var errVerifyDelivery = errors.New("delivery requires provider verification")
+
+type deliveryCheck struct {
+	binding        repository.Binding
+	branch, target string
+	verified       bool
+	deadline       time.Time
+}
+
+// Called only after ExecuteOnce has released its connection and request lock.
+func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, merges []remote.Merge) error {
+	check.deadline = time.Now().Add(8 * time.Second)
+	ctx, cancel := context.WithDeadline(ctx, check.deadline)
+	defer cancel()
+	for _, m := range merges {
+		err := s.github.VerifyMerged(ctx, githubapp.PRSource{Remote: check.binding.Remote, Number: m.PR}, check.branch, check.target, m.Head, m.Result)
+		if errors.Is(err, githubapp.ErrInvalid) {
+			return db.ErrInvalidCommand
+		}
+		if err != nil {
+			return err
+		}
+	}
+	check.verified = true
+	return ctx.Err()
+}
+
+func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.Queries, t db.RemoteContextParams, r db.Requirements, action string, in remote.Request, sid uuid.UUID) (*db.VerifiedDelivery, error) {
 	b, err := q.CurrentBinding(ctx, t.WorkspaceID, t.ProjectID)
 	if errors.Is(err, repository.ErrUnbound) {
 		return nil, db.ErrInvalidCommand
@@ -78,13 +107,16 @@ func (s *ownerServer) codeGate(ctx context.Context, q *db.Queries, t db.RemoteCo
 			return nil, db.ErrInvalidCommand
 		}
 		seen[m.PR] = true
-		err = s.github.VerifyMerged(ctx, githubapp.PRSource{Remote: b.Remote, Number: m.PR}, branch, target, m.Head, m.Result)
-		if errors.Is(err, githubapp.ErrInvalid) {
-			return nil, db.ErrInvalidCommand
-		}
-		if err != nil {
-			return nil, err
-		}
+	}
+	if !check.verified {
+		check.binding, check.branch, check.target = b, branch, target
+		return nil, errVerifyDelivery
+	}
+	if b != check.binding || branch != check.branch || target != check.target {
+		return nil, pgx.ErrNoRows
+	}
+	if time.Now().After(check.deadline) {
+		return nil, context.DeadlineExceeded
 	}
 	data, _ := json.Marshal(in.Merges)
 	return &db.VerifiedDelivery{Repository: b.Remote.ID, Target: target, Merges: data, Result: in.Merges[len(in.Merges)-1].Result}, nil

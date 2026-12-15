@@ -555,6 +555,8 @@ Migration 00014 adds an append-only ledger. LegacyEvidence reads original import
 
 ### Remote integration (WU-039)
 
+Remote code completion checks existing receipts before contacting GitHub. On a miss, the server releases the preflight transaction and verifies the submitted merges outside the database. Verification and final submission share an eight-second budget. A timeout is retryable with the original request key. The final transaction checks the grant, repository binding, target, snapshot and active execution again. Concurrent retries may perform duplicate provider reads but can commit only once.
+
 Bind githubapp.Integration on the server to the ticket PR number, reviewed full SHA, resolved target and pre-merge target SHA. Verify the selected repository, merged PR, exact head and branch, returned commit and current target reachability. A merge requires both parents in order. Squash requires a new single-parent result on the pinned base. Rebase requires a linear comparison from that base containing the PR commit count. A single rewritten commit can have identical squash and rebase topology. The configured method identifies the rule applied, without attesting which UI button was pressed.
 
 An unavailable read produces unknown. Revalidate a moved base before retrying. No remote write or database migration is involved. Removing the verifier leaves existing observations intact.
