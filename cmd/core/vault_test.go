@@ -93,6 +93,20 @@ func TestVaultPostgres(t *testing.T) {
 	order := vaultOrder{ID: uuid.New(), Device: device, Project: p, Task: task, Agent: "codex", Action: "read", File: "README.md", Prompt: "Summarize"}
 	call("dispatch", "", order, 200)
 	call("dispatch", "", order, 200)
+	_, err = pool.Exec(ctx, "UPDATE vault_runs SET created=now()-interval '31 minutes',expires=now()-interval '1 minute' WHERE id=$1", order.ID)
+	must(err)
+	rec := httptest.NewRecorder()
+	s.board(rec, httptest.NewRequest("GET", boardPath+"/vault/history/"+task.String(), nil), owner)
+	var expired []struct{ State, Observation string }
+	must(json.Unmarshal(rec.Body.Bytes(), &expired))
+	if len(expired) != 1 || expired[0].State != "expired" || expired[0].Observation != "expired_unsent" {
+		t.Fatal(expired)
+	}
+	if call(vaultPath+"sync", token, sync, 200)["request"] != nil {
+		t.Fatal("expired run offered")
+	}
+	_, err = pool.Exec(ctx, "UPDATE vault_runs SET created=now(),expires=now()+interval '30 minutes' WHERE id=$1", order.ID)
+	must(err)
 	request := call(vaultPath+"sync", token, sync, 200)["request"].(map[string]any)
 	if _, present := request["session"]; present {
 		t.Fatal("owner dispatch must not invent a session")

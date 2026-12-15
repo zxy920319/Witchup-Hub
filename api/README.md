@@ -23,6 +23,12 @@ File and Prompt. Only the existing Codex read action is offered. vault_control
 takes that run ID and source pause, resume or stop. A control receipt records
 intent. Read vault_status for device events. Offline, stopped, finished
 and ticket acceptance are independent. No file contents are returned.
+Both history surfaces compute state at read time. A queued or requested run
+past its server deadline reads as expired even without a new dispatch.
+recorded_state preserves storage state. observation distinguishes expired_unsent,
+unconfirmed (offered without device acknowledgement), approval_expired and
+observation_lost (offline or revoked during a nonterminal run).
+An expired offer or missing heartbeat cannot prove local termination.
 Migration 42 refuses rollback with agent runs to preserve session ownership.
 
 ## Project calendar over witchup manage

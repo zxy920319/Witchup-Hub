@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"net/http"
 	"strings"
 	"time"
@@ -82,7 +83,7 @@ func (s *ownerServer) vaultHistory(w http.ResponseWriter, r *http.Request, owner
 	}
 	var out json.RawMessage
 	err = pool.QueryRow(ctx, `SELECT coalesce(jsonb_agg(row_to_json(log) ORDER BY created DESC),'[]') FROM (
- SELECT r.id,r.device,r.project_id,r.actor,r.file,r.created,r.expires,r.state,r.control,d.revoked,
+ SELECT r.id,r.device,r.project_id,r.actor,r.file,r.created,r.expires,`+db.VaultRunStatusSQL+`,r.control,d.revoked,
  (d.seen>now()-interval '15 seconds' AND NOT d.revoked) AS online,
  (SELECT jsonb_agg(jsonb_build_object('state',state,'at',at) ORDER BY seq) FROM vault_events WHERE workspace_id=r.workspace_id AND execution=r.id) AS events
  FROM vault_runs r JOIN vault_pairs d USING(workspace_id,device)

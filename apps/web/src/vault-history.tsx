@@ -13,9 +13,14 @@ type Run = {
   control: string | null;
   revoked: boolean;
   online: boolean;
+  observation?: string | null;
   events: { state: string; at: number }[] | null;
 };
 const names: Record<string, string> = {
+  expired_unsent: "未投递，已过期",
+  unconfirmed: "已发出，设备未确认",
+  approval_expired: "审批已过期",
+  observation_lost: "观察中断，本机状态未知",
   queued: "待送达",
   requested: "等待本机审批",
   once: "已批准一次",
@@ -36,7 +41,13 @@ const names: Record<string, string> = {
   stop: "停止",
 };
 function label(state: string) {
-  return t(state, names[state] ?? state);
+  const observations: Record<string, string> = {
+    expired_unsent: "Expired before delivery",
+    unconfirmed: "Offered · device acknowledgement pending",
+    approval_expired: "Approval expired",
+    observation_lost: "Observation lost · local state unknown",
+  };
+  return t(observations[state] ?? state, names[state] ?? state);
 }
 export function History({ task, csrf }: { task: string; csrf: string }) {
   const [runs, set] = useState<Run[]>([]),
@@ -98,7 +109,11 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
         ].includes(r.state);
         return (
           <article key={r.id}>
-            <strong>Codex · {label(r.state)}</strong>{" "}
+            <strong>Codex · {label(r.observation || r.state)}</strong>
+            {r.observation === "unconfirmed" && ended && " · " + label("expired")}
+            {r.observation === "observation_lost" && (
+              <span> · {t("Last observed", "最后记录")} {label(r.state)}</span>
+            )}{" "}
             {new Date(r.created).toLocaleString()}
             <p>
               {t("Owner", "发起人")} {r.actor} · Vault {r.device} ·{" "}

@@ -211,6 +211,23 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if bytes.Contains(send("manage", peer, read, 200).Context, []byte(id.String())) {
 			t.Fatal("foreign run")
 		}
+		assertVault := func(state, observation string) {
+			t.Helper()
+			var status struct {
+				Runs []struct {
+					ID                 uuid.UUID
+					State, Observation string
+				}
+			}
+			must(json.Unmarshal(send("manage", key, read, 200).Context, &status))
+			if len(status.Runs) != 1 || status.Runs[0].ID != id || status.Runs[0].State != state || status.Runs[0].Observation != observation {
+				t.Fatal(status)
+			}
+		}
+		exec("UPDATE vault_pairs SET seen=now()-interval '31 minutes' WHERE device=$1", device)
+		exec("UPDATE vault_runs SET created=now()-interval '31 minutes',expires=now()-interval '1 minute' WHERE id=$1", id)
+		assertVault("expired", "expired_unsent")
+		exec("UPDATE vault_runs SET created=now(),expires=now()+interval '30 minutes' WHERE id=$1", id)
 		trusted := send("status", key, remote.Request{}, 200).Session
 		for range 2 {
 			must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error {
@@ -225,6 +242,13 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				return nil
 			}))
 		}
+		assertVault("queued", "unconfirmed")
+		exec("UPDATE vault_runs SET created=now()-interval '31 minutes',expires=now()-interval '1 minute' WHERE id=$1", id)
+		assertVault("expired", "unconfirmed")
+		exec("UPDATE vault_runs SET state='running' WHERE id=$1", id)
+		assertVault("running", "observation_lost")
+		exec("UPDATE vault_pairs SET seen=now() WHERE device=$1", device)
+		assertVault("running", "")
 		req = remote.Request{Kind: "vault_control", Object: id, Key: uuid.New(), Source: "stop"}
 		send("manage", peer, req, 409)
 		for _, pair := range [][2]string{{"running", "pause"}, {"paused", "resume"}} {
