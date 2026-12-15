@@ -154,6 +154,17 @@ func threadProfile(dir, native string) (profile, error) {
 }
 
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) >= 3 && args[0] == "--device" {
+		id, e := uuid.Parse(args[1])
+		if e != nil || id == uuid.Nil || id.String() != args[1] || dir == "" || native == "" || (args[2] != "projects" && args[2] != "--project") {
+			return invalid
+		}
+		dir = deviceDir(dir, id)
+		args = args[2:]
+	}
+	if len(args) == 3 && args[0] == "connect" {
+		return connect(dir, native, args[1], args[2], stdout)
+	}
 	if len(args) == 1 && args[0] == "projects" {
 		return projects(dir, native, stdout)
 	}

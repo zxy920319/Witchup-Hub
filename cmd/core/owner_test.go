@@ -215,6 +215,14 @@ func TestOwnerSessions(t *testing.T) {
 	must(err)
 	_, err = provider.Up(ctx)
 	must(err)
+	t.Run("unified device consent", func(t *testing.T) { testUnified(t, h, a, first.CSRF, call) })
+	if _, err = provider.DownTo(ctx, 43); err == nil {
+		t.Fatal("lost device consent")
+	}
+	// Release only disposable fixture grants before older downgrade tests.
+	_, err = pool.Exec(ctx, `UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE id IN (SELECT grant_id FROM consent_projects) AND revoked_at IS NULL;
+	TRUNCATE consent_projects,device_consents`)
+	must(err)
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
 	other := db.Owners{Pool: pool, Workspace: uuid.New()}

@@ -81,6 +81,7 @@ type DeviceOption struct {
 	Path     string    `json:"local_path"`
 }
 type GrantOption struct {
+	Memory  bool      `json:"memory_read"`
 	Shared  bool      `json:"codex_device"`
 	ID      uuid.UUID `json:"id"`
 	Session uuid.UUID `json:"session_id"`
@@ -120,7 +121,7 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT g.codex_device,g.id,g.session_id,g.scopes,g.expires_at FROM agent_grants g
+		rows, err = tx.Query(ctx, `SELECT EXISTS(SELECT FROM consent_projects c WHERE c.workspace_id=g.workspace_id AND c.grant_id=g.id AND c.memory_hash IS NOT NULL),g.codex_device,g.id,g.session_id,g.scopes,g.expires_at FROM agent_grants g
  JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id)
  JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
  JOIN actors a ON (a.workspace_id,a.id)=(s.workspace_id,s.actor_id)
