@@ -1,4 +1,5 @@
-import { chromium } from 'playwright-core';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { chromium, request } from 'playwright-core';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
@@ -18,7 +19,8 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   const [a,b]=browsers.map(browser=>browser.contexts()[0].pages()[0]);
-  await a.goto(url+'#connect='+'b'.repeat(64));
+  const nonce=randomBytes(32);
+  await a.goto(url+'#connect='+createHash('sha256').update(nonce).digest('hex'));
   await a.reload();
   await a.getByPlaceholder('Device name',{exact:true}).fill('P13 test device');
   const consent = a.locator('[data-consent]');
@@ -38,8 +40,18 @@ try {
   await projects.uncheck();
   assert.equal(await consent.locator('input:checked').count(),1);
   await a.locator('#devices label').filter({hasText:'HOME · Home'}).locator('input').check();
+  await consent.getByLabel('Claim tickets').check();
   await a.getByRole('button',{name:'Allow selected access'}).click();
   await a.getByText('Approved. Return to the initiating app to verify connection.').waitFor();
+  const client=await request.newContext({ignoreHTTPSErrors:true});
+  try {
+    const origin=process.env.OWNER_TEST_ORIGIN;
+    const result=await client.post(origin+'/remote/v1/connect',{
+      headers:{'Witchup-Version':'1',Origin:origin,Authorization:'Bearer '+nonce.toString('hex')},
+      data:{Native:randomUUID(),Path:'C:/Work Space/Project',Branch:'main'}
+    });
+    assert.equal(result.status(),200);
+  } finally { await client.dispose(); }
   await a.reload();
   await a.getByText('This browser',{exact:false}).waitFor();
   for(const page of [a,b]) {
@@ -73,30 +85,11 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.unroute('**/owner/evidence');
   }
+  const device = page => page.locator('.device').filter({hasText:'P13 test device'});
+  await device(a).getByText(/Unified device/).waitFor();
   const originalCount = await a.locator('.device').count();
-  const device = page => page.locator('.device').filter({hasText:'Studio PC'});
-  await a.locator('#manual-device summary').click();
-  await a.locator('#add').click();
-  await a.locator('[name=label]').fill('Studio PC');
-  await a.locator('[name=native_id]').fill('b121d1a7-6c77-4ab8-a617-360a6f34ba55');
-  await a.locator('[name=local_path]').fill('C:\\Work Space\\Project');
-  await a.locator('#confirm').click();
-  await device(a).getByRole('button',{name:'Grant access'}).click();
-  assert.equal(await a.locator('input[name=scope]:checked').count(),1);
-  const allScopes = a.getByRole('dialog').getByLabel('Select all permissions');
-  await allScopes.check();
-  assert.equal(await a.locator('input[name=scope]:not(:checked)').count(),0);
-  assert.equal(await a.locator('[name=codex_device]').isChecked(),false);
-  await allScopes.uncheck();
-  assert.equal(await a.locator('input[name=scope]:checked').count(),1);
-  await a.locator('[name=codex_device]').check();
-  assert.equal(await a.locator('[name=hours]').isDisabled(),true);
-  await a.locator('[value=claim]').check();
-  await a.locator('#confirm').click();
-  await a.locator('#reveal').waitFor();
-  assert.equal(await a.locator('#issued').evaluate(el=>el.type==='password' && el.value.startsWith('wu2_')),true);
-  await a.locator('#cancel').click();
-  assert.equal(await a.locator('#issued').evaluate(el=>el.value.length),0);
+  assert.equal(await a.locator('#add,#manual-device,#issued,#enroll,#permissions').count(),0);
+  assert.equal(await a.getByRole('button',{name:'Grant access'}).count(),0);
   await b.locator('#refresh').click();
   await device(b).getByText(/领取任务/).waitFor();
   await device(b).getByText(/全部 Codex 对话.*直到撤销/).waitFor();
@@ -106,7 +99,7 @@ try {
     await a.screenshot({path:shots+'/desktop.png',fullPage:true});
     await b.screenshot({path:shots+'/mobile.png',fullPage:true});
   }
-  await device(b).getByRole('button',{name:'撤销令牌'}).click();
+  await device(b).getByRole('button',{name:'撤销授权'}).click();
   await b.locator('#confirm').click();
   await device(b).locator('.grant').waitFor({state:'hidden'});
   await device(b).getByRole('button',{name:'撤销设备'}).click();
@@ -114,7 +107,7 @@ try {
   await device(b).waitFor({state:'hidden'});
   await a.locator('#refresh').click();
   await device(a).waitFor({state:'hidden'});
-  assert.equal(await a.locator('.device').count(),originalCount);
+  assert.equal(await a.locator('.device').count(),originalCount-1);
   await b.locator('#sessions').getByRole('button',{name:'撤销'}).click();
   await b.locator('#sessions').getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
   await a.reload();

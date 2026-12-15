@@ -34,19 +34,12 @@ button.danger{color:#982e2e;border-color:#e4c3bf}
 .grant div{flex:1;min-width:min(100%,190px);font-size:.9rem}
 dialog{border:none;border-radius:18px;padding:clamp(16px,4vw,28px);width:min(94%,450px);max-height:90dvh;color:inherit;overflow-wrap:anywhere}
 dialog::backdrop{background:#2118347a}
-fieldset{border:0;padding:0;margin:0;min-width:0}
 select{font:inherit;width:100%;padding:10px;border-radius:9px;border:1px solid var(--line);background:white;color:inherit;margin:6px 0 16px}
 .choice{display:flex;align-items:center;gap:10px;min-height:40px}
 .choice input{flex:none;padding:0;width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
-.choice small{margin-left:auto;overflow-wrap:anywhere}
 .choice span{overflow-wrap:anywhere}
 .choice.bulk{font-weight:600;border-bottom:1px solid var(--line)}
-@media(max-width:540px){
-  .choice.scope-option{display:grid;grid-template-columns:18px 1fr;gap:0 10px;padding-block:6px}
-  .choice small{grid-column:2;margin:0}
-}
 #settings-error{color:#982e2e}
-#issued{font:14px monospace}
 [hidden]{display:none!important}
 #trace-rows{overflow-wrap:anywhere}
 .trace-panel{background:var(--canvas);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
@@ -103,7 +96,7 @@ main>.hub-brand{display:flex;align-items:center;gap:8px}
 <button id="refresh">Refresh sessions</button>
 <section class="devices" aria-labelledby="devices-title">
 <header><h2 id="devices-title" data-zh="执行设备">Execution devices</h2>
-</header><details id="manual-device"><summary data-zh="手动登记独立设备">Manual device registration</summary><button id="add" data-zh="添加设备">Add device</button></details>
+</header>
 <p data-zh="单独管理每台设备的 Codex 访问权限。退出浏览器不会撤销设备授权。">Manage Codex access separately for each device. Signing out of a browser keeps device access active.</p>
 <div id="devices"></div>
 </section>
@@ -119,28 +112,6 @@ main>.hub-brand{display:flex;align-items:center;gap:8px}
 <h2 id="dialog-title"></h2>
 <p id="detail"></p>
 <form id="settings-form" method="dialog" autocomplete="off">
-<fieldset id="enroll" hidden disabled>
-<label><span data-zh="项目">Project</span><select name="project_id" required></select></label>
-<label><span data-zh="设备名称">Device name</span><input name="label" placeholder="Studio PC" maxlength="40" required></label>
-<label><span data-zh="Codex 配置名称">Codex profile</span><input name="profile" value="default" maxlength="40" required></label>
-<label><span data-zh="Codex 会话 ID（UUID）">Codex session ID (UUID)</span><input name="native_id" maxlength="36" required></label>
-<label><span data-zh="设备上的工作目录">Checkout on this device</span><input name="local_path" placeholder="D:\Projects\Example" required></label>
-<label><span data-zh="分支">Branch</span><input name="branch" value="main" required></label>
-<label class="choice"><input type="checkbox" name="worktree"><span data-zh="独立工作树">Linked worktree</span></label>
-</fieldset>
-<fieldset id="permissions" hidden disabled>
-<label class="choice"><input type="checkbox" name="codex_device"><span data-zh="此设备上的所有 Codex 对话 · 仅限此项目，直到撤销">All Codex chats on this device · this project until revoked</span></label>
-<label><span data-zh="有效期">Expires in</span><select name="hours">
-<option value="1" data-zh="1 小时">1 hour</option>
-<option value="24" data-zh="1 天">1 day</option>
-<option value="168" data-zh="7 天">7 days</option>
-</select></label>
-<div id="scope-options"></div>
-</fieldset>
-<div id="secret" hidden>
-<label><span data-zh="一次性显示的令牌">Token shown once</span><input type="password" id="issued" readonly autocomplete="off"></label>
-<button type="button" class="secondary" id="reveal" data-zh="显示令牌">Show token</button>
-</div>
 <p role="alert" id="settings-error"></p>
 <footer><button type="button" class="secondary" id="cancel" data-zh="取消">Cancel</button><button id="confirm"></button></footer>
 </form>

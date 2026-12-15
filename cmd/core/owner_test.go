@@ -313,6 +313,15 @@ func TestOwnerSessions(t *testing.T) {
 			if err := cmd.Run(); err != nil {
 				t.Fatal("browser verification failed", err)
 			}
+			// The browser now redeems a real consent in this disposable schema.
+			// Verify both revocations before removing its fixture for downgrade tests.
+			var browserDevice uuid.UUID
+			must(pool.QueryRow(ctx, `DELETE FROM consent_projects c USING execution_devices d, agent_grants g
+ WHERE c.workspace_id=$1 AND c.project_id=$2 AND (d.workspace_id,d.id)=(c.workspace_id,c.device)
+ AND (g.workspace_id,g.id)=(c.workspace_id,c.grant_id) AND d.revoked_at IS NOT NULL AND g.revoked_at IS NOT NULL
+ RETURNING c.device`, store.Workspace, projectID).Scan(&browserDevice))
+			_, err = pool.Exec(ctx, "DELETE FROM device_consents WHERE workspace_id=$1 AND device=$2", store.Workspace, browserDevice)
+			must(err)
 			if handler.app != nil {
 				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})
 				must(err)
