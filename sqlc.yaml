@@ -9,6 +9,7 @@ sql:
       - internal/adapters/postgres/calendar.sql
       - internal/adapters/postgres/owner.sql
       - internal/adapters/postgres/devices.sql
+      - internal/adapters/postgres/memory.sql
     gen:
       go:
         package: postgres

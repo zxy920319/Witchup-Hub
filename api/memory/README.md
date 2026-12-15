@@ -18,3 +18,7 @@ standard/ 中的 MEM-05 用于检索样例。目录归属待 Memory 确认（C07
 Owner 模式下，WITCHUP_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WITCHUP_MEMORY_BRANCH（短分支名，如 main）同时留空时禁用。启用时须同时设置，且仓库须已在 WITCHUP_GITHUB_APP_FILE 的 Repositories 中获准。配置错误会阻止启动，恢复时同时移除两个变量。不会自动增加仓库权限或启动同步。
 
 同步器先用 MemoryTip 记录目标提交，再用 OpenMemoryTree 按该 SHA 枚举两份登记表和 data/ Markdown。按 BlobID 比较增量，Read 按上限读取并校验 Git 对象。树截断、权限不足、限流、对象缺失或校验失败时终止本次候选构建。重试同一提交时不重新解析分支。此适配器使用 HTTPS，无需本地 Git。
+
+## PostgreSQL 派生索引（MI-06）
+
+迁移 00045 新增 Memory 表。MemoryActiveSnapshot 仅返回已构建完成且匹配当前目标提交和配置的快照。使用前仍须核验权限及服务状态。共享资料以工作区、快照和文档 ID 唯一定位。清理时先解除活动指针，再删除快照及其级联索引。Down 会删除所有 Memory 表，包括知识源配置、同步历史和索引。回退前应保留配置和所需历史，重新启用时按 Git 提交重建索引。该迁移不修改项目、任务和授权表。
