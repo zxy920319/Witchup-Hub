@@ -56,10 +56,11 @@ export function EditTicket({
       .catch(() => {});
     return () => ctrl.abort();
   }, [project]);
+  const structural = creating || (card.Structural ?? card.Editable);
   const [archived, archive] = useState(card.Archived);
   const [parent, reparent] = useState(card.Parent || ""),
     [due, deadline] = useState(card.Due || ""),
-    [state, transition] = useState(card.Restorable ? "todo" : card.State),
+    [state, transition] = useState(card.State),
     [rank, order] = useState(card.Rank || 0);
   const [title, setTitle] = useState(card.Title),
     [description, setDescription] = useState(card.Description),
@@ -219,12 +220,18 @@ export function EditTicket({
       ? confirmReopen(cards, parent)
       : undefined;
     if (Reopen === null) return;
+    const planChanged = creating || kind !== (card.Type || "general") ||
+      branch !== (card.WorkBranch || "") || target !== (card.TargetBranch || "") ||
+      criteria !== card.Criteria.join("\n") || JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
+      resources !== (card.Resources || "") || tools !== (card.Tools || "") ||
+      prepared !== !!card.Prepared || refs.join() !== (card.Specs || []).join() ||
+      deps.join() !== (card.Dependencies || []).join();
     const body =
       pending ||
       JSON.stringify({
         ID: card.ID,
 
-        Plan: {
+        Plan: !planChanged ? undefined : {
           Type: kind,
           WorkBranch: kind === "code" ? branch.trim() : "",
           TargetBranch: kind === "code" ? target.trim() : "",
@@ -252,10 +259,10 @@ export function EditTicket({
         },
         Reopen,
         Create: creating,
-        Archived: archived,
+        ...(archived !== card.Archived ? { Archived: archived } : {}),
         Due: due,
         ...(rank !== card.Rank ? { Rank: rank } : {}),
-        State: state,
+        ...(creating || state !== card.State ? { State: state } : {}),
         ...(creating || parent !== (card.Parent || "")
           ? { Move: true, Parent: parent || null }
           : {}),
@@ -346,6 +353,7 @@ export function EditTicket({
         void submit();
       }}
     >
+      {!structural && <p>{t("Editing creates a new revision. Assignment, status and past results are preserved.", "修改会生成新版本，保留负责人、当前状态和历史成果。")}</p>}
       <label>
         {t("Task title", "任务标题")}
         <input
@@ -393,7 +401,7 @@ export function EditTicket({
           <label>
             {t("Task type", "任务类型")}
             <select
-              disabled={locked}
+              disabled={locked || !structural}
               value={kind}
               onChange={(e) => setKind(e.target.value)}
             >
@@ -406,7 +414,7 @@ export function EditTicket({
               <label>
                 {t("Work branch", "工作分支")}
                 <input
-                  disabled={locked}
+                  disabled={locked || !structural}
                   value={branch}
                   onChange={(e) => setBranch(e.target.value)}
                   placeholder="feature/…"
@@ -415,7 +423,7 @@ export function EditTicket({
               <label>
                 {t("Target branch", "目标分支")}
                 <input
-                  disabled={locked}
+                  disabled={locked || !structural}
                   value={target}
                   onChange={(e) => setTarget(e.target.value)}
                   placeholder={t(
@@ -528,7 +536,7 @@ export function EditTicket({
       <label>
         {t("Parent", "父任务")}
         <select
-          disabled={locked}
+          disabled={locked || !structural}
           value={parent}
           onChange={(e) => reparent(e.target.value)}
         >
@@ -562,7 +570,7 @@ export function EditTicket({
           <input
             type="checkbox"
             checked={archived}
-            disabled={locked}
+            disabled={locked || !structural}
             onChange={(e) => archive(e.target.checked)}
           />
           {t("Archived", "已归档")}
@@ -574,7 +582,7 @@ export function EditTicket({
           type="number"
           min="-999999"
           max="999999"
-          disabled={locked}
+          disabled={locked || !structural}
           value={rank}
           onChange={(e) => order(Number(e.target.value))}
         />
@@ -582,13 +590,13 @@ export function EditTicket({
       <label>
         {t("Status", "状态")}
         <select
-          disabled={locked || card.Restorable}
+          disabled={locked || (!structural && !card.Restorable)}
           value={state}
           onChange={(e) => transition(e.target.value)}
         >
-          {(creating || card.Restorable
-            ? ["todo", "backlog"]
-            : ["todo", "backlog", "cancelled"]
+          {(creating ? ["todo", "backlog"]
+            : card.Restorable ? ["cancelled", "todo"]
+            : structural ? ["todo", "backlog", "cancelled"] : [card.State]
           ).map((v) => (
             <option key={v} value={v}>
               {labels[v]}

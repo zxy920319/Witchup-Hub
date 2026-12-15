@@ -113,6 +113,20 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	req.Key = uuid.New()
 	send("report", token, req, 409)
 	for _, action := range []string{"ack", "block", "resume"} {
+		if action == "block" || action == "resume" {
+			change := remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: req.Version, Task: json.RawMessage(`{"Title":"Updated during execution","Description":"Revise while active","Tags":[]}`)}
+			saved := send("manage", token, change, 200)
+			current := send("context", token, remote.Request{Ticket: id}, 200)
+			if current.Execution == nil || *current.Execution != req.Execution || !current.Assigned || current.Version != saved.Version || *current.Snapshot == req.Snapshot {
+				t.Fatal("edit changed execution or lost revision")
+			}
+			req.Version = saved.Version
+			req.Key = uuid.New()
+			send("report", token, req, 409)
+			req.Snapshot = *current.Snapshot
+			req.Key = uuid.New()
+			req.Version = send("ack", token, req, 200).Version
+		}
 		req.Key = uuid.New()
 		req.Version = send(action, token, req, 200).Version
 		if action == "block" {

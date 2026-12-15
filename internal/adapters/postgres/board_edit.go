@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,8 +35,14 @@ const BoardLinks = `SELECT workspace_id,project_id,ticket_id,parent_ticket_id FR
  UNION ALL SELECT $1::uuid,$2::uuid,ticket_id,(ticket->>'board_parent')::uuid FROM edits WHERE ticket->>'board_parent' IS NOT NULL`
 const BoardView = `WITH edits AS (` + BoardEdits + `), board_links AS (` + BoardLinks + `) `
 
-// BoardEditable is the same predicate for the list and the locked write.
-// Do not change scope accepted by a closed ancestor.
+// BoardEditable controls structural operations, including transfers.
+// Content revisions do not move, assign, reopen or finish a ticket.
+// BoardStateVersion follows content-only revisions back to the manual event.
+// Use w.row_version for optimistic concurrency and acceptance decisions.
+const BoardStateVersion = `coalesce((SELECT (ev.ticket->>'board_state_version')::bigint FROM edits ev WHERE ev.ticket_id=w.id AND (ev.ticket->>'board_row_version')::bigint=w.row_version),w.row_version)`
+
+const BoardContentEditable = "(r.source_id IS NOT NULL OR c.id IS NOT NULL)"
+
 const BoardEditable = `w.state IN ('todo','backlog') AND w.session_id IS NULL
  AND (r.source_id IS NOT NULL OR c.id IS NOT NULL) AND NOT coalesce((r.record->>'archived')::boolean,false)
 
@@ -207,20 +215,26 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 			}
 		}
 	}
+	contentOnly := !e.Create && !e.Move && e.Placement == nil && e.State == "" && e.Archived == nil && e.Rank == nil
 	predicate := BoardEditable
+	if contentOnly {
+		predicate = BoardContentEditable
+	}
 	if e.Move || e.Placement != nil || e.State == "cancelled" || (e.Archived != nil && *e.Archived) {
 		predicate += ` AND NOT EXISTS(SELECT FROM board_links child WHERE child.workspace_id=w.workspace_id AND child.project_id=w.project_id AND child.parent_ticket_id=w.id)`
 	}
 	if e.State == "todo" {
 		predicate = strings.Replace(predicate, "w.state IN ('todo','backlog')", "(w.state IN ('todo','backlog') OR (w.state='cancelled' AND EXISTS(SELECT FROM edits WHERE ticket_id=w.id AND ticket->>'board_state'='cancelled')))", 1)
 	}
-	err := q.db.QueryRow(ctx, BoardView+`SELECT r.source_id IS NOT NULL, coalesce(c.task_type,'general') FROM ticket_work w
+	var priorDue, state, previousTitle string
+	var structural bool
+	err := q.db.QueryRow(ctx, BoardView+`SELECT r.source_id IS NOT NULL, coalesce(c.task_type,'general'),coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),w.state,coalesce(c.title,r.record->>'title',''),(`+BoardEditable+`) FROM ticket_work w
  JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
  AND NOT p.archived AND `+predicate+`
- FOR SHARE OF p FOR UPDATE OF w`, w, e.Project, e.ID, e.Version).Scan(&imported, &captureType)
+ FOR SHARE OF p FOR UPDATE OF w`, w, e.Project, e.ID, e.Version).Scan(&imported, &captureType, &priorDue, &state, &previousTitle, &structural)
 	if err != nil {
 		return Reply{}, nil, err
 	}
@@ -306,9 +320,22 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		}
 		if plan.Specs == nil {
 			plan.Specs = []uuid.UUID{}
+			if raw := definition["spec_ids"]; len(raw) > 0 && json.Unmarshal(raw, &plan.Specs) != nil {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			if plan.Specs == nil {
+				plan.Specs = []uuid.UUID{}
+			}
 		}
 		if plan.Dependencies == nil {
+			// Omission preserves existing links. An explicit [] clears them.
 			plan.Dependencies = []uuid.UUID{}
+			if raw := definition["depends_on_ids"]; len(raw) > 0 && json.Unmarshal(raw, &plan.Dependencies) != nil {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			if plan.Dependencies == nil {
+				plan.Dependencies = []uuid.UUID{}
+			}
 		}
 		kind := plan.Type
 		if kind == "" {
@@ -321,6 +348,22 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		}
 		if kind != "general" && kind != "code" {
 			return Reply{}, nil, ErrInvalidCommand
+		}
+		if !structural && contentOnly {
+			old := struct {
+				Type   string
+				Branch string `json:"work_branch"`
+				Target string `json:"target_branch"`
+			}{Type: captureType}
+			if json.Unmarshal(base["ticket"], &old) != nil {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			if old.Type == "" {
+				old.Type = captureType
+			}
+			if kind != old.Type || plan.WorkBranch != old.Branch || plan.TargetBranch != old.Target {
+				return Reply{}, nil, pgx.ErrNoRows
+			}
 		}
 		ticket["type"], _ = json.Marshal(kind)
 		delete(ticket, "work_branch")
@@ -350,10 +393,10 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		definition["spec_ids"], _ = json.Marshal(plan.Specs)
 		definition["depends_on_ids"], _ = json.Marshal(plan.Dependencies)
 		ticket["prepared"], _ = json.Marshal(plan.Prepared)
-		if !imported || ticket["completion_gate"] == nil {
+		if (structural || e.Create) && (!imported || ticket["completion_gate"] == nil) {
 			ticket["completion_gate"] = json.RawMessage(`"work_completed"`)
 		}
-		if kind == "code" {
+		if kind == "code" && (structural || e.Create) {
 			ticket["completion_gate"] = json.RawMessage(`"merged"`)
 		}
 	}
@@ -402,7 +445,63 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	ticket["priority"], _ = json.Marshal(e.Priority)
 	ticket["tags"], _ = json.Marshal(e.Tags)
 	ticket["task_version"], _ = json.Marshal(version + 1)
+	before := map[string]any{}
+	if err = json.Unmarshal(base["ticket"], &before); err != nil {
+		return Reply{}, nil, err
+	}
+	if !e.Create && before["title"] == nil {
+		before["title"] = previousTitle
+	}
+	// Keep the version of the last lifecycle event across consecutive edits.
+	origin := e.Version
+	if contentOnly {
+		var row, prior int64
+		if json.Unmarshal(ticket["board_row_version"], &row) == nil && row == e.Version && json.Unmarshal(ticket["board_state_version"], &prior) == nil && prior > 0 {
+			origin = prior
+		}
+		ticket["board_row_version"], _ = json.Marshal(e.Version + 1)
+		ticket["board_state_version"], _ = json.Marshal(origin)
+	}
 	base["ticket"], _ = json.Marshal(ticket)
+	after := map[string]any{}
+	if err = json.Unmarshal(base["ticket"], &after); err != nil {
+		return Reply{}, nil, err
+	}
+	changed := []string{}
+	for k := range before {
+		if _, ok := after[k]; !ok {
+			after[k] = nil
+		}
+	}
+	for k, v := range after {
+		if k == "board_row_version" || k == "board_state_version" || k == "task_version" {
+			continue
+		}
+		if k == "definition" {
+			prev, _ := before[k].(map[string]any)
+			fields, _ := v.(map[string]any)
+			for field, value := range fields {
+				if !reflect.DeepEqual(value, prev[field]) {
+					changed = append(changed, field)
+				}
+			}
+		} else if !reflect.DeepEqual(v, before[k]) {
+			changed = append(changed, k)
+		}
+	}
+	if e.Due != nil && priorDue != *e.Due {
+		changed = append(changed, "due_date")
+	}
+	sort.Strings(changed)
+	nextDue := priorDue
+	if e.Due != nil {
+		nextDue = *e.Due
+	}
+	base["edit_record"], _ = json.Marshal(map[string]any{
+		"from": e.Version, "to": e.Version + 1, "state": state, "fields": changed,
+		"previous_due": priorDue, "due": nextDue, "previous_title": before["title"],
+		"previous_snapshot": current.SnapshotID,
+	})
 	raw, err := json.Marshal(base)
 	if err == nil && len(raw) > snapshotBudget {
 		var reduced string
