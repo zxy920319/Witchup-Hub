@@ -22,7 +22,7 @@ FROM actors a JOIN projects p ON p.workspace_id=a.workspace_id WHERE a.workspace
 	return result, err
 }
 
-func (q *Queries) ManageVault(ctx context.Context, c Command, in remote.Request) (Reply, []Message, error) {
+func (q *Queries) ManageVault(ctx context.Context, c Command, in remote.Request, grant uuid.UUID) (Reply, []Message, error) {
 	var v struct {
 		Device       uuid.UUID
 		File, Prompt string
@@ -58,8 +58,8 @@ func (q *Queries) ManageVault(ctx context.Context, c Command, in remote.Request)
 		if err != nil {
 			return Reply{}, nil, err
 		}
-		err = q.db.QueryRow(ctx, `INSERT INTO vault_runs(workspace_id,project_id,agent_session,id,device,task,actor,file,prompt)
- SELECT workspace_id,project_id,$3,$4,$5,id,$7,$8,$9 FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$6 AND state IN ('todo','in_progress') ON CONFLICT DO NOTHING RETURNING id`, w, p, s, id, v.Device, in.Ticket, c.ActorID, v.File, v.Prompt).Scan(&result)
+		err = q.db.QueryRow(ctx, `INSERT INTO vault_runs(workspace_id,project_id,agent_session,id,device,task,actor,file,prompt,source_grant)
+ SELECT workspace_id,project_id,$3,$4,$5,id,$7,$8,$9,$10 FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$6 AND state IN ('todo','in_progress') ON CONFLICT DO NOTHING RETURNING id`, w, p, s, id, v.Device, in.Ticket, c.ActorID, v.File, v.Prompt, grant).Scan(&result)
 	case "vault_control":
 		if in.Source != "stop" && in.Source != "pause" && in.Source != "resume" {
 			return Reply{}, nil, ErrInvalidCommand

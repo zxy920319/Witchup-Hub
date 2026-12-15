@@ -1,5 +1,8 @@
 # Core HTTP contract
 
+See [P13 device consent](device-consent.md) for the Windows connect flow,
+cross-project grants, Vault sync trust and Memory read validation.
+
 ## Project Vault via witchup manage
 
 Device sync includes request.session (Hub collaboration session UUID)

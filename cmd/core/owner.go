@@ -281,6 +281,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.login(w, r)
 		return
+	case "POST /owner/consent":
 	case "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		if !appRead && !appWrite && !boardRead && !boardWrite {
@@ -404,7 +405,14 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *ownerServer) changeGrant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	var err error
-	if r.URL.Path == "/owner/access" {
+	if r.URL.Path == "/owner/consent" {
+		var input db.Consent
+		if !readBody(w, r, &input) {
+			w.WriteHeader(400)
+			return
+		}
+		err = g.ApproveDevice(r.Context(), owner, input)
+	} else if r.URL.Path == "/owner/access" {
 		var input struct {
 			ID       uuid.UUID
 			Decision string

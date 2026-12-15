@@ -18,6 +18,14 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   const [a,b]=browsers.map(browser=>browser.contexts()[0].pages()[0]);
+  await a.goto(url+'#connect='+'b'.repeat(64));
+  await a.reload();
+  await a.getByPlaceholder('Device name',{exact:true}).fill('P13 test device');
+  await a.locator('#devices label').filter({hasText:'HOME · Home'}).locator('input').check();
+  await a.getByRole('button',{name:'Allow selected access'}).click();
+  await a.getByText('Approved. Return to the initiating app to verify connection.').waitFor();
+  await a.reload();
+  await a.getByText('This browser',{exact:false}).waitFor();
   for(const page of [a,b]) {
     await page.locator('#trace-project').selectOption({label:'HOME · Home'});
     await page.locator('#trace-ticket').selectOption({label:'Trace fixture'});

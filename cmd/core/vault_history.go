@@ -47,7 +47,7 @@ func vaultReceive(ctx context.Context, tx pgx.Tx, ws, device uuid.UUID, batch []
 	reply["ack"] = ack
 	var id uuid.UUID
 	var action string
-	err := tx.QueryRow(ctx, `SELECT id,control FROM vault_runs WHERE workspace_id=$1 AND device=$2 AND control IS NOT NULL AND state NOT IN ('finished','stopped','denied','failed','expired')`, ws, device).Scan(&id, &action)
+	err := tx.QueryRow(ctx, `SELECT id,control FROM vault_runs r JOIN vault_pairs d USING(workspace_id,device,project_id) WHERE r.workspace_id=$1 AND r.device=$2 AND control IS NOT NULL AND state NOT IN ('finished','stopped','denied','failed','expired')`, ws, device).Scan(&id, &action)
 	if err == nil {
 		reply[action] = id
 	} else if err != pgx.ErrNoRows {

@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"net/http"
 	"strings"
 	"time"
@@ -181,6 +183,23 @@ func (s *ownerServer) vaultClient(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(410)
 		return
 	}
+	linked, err := db.New(tx).VaultConsent(ctx, ws, in.Device, in.Project)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, db.ErrGrant) {
+			w.WriteHeader(403)
+		} else {
+			w.WriteHeader(503)
+		}
+		return
+	}
+	if linked {
+		for _, event := range in.Events {
+			if event.Project != *in.Project {
+				w.WriteHeader(409)
+				return
+			}
+		}
+	}
 	_, err = tx.Exec(ctx, `UPDATE vault_pairs SET project_id=$3,codex=$4,seen=now() WHERE workspace_id=$1 AND device=$2`, ws, in.Device, in.Project, len(in.Agents) == 1)
 	if err != nil {
 		w.WriteHeader(409)
@@ -194,6 +213,22 @@ func (s *ownerServer) vaultClient(w http.ResponseWriter, r *http.Request) {
 	if vaultNext(ctx, tx, ws, in.Device, reply) != nil {
 		w.WriteHeader(503)
 		return
+	}
+	// Only the approved device's own Codex actor may reuse local consent.
+	if linked {
+		if proposal, ok := reply["request"].(map[string]any); ok && proposal["session"] != nil {
+			var own bool
+			if tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM collaboration_sessions s JOIN consent_projects c
+ ON (c.workspace_id,c.device,c.project_id)=(s.workspace_id,s.device_id,s.project_id)
+ JOIN vault_runs r ON r.workspace_id=s.workspace_id AND r.id=$6 AND r.source_grant=c.grant_id
+ WHERE s.workspace_id=$1 AND s.device_id=$2 AND s.project_id=$3 AND s.id=$4 AND s.actor_id=$5 AND s.ended_at IS NULL)`, ws, in.Device, in.Project, proposal["session"], proposal["actor"], proposal["id"]).Scan(&own) != nil {
+				w.WriteHeader(503)
+				return
+			}
+			if own {
+				reply["trusted_execution"] = proposal["id"]
+			}
+		}
 	}
 	if tx.Commit(ctx) != nil {
 		w.WriteHeader(503)
