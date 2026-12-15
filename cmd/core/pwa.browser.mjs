@@ -657,7 +657,7 @@ export async function testApp(browser, origin, password) {
   );
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.locator("button.primary").click();
-  await page.getByLabel("Title").fill("Walking");
+  await page.getByLabel("Title").fill("Initial walk");
   let sent;
   await page.route("**/app/data", async route => {
     sent = route.request().postDataJSON();
@@ -670,9 +670,24 @@ export async function testApp(browser, origin, password) {
   await page.getByText(/Save not confirmed/).first().waitFor();
   await page.reload();
   await button("Review draft").click();
+  let releaseReplay;
+  const replayGate = new Promise(resolve => { releaseReplay = resolve; });
+  await page.route("**/app/data", async route => {
+    const response = await route.fetch();
+    await replayGate;
+    await route.fulfill({response});
+  }, {times: 1});
   const calendarReplay = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/app/data"));
   await button("Save").click();
   assert.deepEqual((await calendarReplay).postDataJSON(), sent);
+  await page.getByLabel("Title").fill("Walking");
+  releaseReplay();
+  await page.getByText(/New changes are unsaved/).waitFor();
+  const update = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/app/data"));
+  await button("Save").click();
+  assert.equal((await update).postDataJSON().Action, "edit");
+  await page.getByText("Walking", {exact:true}).waitFor();
+  assert.equal(await page.getByText("Initial walk", {exact:true}).count(), 0);
   await button("Review draft").waitFor({state:"detached"});
   await page.reload();
   await page.getByText("Walking", { exact: true }).click();

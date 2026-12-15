@@ -265,14 +265,25 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 			w.WriteHeader(403)
 			return
 		}
+		var saved db.CalendarItem
+		var receipt string
 		if input.RequestID != uuid.Nil && input.Action == "create" {
 			payload, _ := json.Marshal(input.Row)
 			cmd := db.Command{WorkspaceID: v.workspace, ProjectID: v.project, ActorID: v.owner, Key: input.RequestID, Operation: "POST /app/data/create", Payload: payload}
-			_, _, err = db.ExecuteOnce(ctx, v.pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
-				return db.Reply{Status: 204}, nil, v.applyChange(ctx, q, input.Action, input.Row)
+			var reply db.Reply
+			reply, _, err = db.ExecuteOnce(ctx, v.pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+				if e := v.applyChange(ctx, q, input.Action, input.Row, &saved); e != nil {
+					return db.Reply{}, nil, e
+				}
+				return db.Reply{Status: 204, ETag: calendarRevision(saved)}, nil, nil
 			})
+			receipt = reply.ETag
 		} else {
-			err = v.change(ctx, input.Action, input.Row)
+			err = v.applyChange(ctx, db.New(v.pool), input.Action, input.Row, &saved)
+			receipt = calendarRevision(saved)
+		}
+		if err == nil && receipt != "" {
+			w.Header().Set("X-Witchup-Entry", receipt)
 		}
 	default:
 		w.WriteHeader(405)
@@ -304,10 +315,17 @@ func parseCivil(s string) (time.Time, error) {
 }
 
 func (v calendarView) change(ctx context.Context, action string, r calendarRow) error {
-	return v.applyChange(ctx, db.New(v.pool), action, r)
+	return v.applyChange(ctx, db.New(v.pool), action, r, &db.CalendarItem{})
 }
 
-func (v calendarView) applyChange(ctx context.Context, q *db.Queries, action string, r calendarRow) error {
+func calendarRevision(item db.CalendarItem) string {
+	if item.ID == uuid.Nil {
+		return ""
+	}
+	return item.ID.String() + ":" + strconv.FormatInt(item.RowVersion, 10)
+}
+
+func (v calendarView) applyChange(ctx context.Context, q *db.Queries, action string, r calendarRow, saved *db.CalendarItem) error {
 	if action == "due" {
 		var due pgtype.Date
 		if r.Start != "" {
@@ -410,9 +428,9 @@ func (v calendarView) applyChange(ctx context.Context, q *db.Queries, action str
 		write := db.CalendarWrite{WorkspaceID: v.workspace, OwnerID: v.owner, ID: r.ID, ProjectID: pgtype.UUID{Bytes: v.project, Valid: r.Project}, Entry: e}
 		if action == "create" {
 			write.ID = uuid.New()
-			_, err = q.AddEntry(ctx, write)
+			*saved, err = q.AddEntry(ctx, write)
 		} else {
-			_, err = q.ChangeEntry(ctx, write, r.Version)
+			*saved, err = q.ChangeEntry(ctx, write, r.Version)
 		}
 		return err
 	default:

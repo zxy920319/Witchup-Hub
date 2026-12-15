@@ -43,6 +43,46 @@ const widthOK = async (p) =>
 try {
   const desk = await open(1440);
   await create(desk, "event", "Planning");
+  async function delaySave(status, change) {
+    let release, started;
+    const pending = new Promise(resolve => { release = resolve; });
+    const ready = new Promise(resolve => { started = resolve; });
+    await desk.route("**/calendar/data", async route => {
+      const response = status === 204 ? await route.fetch() : null;
+      started();
+      await pending;
+      await route.fulfill(response ? {response} : {status});
+    }, {times:1});
+    await button(desk, "Save").click();
+    await ready;
+    try { await change(); } finally { release(); }
+    await desk.locator("dialog button.primary:enabled").waitFor();
+  }
+  await button(desk, "New entry").click();
+  await desk.getByLabel("Title").fill("First version");
+  await delaySave(204, () => desk.getByLabel("Title").fill("Later input"));
+  await desk.getByText(/New changes are unsaved/).waitFor();
+  assert.equal(await desk.getByLabel("Title").inputValue(), "Later input");
+  const writing = desk.waitForRequest(r => r.method()==="POST" && r.url().endsWith("/calendar/data"));
+  await save(desk);
+  assert.equal((await writing).postDataJSON().Action,"edit");
+  await desk.getByText("Later input",{exact:true}).waitFor();
+  assert.equal(await desk.getByText("First version",{exact:true}).count(),0);
+  for (const status of [204,422,500]) {
+    await desk.getByText("Later input",{exact:true}).click();
+    await delaySave(status, async () => {
+      await desk.keyboard.press("Escape");
+      await desk.getByText("Planning",{exact:true}).click();
+      await desk.getByLabel("Title").fill("Separate editor");
+    });
+    assert.equal(await desk.getByLabel("Title").inputValue(),"Separate editor");
+    assert.equal(await desk.locator("dialog [role=alert]").count(),0);
+    await button(desk,"Close").click();
+  }
+  await desk.getByText("Later input",{exact:true}).click();
+  await delaySave(422, () => desk.getByLabel("Title").fill("Still typing"));
+  assert.equal(await desk.getByLabel("Title").inputValue(),"Still typing");
+  await button(desk,"Close").click();
   const phone = await open(390);
   for (const p of [desk, phone]) {
     await p.getByText("Planning", { exact: true }).click();
