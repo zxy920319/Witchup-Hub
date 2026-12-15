@@ -14,7 +14,10 @@ require (
 	github.com/pressly/goose/v3 v3.24.3
 )
 
-require github.com/google/go-querystring v1.2.0 // indirect
+require (
+	github.com/google/go-querystring v1.2.0 // indirect
+	github.com/yuin/goldmark v1.7.13 // indirect
+)
 
 require (
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
