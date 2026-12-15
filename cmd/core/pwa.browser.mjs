@@ -373,6 +373,8 @@ export async function testApp(browser, origin, password) {
           Request: crypto.randomUUID(),
           Title: title,
           Description: "Group revised",
+          Tags: target.Tags,
+          Priority: target.Priority,
           Plan: undefined,
           ID: target.ID,
           Version: target.Version,
@@ -381,7 +383,7 @@ export async function testApp(browser, origin, password) {
     }
     return result;
   }, editBody);
-  assert.deepEqual(refused, [403, 409, 409, 204, 409]);
+  assert.deepEqual(refused, [403, 409, 409, 204, 204]);
   await page.keyboard.press("Escape");
   // Closing the native dialog schedules a React update to the deep link.
   // Reload only once the route no longer asks to reopen the edited card.
@@ -397,8 +399,14 @@ export async function testApp(browser, origin, password) {
     .getByRole("dialog")
     .getByText(/Cancelled/)
     .waitFor();
-  await page.getByText("Imported details").waitFor();
-  await page.getByText("Show detail").waitFor();
+  await page.getByText("Group revised").waitFor();
+  await page.getByRole("button", { name: "Edit task" }).click();
+  await page.getByLabel("Task title").fill("Child item");
+  await page.getByRole("textbox", { name: "Description", exact: true }).fill("Cancelled correction");
+  await saveEdit.click();
+  await page.getByRole("dialog").getByText("Cancelled correction", {exact:true}).waitFor();
+  await page.getByRole("dialog").getByText("Cancelled", {exact:true}).first().waitFor();
+  await page.getByRole("dialog").getByText("Show detail", {exact:true}).first().waitFor();
   await page.getByText("No criterion evidence on file").waitFor();
   await page.getByRole("dialog").getByText("Design", { exact: true }).waitFor();
   await page

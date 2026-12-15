@@ -43,8 +43,16 @@ WHERE t.workspace_id=s.workspace_id AND t.project_id=s.project_id AND t.id=sqlc.
   AND t.row_version=sqlc.arg(expected_version) AND t.session_id IS NULL AND t.state IN ('todo','in_progress')
   AND NOT (t.state='in_progress' AND EXISTS (
       SELECT FROM owner_board_moves m
-      WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)
-          = (t.workspace_id,t.project_id,t.id,t.row_version,t.state)
+      WHERE (m.workspace_id,m.project_id,m.ticket_id,m.state)
+          = (t.workspace_id,t.project_id,t.id,t.state)
+        AND (m.version=t.row_version OR EXISTS (
+          SELECT FROM context_snapshots snap JOIN command_receipts cr
+          ON cr.workspace_id=snap.workspace_id AND cr.project_id=snap.project_id AND cr.etag=snap.id::text
+          WHERE (snap.workspace_id,snap.project_id,snap.ticket_id)=(t.workspace_id,t.project_id,t.id)
+          AND cr.operation IN ('POST /app/board/edit/'||t.id::text,'POST /remote/v1/manage/task/'||t.id::text)
+          AND (snap.canonical_json::json->'ticket'->>'board_row_version')::bigint=t.row_version
+          AND (snap.canonical_json::json->'ticket'->>'board_state_version')::bigint=m.version
+        ))
   ))
 RETURNING t.*;
 

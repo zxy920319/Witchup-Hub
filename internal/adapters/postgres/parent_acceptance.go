@@ -137,7 +137,7 @@ const parentResults = BoardView + parentResultRows + " FOR UPDATE OF t"
 const parentResultRows = `SELECT t.id::text AS child_id,CASE
  WHEN EXISTS(SELECT FROM outstanding_defects d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.ticket_id=t.id) THEN ''
  WHEN EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=t.id AND e.state='active') THEN ''
- WHEN t.state='cancelled' AND EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(t.workspace_id,t.project_id,t.id,t.row_version)) THEN 'closed_as_is'
+ WHEN t.state='cancelled' AND EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(t.workspace_id,t.project_id,t.id,coalesce((SELECT (ev.ticket->>'board_state_version')::bigint FROM edits ev WHERE ev.ticket_id=t.id AND (ev.ticket->>'board_row_version')::bigint=t.row_version),t.row_version))) THEN 'closed_as_is'
  WHEN t.state='cancelled' AND (r.record->>'state'='cancelled' OR EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_state'='cancelled')) THEN 'cancelled'
  WHEN t.state<>'done' THEN ''
  WHEN EXISTS(SELECT FROM board_links n WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.parent_ticket_id=t.id)

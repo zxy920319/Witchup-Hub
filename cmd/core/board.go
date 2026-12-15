@@ -38,7 +38,7 @@ type boardCard struct {
 	Historical, Archived                   bool
 	Reason, Commit, Progress               string
 	Version                                int64
-	Editable                               bool
+	Editable, Structural                   bool
 	Due                                    string
 	Rank                                   int64
 	ClosedAsIs                             bool
@@ -210,22 +210,24 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  WHERE (ex.workspace_id,ex.project_id,ex.ticket_id)=(w.workspace_id,w.project_id,w.id)
  UNION ALL SELECT pr.recorded_at,concat_ws(' · ',pr.recorded_at,pr.summary) FROM remote_progress pr JOIN executions ex ON (ex.workspace_id,ex.project_id,ex.id)=(pr.workspace_id,pr.project_id,pr.execution_id)
  WHERE (ex.workspace_id,ex.project_id,ex.ticket_id)=(w.workspace_id,w.project_id,w.id)
- UNION ALL SELECT snap.created_at,concat_ws(' · ',snap.created_at,'v'||(snap.canonical_json::json->'ticket'->>'task_version'),snap.canonical_json::json->'ticket'->>'title') FROM context_snapshots snap JOIN command_receipts cr ON cr.workspace_id=snap.workspace_id AND cr.project_id=snap.project_id AND cr.etag=snap.id::text AND cr.operation='POST /app/board/edit/'||w.id::text
+ UNION ALL SELECT cr.recorded_at,concat_ws(' · ',cr.recorded_at,CASE WHEN cr.session_id IS NULL THEN 'Owner' ELSE 'Agent' END,cr.actor_id,cr.session_id,
+ 'v'||(snap.canonical_json::json->'ticket'->>'task_version'),snap.canonical_json::json->'ticket'->>'title',
+ snap.canonical_json::json->'edit_record'->>'fields') FROM context_snapshots snap JOIN command_receipts cr ON cr.workspace_id=snap.workspace_id AND cr.project_id=snap.project_id AND cr.etag=snap.id::text AND cr.operation IN ('POST /app/board/edit/'||w.id::text,'POST /remote/v1/manage/task/'||w.id::text)
  WHERE (snap.workspace_id,snap.project_id,snap.ticket_id)=(w.workspace_id,w.project_id,w.id)
  ) events ORDER BY at DESC) END,w.id, l.parent_ticket_id,
  COALESCE(r.record->>'key', 'Inbox · '||left(w.id::text,8)),
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'description',r.record->'definition'->>'description',''),
- CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,w.row_version,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
+ CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
  WHEN r.record->'assignee'->>'kind'='agent' THEN coalesce(ag.record->>'name','Agent')
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,
  coalesce(ed.ticket->>'priority',r.record->>'priority',''),
  coalesce(nullif(r.record->'attention'->>'kind','none'),''),
- coalesce((SELECT concat_ws(' · ','Closed as-is',count(ac->>'evidence')||'/'||jsonb_array_length(st.criteria),st.at,st.note) FROM owner_stops st LEFT JOIN LATERAL jsonb_array_elements(st.criteria) ac ON true WHERE st.workspace_id=w.workspace_id AND st.project_id=w.project_id AND st.ticket_id=w.id AND st.version=w.row_version GROUP BY st.criteria,st.at,st.note),(SELECT summary FROM group_decisions g WHERE g.workspace_id=w.workspace_id AND g.project_id=w.project_id AND g.ticket_id=w.id AND g.version=w.row_version),res.payload->>'summary',cl.record->>'summary',done.record->>'summary',''),
+ coalesce((SELECT concat_ws(' · ','Closed as-is',count(ac->>'evidence')||'/'||jsonb_array_length(st.criteria),st.at,st.note) FROM owner_stops st LEFT JOIN LATERAL jsonb_array_elements(st.criteria) ac ON true WHERE st.workspace_id=w.workspace_id AND st.project_id=w.project_id AND st.ticket_id=w.id AND st.version=`+db.BoardStateVersion+` GROUP BY st.criteria,st.at,st.note),(SELECT summary FROM group_decisions g WHERE g.workspace_id=w.workspace_id AND g.project_id=w.project_id AND g.ticket_id=w.id AND g.version=w.row_version),res.payload->>'summary',cl.record->>'summary',done.record->>'summary',''),
  ARRAY(SELECT criterion->>'text' FROM json_array_elements(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json,'[]'::json)) criterion WHERE criterion->>'text' IS NOT NULL),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif(coalesce(ed.ticket->'tags',r.record->'tags')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
- SELECT concat_ws(' · ',ac->>'id',ac->>'text',coalesce(ac->>'evidence','Unverified')) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(st.criteria) ac WHERE st.workspace_id=w.workspace_id AND st.project_id=w.project_id AND st.ticket_id=w.id AND st.version=w.row_version
+ SELECT concat_ws(' · ',ac->>'id',ac->>'text',coalesce(ac->>'evidence','Unverified')) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(st.criteria) ac WHERE st.workspace_id=w.workspace_id AND st.project_id=w.project_id AND st.ticket_id=w.id AND st.version=`+db.BoardStateVersion+`
  UNION ALL SELECT key||' · '||value FROM json_each_text(coalesce((pa.decision->'evidence')::json,res.payload->'evidence','{}'::json))
  UNION ALL
  SELECT concat_ws(' · ',item->>'id',item->>'status',item->>'evidence') FROM
@@ -238,10 +240,10 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
  AND ex.state='active' ORDER BY pr.recorded_at DESC LIMIT 1),''),
- w.row_version, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),`+db.EffectiveRank+`,EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(w.workspace_id,w.project_id,w.id,w.row_version)),coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false),
+ w.row_version, `+db.BoardContentEditable+`, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),`+db.EffectiveRank+`,EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`)),coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false),
  EXISTS(SELECT FROM manual_reviews m WHERE m.workspace_id=w.workspace_id AND m.project_id=w.project_id AND m.ticket_id=w.id) OR coalesce(r.record->>'manual_acceptance'='true',false) OR EXISTS(SELECT FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json) ac WHERE ac->>'verification'='human' AND ac->>'required'='true'),coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general')='general' AND w.state NOT IN ('done','cancelled') AND NOT EXISTS(SELECT FROM board_links l WHERE l.parent_ticket_id=w.id),
  CASE WHEN $3::uuid IS NOT NULL THEN coalesce(
- (SELECT jsonb_build_object('closed',true,'items',st.criteria,'at',st.at,'note',st.note) FROM owner_stops st WHERE (st.workspace_id,st.project_id,st.ticket_id,st.version)=(w.workspace_id,w.project_id,w.id,w.row_version)),
+ (SELECT jsonb_build_object('closed',true,'items',st.criteria,'at',st.at,'note',st.note) FROM owner_stops st WHERE (st.workspace_id,st.project_id,st.ticket_id,st.version)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`)),
  CASE WHEN w.state NOT IN ('done','cancelled') THEN jsonb_build_object('closed',false,'items',coalesce(`+db.StopCriteria+`,'[]'::jsonb)) END
  ) END
  FROM ticket_work w JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id

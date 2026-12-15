@@ -36,6 +36,7 @@ export type Card = {
   State: string;
   Version: number;
   Editable: boolean;
+  Structural?: boolean;
   Due: string;
   Rank: number;
   Restorable: boolean;

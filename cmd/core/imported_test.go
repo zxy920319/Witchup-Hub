@@ -514,6 +514,15 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			good["Move"], good["Parent"] = true, x
 			write(j, vj, good, 200)
 		})
+		manual := uuid.New()
+		v := write(manual, 0, map[string]any{"Description": "manual", "Plan": map[string]any{"Type": "general", "Prepared": true, "Criteria": []string{"ok"}}}, 200)
+		defer exec("DELETE FROM owner_captures WHERE id=$1", manual)
+		exec("INSERT INTO owner_board_moves(workspace_id,project_id,ticket_id,version,actor_id,previous_state,state,note) SELECT $1,$2,$3,$4,id,'todo','in_progress','manual' FROM actors WHERE workspace_id=$1 AND role='owner' LIMIT 1", w, p, manual, v+1)
+		exec("UPDATE ticket_work SET state='in_progress',row_version=row_version+1 WHERE id=$1", manual)
+		v = write(manual, v+1, map[string]any{"Description": "first change"}, 200)
+		v = write(manual, v, map[string]any{"Description": "second change"}, 200)
+		ctxManual := send("context", token, remote.Request{Ticket: manual}, 200)
+		send("claim", token, remote.Request{Ticket: manual, Snapshot: *ctxManual.Snapshot, Version: v, Key: uuid.New()}, 409)
 		vp := write(parent, 0, map[string]any{}, 200)
 		va := write(a, 0, map[string]any{"Move": true, "Parent": parent}, 200)
 		vb := write(b, 0, map[string]any{}, 200)
@@ -530,14 +539,20 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		write(a, va, order, 409)
 		va = write(a, va, map[string]any{"Archived": true}, 200)
 		read(a, &parent, va, "todo", true)
+		va = write(a, va, map[string]any{"Description": "archived correction"}, 200)
+		read(a, &parent, va, "todo", true)
 		va = write(a, va, map[string]any{"Archived": false}, 200)
 		va = write(a, va, map[string]any{"State": "cancelled"}, 200)
+		va = write(a, va, map[string]any{"Description": "cancelled correction"}, 200)
 		read(a, &parent, va, "cancelled", false)
 		va = write(a, va, map[string]any{"State": "todo", "Move": true}, 200)
 		read(a, nil, va, "todo", false)
 		// Owner creation may reopen a completed parent. A planning grant must not.
 		exec("UPDATE ticket_work SET state='done' WHERE project_id=$1 AND id=$2", p, parent)
 		write(uuid.New(), 0, map[string]any{"Move": true, "Parent": parent}, 409)
+		vp = write(parent, vp, map[string]any{"Description": "completed correction"}, 200)
+		vb = write(b, vb, map[string]any{"Description": "closed ancestor"}, 200)
+		read(b, &parent, vb, "todo", false)
 		read(parent, nil, vp, "done", false)
 		exec("DELETE FROM board_positions WHERE project_id=$1", p)
 		exec("DELETE FROM owner_captures WHERE project_id=$1 AND id=ANY($2)", p, []uuid.UUID{parent, a, b})
@@ -693,7 +708,43 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			t.Fatal("stale snapshot")
 		}
 		send("claim", token, remote.Request{Ticket: id, Version: old.Version, Snapshot: *old.Snapshot, Key: uuid.New()}, 409)
-		send("claim", token, remote.Request{Ticket: id, Version: now.Version, Snapshot: *now.Snapshot, Key: uuid.New()}, 200)
+		claimed := send("claim", token, remote.Request{Ticket: id, Version: now.Version, Snapshot: *now.Snapshot, Key: uuid.New()}, 200)
+		// Omitted dependency arrays must survive a plan update after claim.
+		change := remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: claimed.Version, Task: json.RawMessage(`{"Title":"Claimed revision","Tags":[],"Description":"Corrected","Plan":{"Type":"general","Prepared":true,"Criteria":["ok"]}}`)}
+		saved := send("manage", token, change, 200)
+		send("manage", token, change, 200)
+		change.Key = uuid.New()
+		send("manage", token, change, 409)
+		updated := check(true)
+		if !updated.Assigned || updated.Version != saved.Version || *updated.Snapshot == *now.Snapshot {
+			t.Fatal("lost claim or unchanged snapshot")
+		}
+		audit := send("history", reader, remote.Request{Object: id}, 200)
+		var log struct {
+			Edits []struct {
+				Actor   uuid.UUID
+				Session uuid.UUID
+				Title   string
+				Change  struct {
+					From, To int64
+					Fields   []string
+				}
+			} `json:"ticket_edits"`
+		}
+		must(json.Unmarshal(audit.Context, &log))
+		if len(log.Edits) != 2 || log.Edits[0].Actor == uuid.Nil || log.Edits[0].Session == uuid.Nil || log.Edits[0].Change.To != saved.Version || log.Edits[0].Change.From != claimed.Version || len(log.Edits[0].Change.Fields) == 0 {
+			t.Fatal("missing or duplicate edit history")
+		}
+		var snapshots struct {
+			Edits []struct{ Snapshot uuid.UUID } `json:"ticket_edits"`
+		}
+		must(json.Unmarshal(audit.Context, &snapshots))
+		revision := send("history", reader, remote.Request{Object: snapshots.Edits[0].Snapshot}, 200)
+		for _, value := range []string{"Depends on group", "Claimed revision", "depends_on_ids"} {
+			if !bytes.Contains(revision.Context, []byte(value)) {
+				t.Fatal("missing before/after record", value)
+			}
+		}
 	})
 	var reviewer uuid.UUID
 	if err := h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", h.store.Workspace).Scan(&reviewer); err != nil {
@@ -749,6 +800,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	}
 	scopeRead(false)
 	must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error { return db.StopAsIs(ctx, tx, w, p, next, reviewer, start.Version, "") }))
+	scopeRead(true)
+	stopped := send("context", token, remote.Request{Ticket: next}, 200)
+	send("manage", token, remote.Request{Kind: "task", Object: next, Version: stopped.Version, Key: uuid.New(), Task: json.RawMessage(`{"Title":"Historical edit","Description":"Preserve closure evidence","Tags":[]}`)}, 200)
 	scopeRead(true)
 	testRecords(t, h, reviewer, p, ticket)
 	testCodeTicket(t, ctx, h, reviewer, p, send, token, owner)

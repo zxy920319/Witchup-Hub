@@ -36,3 +36,11 @@
 ## 新增子卡触发祖先重开
 
 仅限已获 plan:write 的 Agent。收到 409 时展示拟新增任务、父卡、Ancestors 中全部标题、ID、版本和原验收失效的影响。用户明确同意本次变更后，保持原会话、任务、object_id、request_id，补入 task.Reopen（ID 到版本的映射）、顶层 source（Preview 原值）和 summary（简短转述确认，不含隐私，最多 1024 字节）。变化后重新预览和确认。送达未知时先按子卡 object_id 查 history 的 reopen_confirmations，再按原键原文重试。记录来自 Agent 转述，不是独立本人身份验证，不授权其他敏感操作。
+
+## 票据修订与追溯
+
+在未归档项目中，Owner 与拥有 `plan:write` 的 Agent 可随时修订票据内容，包括已认领、进行中、阻塞、完成、取消及归档票据。通过 `manage` 的 task 更新时使用最新 row_version、独立 request_id 和当前标题、描述、优先级、标签。只改内容时省略 State、Move、Placement、Archived 和 Rank。无需修改计划时省略 Plan。提交计划时保留原有验收、类型和执行分支，省略 Dependencies 或 Specs 保留原链接，显式传 [] 才清空对应列表。
+
+编辑不改变执行归属或状态，不代替交接、重开、目标变更或验收。执行会话须重新读取并确认变化后的要求。旧成果仍对应原版本。发生 409 先对账，再依据最新版本处理冲突。
+
+用票据 ID 查询 history 的 ticket_edits，查看时间、操作者、会话、版本、变更字段和快照 ID。再以该快照 ID 为 object_id 查询 history 的 ticket_revision，比较修订前后的票据。早期记录可能没有前一版快照，快捷创建的原始标题见 previous_title。看板详情的活动记录也会列出 Owner 和 Agent 的修订。

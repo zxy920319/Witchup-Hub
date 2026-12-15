@@ -215,7 +215,7 @@ func (q *Queries) ownerTransition(ctx context.Context, w, actor uuid.UUID, e Boa
  SELECT FROM parents a JOIN ticket_work t ON t.id=a.id AND t.workspace_id=$1 AND t.project_id=$2
  WHERE t.state IN ('done','cancelled') OR EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_archive'='true')
  OR EXISTS(SELECT FROM legacy_records WHERE workspace_id=$1 AND collection='tickets' AND source_id=t.id::text AND record->>'archived'='true')),
- EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,w.row_version,w.state)),
+ EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+BoardStateVersion+`,w.state)),
  EXISTS(SELECT FROM json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json) d(id)
  WHERE NOT EXISTS(SELECT FROM ticket_work t WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id::text=d.id AND t.state='done')),
  EXISTS(SELECT FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json))
