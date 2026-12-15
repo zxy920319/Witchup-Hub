@@ -93,7 +93,9 @@ function fresh(day: string): Entry {
   };
 }
 const keyOf = (r: Entry) => r.Occurrence || r.ID;
+type Adopt = (saved: Entry | null) => void;
 function Editor({
+  changed,
   entry,
   save,
   close,
@@ -101,13 +103,18 @@ function Editor({
   busy,
 }: {
   entry: Entry;
-  save: (action: string, row: Entry) => void;
+  changed: () => void;
+  save: (action: string, row: Entry, adopt?: Adopt) => void;
   close: () => void;
   error: string;
   busy: boolean;
 }) {
   const [r, set] = useState(entry);
-  const patch = (data: Partial<Entry>) => set({ ...r, ...data });
+  const [unresolved, blockSave] = useState(false);
+  const patch = (data: Partial<Entry>) => {
+    changed();
+    set({ ...r, ...data });
+  };
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -132,7 +139,11 @@ function Editor({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          save(action, r);
+          if (unresolved || busy) return;
+          save(action, r, saved => {
+            if (!saved) blockSave(true);
+            else set(latest => ({...latest, ID: saved.ID, Version: saved.Version}));
+          });
         }}
       >
         <header>
@@ -147,6 +158,7 @@ function Editor({
           <label>
             {t("Type", "类型")}
             <select
+              disabled={busy}
               value={r.Kind}
               onChange={(e) =>
                 patch({
@@ -249,6 +261,7 @@ function Editor({
               value={future ? "future" : "move"}
               onChange={(e) => {
                 const all = e.target.value === "future";
+                changed();
                 setFuture(all);
                 patch({
                   Start: all ? r.Original + r.Start.slice(10) : entry.Start,
@@ -369,7 +382,7 @@ function Editor({
             </button>
           )}
           {canChange && (
-            <button className="primary" disabled={busy}>
+            <button className="primary" disabled={busy || unresolved}>
               {t("Save", "保存")}
             </button>
           )}
@@ -405,7 +418,13 @@ function Calendar() {
   const [view, setView] = useState(1);
   const [filter, filterBy] = useState("all");
   const [entries, show] = useState<Entry[]>([]);
-  const [edit, open] = useState<Entry | null>(null);
+  const [edit, setEdit] = useState<Entry | null>(null);
+  const editorRound = useRef(0);
+  const revision = useRef(0);
+  function open(row: Entry | null) {
+    editorRound.current++;
+    setEdit(row);
+  }
   const [error, warn] = useState("");
   const [busy, wait] = useState(false);
   const [reload, refresh] = useState(0);
@@ -456,9 +475,9 @@ function Calendar() {
     try { localStorage.removeItem(draftKey); } catch {}
     keep(null);
   }
-  async function endSession(confirmed = false) {
+  async function endSession(confirmed = false, report = () => true) {
     if (!confirmed && !(await drafts.expired())) {
-      warn(t("Access denied. Drafts kept.", "访问受限，草稿已保留。"));
+      if (report()) warn(t("Access denied. Drafts kept.", "访问受限，草稿已保留。"));
       return;
     }
     drafts.clear(session?.current || drafts.current());
@@ -565,7 +584,10 @@ function Calendar() {
       });
     return () => ctrl.abort();
   }, [first, token, reload, session, offline, onBoard, projectKey]);
-  async function save(Action: string, Row: Entry) {
+  async function save(Action: string, Row: Entry, adopt?: Adopt) {
+    const round = editorRound.current;
+    const submitted = revision.current;
+    const current = () => editorRound.current === round;
     if (busy) return;
     if (draft && edit === draft.row && (draft.project || "") !== projectKey) {
       warn(t("Reopen in the original project", "请在原项目中重新打开"));
@@ -628,15 +650,19 @@ function Calendar() {
           action: Action, row: Row, request: RequestID};
         localStorage.setItem(draftKey, JSON.stringify(pending));
         keep(pending);
-        open(Row);
+        setEdit(Row);
       } catch {
         warn(t("Unable to store the draft. Nothing sent.", "无法保存草稿，尚未发送。"));
         return;
       }
     }
     function clearPending() {
-      if (RequestID && JSON.parse(localStorage.getItem(draftKey) || "null")?.request === RequestID)
-        discard();
+      if (!RequestID) return;
+      try {
+        if (JSON.parse(localStorage.getItem(draftKey) || "null")?.request === RequestID) discard();
+      } catch {
+        // A confirmed creation still needs its returned identity if storage becomes unavailable.
+      }
     }
     wait(true);
     warn("");
@@ -653,7 +679,12 @@ function Calendar() {
         },
         body: JSON.stringify({ Action, Row, RequestID }),
       });
-      if (installed && res.status === 401) return endSession();
+      if (installed && res.status === 401) return endSession(false, current);
+      if (!current()) {
+        if (RequestID && (res.ok || res.status === 422)) clearPending();
+        if (res.ok || res.status === 409) refresh(n => n + 1);
+        return;
+      }
       if (res.status === 409) {
         warn(
           t(
@@ -677,9 +708,26 @@ function Calendar() {
       if (!res.ok) throw Error();
       if (RequestID) clearPending();
       else if (draft && edit === draft.row && Action === draft.action) discard();
-      open(null);
+      if (revision.current === submitted) open(null);
+      else {
+        const [ID, version] = (res.headers.get("X-Witchup-Entry") || "").split(":");
+        const Version = Number(version);
+        if (adopt && (Action === "create" || Action === "edit")) {
+          if (!ID || !Number.isSafeInteger(Version) || Version <= 0) {
+            adopt(null);
+            warn(t("Saved. Copy new changes and reopen before editing.", "已保存。请复制后续修改，重新打开日程后再编辑。"));
+            refresh(n => n + 1);
+            return;
+          }
+          const saved = {...Row, ID, Version};
+          setEdit(saved);
+          adopt(saved);
+        }
+        warn(t("Earlier changes saved. New changes are unsaved.", "上一版已保存，后续修改尚未保存。"));
+      }
       refresh((n) => n + 1);
     } catch {
+      if (!current()) return;
       warn(
         t(
           "Save not confirmed. Reload before retrying.",
@@ -978,6 +1026,8 @@ function Calendar() {
       )}
       {edit && (
         <Editor
+          key={editorRound.current}
+          changed={() => { revision.current++; }}
           entry={edit}
           save={save}
           close={() => {

@@ -69,17 +69,20 @@ func TestCalendarBrowser(t *testing.T) {
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: v.workspace, ID: v.project, ProjectKey: "DEMO", Name: "Calendar", DefaultTicketType: "general"})
 	must(err)
 	t.Run("calendar create receipts", func(t *testing.T) {
-		post := func(key, title string, want int) {
+		post := func(key, title string, want int) string {
 			body := `{"Action":"create","RequestID":"` + key + `","Row":{"Kind":"event","Title":"` + title + `","Start":"2024-05-04T09:00","Zone":"UTC"}}`
 			w := httptest.NewRecorder()
 			v.authorized(w, httptest.NewRequest("POST", "/app/data", strings.NewReader(body)), "")
 			if w.Code != want {
 				t.Fatalf("create got %d want %d", w.Code, want)
 			}
+			return w.Header().Get("X-Witchup-Entry")
 		}
 		key := uuid.NewString()
-		post(key, "repeat", 204)
-		post(key, "repeat", 204)
+		first := post(key, "repeat", 204)
+		if !strings.HasSuffix(first, ":1") || first != post(key, "repeat", 204) {
+			t.Fatal("missing or changed create receipt")
+		}
 		post(key, "conflict", 409)
 		post(uuid.NewString(), "repeat", 204)
 		var count int
