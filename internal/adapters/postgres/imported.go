@@ -14,7 +14,10 @@ import (
 //go:embed imported_context.sql
 var importedTemplate string
 
-var importedContext = strings.NewReplacer("/*board_edits*/", BoardEdits, "/*board_links*/", BoardLinks, "/*child_results*/", parentResultRows).Replace(importedTemplate)
+//go:embed dependency_evidence.sql
+var dependencyEvidence string
+
+var importedContext = strings.NewReplacer("/*dependency_evidence*/", dependencyEvidence, "/*board_edits*/", BoardEdits, "/*board_links*/", BoardLinks, "/*child_results*/", parentResultRows).Replace(importedTemplate)
 
 // LiveContext keeps claim/version metadata outside the immutable requirements.
 // A dependency completion or published revision produces a new digest.
