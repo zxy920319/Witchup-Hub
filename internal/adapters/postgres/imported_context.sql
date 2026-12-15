@@ -71,6 +71,10 @@ SELECT w.state,w.row_version,
  EXISTS(SELECT FROM published WHERE kind='instruction') AND
  NOT EXISTS(SELECT FROM specs x WHERE NOT EXISTS(SELECT FROM published y WHERE y.id=x.id AND y.kind='spec')) AND
  NOT EXISTS(SELECT FROM deps WHERE state IS DISTINCT FROM 'done' OR completion_id IS NULL)
- )::text
+ )::text,
+ CASE WHEN EXISTS(SELECT FROM board_links WHERE parent_ticket_id=w.id) THEN (
+   SELECT encode(sha256(convert_to(json_agg(json_build_array(c.child_id,c.outcome,t.row_version) ORDER BY c.child_id)::text,'UTF8')),'hex')
+   FROM (/*child_results*/) c JOIN ticket_work t ON t.workspace_id=$1 AND t.project_id=$2 AND t.id=c.child_id::uuid
+ ) END
 FROM cards a JOIN ticket_work w ON w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3
 JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id WHERE a.depth=0

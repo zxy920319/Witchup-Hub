@@ -126,6 +126,12 @@ func TestReconcileParents(t *testing.T) {
 	record("tickets", cancelled, map[string]any{"project_id": p, "id": cancelled, "state": "cancelled"})
 	exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, cancelled, root.Ticket)
 	root.Children[cancelled.String()] = "cancelled"
+	fresh, err := q.LiveContext(ctx, db.RemoteContextParams{WorkspaceID: w, ProjectID: p, ID: root.Ticket})
+	must(err)
+	if fresh.SnapshotID == root.Snapshot {
+		t.Fatal("child membership missing from root snapshot")
+	}
+	root.Snapshot = fresh.SnapshotID
 	if store.ReconcileParents(ctx, p, []db.ParentDecision{root}) == nil {
 		t.Fatal("missing explicit exception")
 	}
