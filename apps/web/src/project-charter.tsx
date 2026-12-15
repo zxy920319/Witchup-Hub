@@ -24,6 +24,7 @@ type Overview = {
     branch?: string;
     success?: string;
     retry?: number;
+    deferred?: number;
   };
 };
 const base = "/app/board/workspace";
@@ -127,7 +128,7 @@ export function ProjectCharter({
         <p>
           {overview.Repository.name} · {overview.Repository.branch} ·{" "}
           {overview.Repository.success || t("Not reconciled", "尚未对账")} ·{" "}
-          {t("Pending", "待处理")} {overview.Repository.retry}
+          {t("Pending", "待处理")} {overview.Repository.retry} · {t("Deferred", "暂缓重试")} {overview.Repository.deferred ?? 0}
         </p>
       )}
       {overview?.Principles.map((x) => (

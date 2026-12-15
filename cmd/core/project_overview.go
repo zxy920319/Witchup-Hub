@@ -26,6 +26,7 @@ func (s *ownerServer) overview(ctx context.Context, id uuid.UUID) (overview, err
  FROM project_charters c JOIN document_revisions d ON (d.workspace_id,d.project_id,d.document_id,d.revision)=(c.workspace_id,c.source_project,c.document_id,c.revision)
  WHERE c.workspace_id=p.workspace_id AND c.project_id=p.id ORDER BY c.slot,c.version DESC)v),'[]'),
  coalesce((SELECT json_build_object('name',b.full_name,'id',b.github_id,'branch',b.canonical_branch,'revision',b.revision,'cursor',s.cursor_at,'success',s.success_at,
+ 'deferred',(SELECT count(*) FROM delivery_inbox i WHERE i.workspace_id=b.workspace_id AND i.github_id=b.github_id AND i.completed_at IS NULL AND i.next_attempt_at>statement_timestamp()),
  'retry',(SELECT count(*) FROM delivery_inbox i WHERE i.workspace_id=b.workspace_id AND i.github_id=b.github_id AND i.completed_at IS NULL))
  FROM active_repository_bindings b LEFT JOIN delivery_sync s USING(workspace_id,project_id,revision) WHERE b.workspace_id=p.workspace_id AND b.project_id=p.id ORDER BY b.revision DESC LIMIT 1),(SELECT json_build_object('canonical_url',canonical_url,'branch',integration_branch) FROM effective_repositories WHERE workspace_id=p.workspace_id AND project_id=p.id))
  FROM projects p WHERE p.workspace_id=$1 AND p.id=$2 AND NOT p.archived`, s.store.Workspace, id).Scan(&o.ID, &o.Name, &o.Goal, &o.Principles, &o.Repository)

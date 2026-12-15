@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/witchup/internal/adapters/githubapp"
@@ -13,16 +14,35 @@ import (
 	"time"
 )
 
-// Only opt-in projects are reconciled. A failed pass never advances the cursor.
+type recentPR func(context.Context, repository.Remote, time.Time, func(githubapp.PRSource) error) error
+
+// Inbox deliveries are durable independently of the incremental scan cursor.
 func (s *ownerServer) syncProject(ctx context.Context, id uuid.UUID) error {
-	pool, ws := s.store.Pool, s.store.Workspace
-	var enabled bool
-	if err := pool.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2", ws, id).Scan(&enabled); err != nil || !enabled {
+	return s.syncWith(ctx, id, s.github.ReadPull, s.github.Recent)
+}
+func (s *ownerServer) syncWith(ctx context.Context, id uuid.UUID, read readPR, recent recentPR) error {
+	var active bool
+	if err := s.store.Pool.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2", s.store.Workspace, id).Scan(&active); err != nil {
+		return err
+	}
+	if !active {
 		return pgx.ErrNoRows
 	}
+	inbox, cancel := context.WithTimeout(ctx, time.Minute)
+	err := s.drainInbox(inbox, id, read)
+	cancel()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return errors.Join(err, s.scanChanges(ctx, panelCommand{Project: id, ID: uuid.New()}, read, recent))
+}
+func (s *ownerServer) drainInbox(ctx context.Context, id uuid.UUID, read readPR) error {
+	pool, ws := s.store.Pool, s.store.Workspace
 	rows, err := pool.Query(ctx, `SELECT i.delivery_id,i.github_id,i.full_name,i.pr FROM delivery_inbox i
  JOIN (SELECT github_id FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1)b ON b.github_id=i.github_id
- WHERE i.workspace_id=$1 AND i.completed_at IS NULL ORDER BY i.received_at LIMIT 20`, ws, id)
+ WHERE i.workspace_id=$1 AND i.completed_at IS NULL
+ AND coalesce(i.next_attempt_at,i.received_at)<=statement_timestamp()
+ ORDER BY coalesce(i.next_attempt_at,i.received_at),i.delivery_id LIMIT 20`, ws, id)
 	if err != nil {
 		return err
 	}
@@ -36,13 +56,17 @@ func (s *ownerServer) syncProject(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	var failed error
 	for _, i := range entries {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		src := githubapp.PRSource{Remote: repository.Remote{ID: i.Repo, FullName: i.Name}, Number: i.PR}
-		if err = s.ingest(ctx, i.ID, src, s.github.ReadPull); err != nil {
-			return err
+		if err = s.ingest(ctx, i.ID, src, read); err != nil {
+			failed = err
 		}
 	}
-	return s.reconcile(ctx, panelCommand{Project: id, ID: uuid.New()})
+	return failed
 }
 func (s *ownerServer) followMerges(ctx context.Context, id uuid.UUID) {
 	ticker := time.NewTicker(5 * time.Minute)
@@ -52,7 +76,7 @@ func (s *ownerServer) followMerges(ctx context.Context, id uuid.UUID) {
 		err := s.syncProject(task, id)
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			slog.Warn("GitHub sync incomplete; retained previous cursor")
+			slog.Warn("GitHub sync incomplete; check pending events and last successful scan")
 		}
 		select {
 		case <-ctx.Done():
@@ -101,7 +125,7 @@ func (s *ownerServer) ingest(ctx context.Context, delivery uuid.UUID, src github
  WHERE b.workspace_id=$1 AND NOT p.archived ORDER BY b.project_id,b.revision DESC) latest
  WHERE github_id=$2 AND (SELECT count(*) FROM (SELECT DISTINCT ON (project_id) github_id FROM active_repository_bindings WHERE workspace_id=$1 ORDER BY project_id,revision DESC) b WHERE b.github_id=$2)=1`, ws, src.Remote.ID).Scan(&project)
 	if errors.Is(err, pgx.ErrNoRows) {
-		_, err = pool.Exec(ctx, "UPDATE delivery_inbox SET outcome='unmapped' WHERE workspace_id=$1 AND delivery_id=$2 AND completed_at IS NULL", ws, delivery)
+		_, err = pool.Exec(ctx, "UPDATE delivery_inbox SET outcome='unmapped',next_attempt_at=clock_timestamp()+interval '5 minutes' WHERE workspace_id=$1 AND delivery_id=$2 AND completed_at IS NULL", ws, delivery)
 		return err
 	}
 	if err != nil {
@@ -112,17 +136,22 @@ func (s *ownerServer) ingest(ctx context.Context, delivery uuid.UUID, src github
 		if chosen.Remote.ID != src.Remote.ID {
 			return githubapp.Pull{}, githubapp.ErrInvalid
 		}
-		return read(ctx, chosen)
+		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		return read(attempt, chosen)
 	})
 	if err != nil {
-		_, _ = pool.Exec(ctx, "UPDATE delivery_inbox SET outcome='retry' WHERE workspace_id=$1 AND delivery_id=$2 AND completed_at IS NULL", ws, delivery)
-		return err
+		_, scheduleErr := pool.Exec(ctx, "UPDATE delivery_inbox SET outcome='retry',next_attempt_at=clock_timestamp()+interval '5 minutes' WHERE workspace_id=$1 AND delivery_id=$2 AND completed_at IS NULL", ws, delivery)
+		return errors.Join(err, scheduleErr)
 	}
-	_, err = pool.Exec(ctx, "UPDATE delivery_inbox SET project_id=$3,outcome='processed',completed_at=clock_timestamp() WHERE workspace_id=$1 AND delivery_id=$2 AND completed_at IS NULL", ws, delivery, project)
+	_, err = pool.Exec(ctx, "UPDATE delivery_inbox SET project_id=$3,outcome='processed',next_attempt_at=NULL,completed_at=clock_timestamp() WHERE workspace_id=$1 AND delivery_id=$2 AND completed_at IS NULL", ws, delivery, project)
 	return err
 }
 
 func (s *ownerServer) reconcile(ctx context.Context, c panelCommand) error {
+	return s.scanChanges(ctx, c, s.github.ReadPull, s.github.Recent)
+}
+func (s *ownerServer) scanChanges(ctx context.Context, c panelCommand, read readPR, recent recentPR) error {
 	pool, ws := s.store.Pool, s.store.Workspace
 	var rev int64
 	var remote repository.Remote
@@ -143,16 +172,32 @@ func (s *ownerServer) reconcile(ctx context.Context, c panelCommand) error {
  FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 AND revision=$3`, ws, c.Project, rev).Scan(&since); err != nil {
 		return err
 	}
-	err := s.github.Recent(ctx, remote, since.Add(-10*time.Minute), func(src githubapp.PRSource) error {
-		return s.importChange(ctx, uuid.Nil, panelCommand{Action: "import", Project: c.Project, ID: uuid.NewSHA1(c.ID, []byte(src.URL())), Body: src.URL()}, func(ctx context.Context, chosen githubapp.PRSource) (githubapp.Pull, error) {
-			if chosen.Remote.ID != src.Remote.ID {
-				return githubapp.Pull{}, githubapp.ErrInvalid
-			}
-			return s.github.ReadPull(ctx, chosen)
-		})
+	var gap error
+	err := recent(ctx, remote, since.Add(-10*time.Minute), func(src githubapp.PRSource) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
+		pull, importErr := read(attempt, src)
+		cancel()
+		if importErr == nil {
+			// Overlap and recovery can revisit the same provider revision.
+			// Preserve webhook delivery IDs separately from scan observations.
+			key := uuid.NewSHA1(c.Project, []byte(fmt.Sprintf("scan/%d/%d/%s/%s/%s", rev, remote.ID, src.URL(), pull.Updated.UTC().Format(time.RFC3339Nano), pull.SHA)))
+			importErr = s.importChange(ctx, uuid.Nil, panelCommand{Action: "import", Project: c.Project, ID: key, Body: src.URL()}, func(_ context.Context, chosen githubapp.PRSource) (githubapp.Pull, error) {
+				if chosen.Remote.ID != src.Remote.ID {
+					return githubapp.Pull{}, githubapp.ErrInvalid
+				}
+				return pull, pull.Validate(chosen)
+			})
+		}
+		if importErr != nil {
+			gap = importErr
+		}
+		return ctx.Err()
 	})
-	if err != nil {
-		return err
+	if err != nil || gap != nil {
+		return errors.Join(err, gap)
 	}
 	_, err = pool.Exec(ctx, `INSERT INTO delivery_sync AS s(workspace_id,project_id,revision,cursor_at) VALUES($1,$2,$3,$4)
  ON CONFLICT(workspace_id,project_id,revision) DO UPDATE SET cursor_at=greatest(s.cursor_at,excluded.cursor_at),success_at=clock_timestamp()`, ws, c.Project, rev, start)
