@@ -208,9 +208,20 @@ export async function testApp(browser, origin, password) {
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.locator("dialog[open]").waitFor({ state: "hidden" });
   await page.getByText("Nested capture", { exact: true }).waitFor();
-  const statuses = await page.evaluate(async () => {
+  // A dialog can close before the board has reconciled the new parent.
+  const moved = page.locator(".cards .card").filter({ hasText: "Nested capture" });
+  await moved.waitFor();
+  await page.waitForURL(url => {
+    const params = new URLSearchParams(url.hash.split("?")[1]);
+    return url.hash.startsWith("#board?") && params.has("project") &&
+      !params.has("scope") && !params.has("ticket") && !params.has("history");
+  });
+  const projectID = new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("project");
+  const statuses = await page.evaluate(async projectID => {
     const { csrf } = await (await fetch("/owner/sessions")).json();
-    const [p, other] = await (await fetch("/app/board")).json();
+    const projects = await (await fetch("/app/board")).json();
+    const p = projects.find(row => row.ID === projectID);
+    const other = projects.find(row => row.ID !== projectID);
     const path = "/app/board/" + p.ID;
     const cards = async () => await (await fetch(path)).json();
     const current = async () =>
@@ -249,8 +260,9 @@ export async function testApp(browser, origin, password) {
       await mutate({ State: "todo" }),
       (await current()).State,
     ];
-    return results;
-  });
+    const restored = await current();
+    return [...results, !!restored.Parent, !!restored.Archived];
+  }, projectID);
   assert.deepEqual(statuses, [
     409,
     400,
@@ -261,12 +273,23 @@ export async function testApp(browser, origin, password) {
     true,
     204,
     "todo",
+    false,
+    false,
   ]);
-  await page.reload();
-  const moved = page
-    .locator(".cards .card")
-    .filter({ hasText: "Nested capture" });
-  await moved.waitFor();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.reload();
+    try {
+      await moved.waitFor();
+    } catch (error) {
+      console.error("Nested reload", await page.evaluate(() => ({
+        route: location.hash,
+        cards: document.querySelectorAll(".cards .card").length,
+        stage: document.querySelector(".stages [aria-pressed=true]")?.textContent,
+        alerts: [...document.querySelectorAll('[role=alert]')].map(el => el.textContent),
+      })));
+      throw error;
+    }
+  }
   const lane = moved.locator("..");
   const titles = () => lane.locator(".card-title").allTextContents();
   const initial = await titles();
