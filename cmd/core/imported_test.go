@@ -281,8 +281,23 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				must(json.Unmarshal(out.Context, &res))
 			}
 		}
-		if bytes.Count(send("manage", key, read, 200).Context, []byte("dead")) != 2 {
-			t.Fatal("cancelled jobs")
+		var entries []struct {
+			Reminders []struct {
+				State    string
+				Delivery struct {
+					Channel, Consumer string
+					LastAttempt       *struct{} `json:"last_attempt"`
+				}
+			}
+		}
+		must(json.Unmarshal(send("manage", key, read, 200).Context, &entries))
+		if len(entries) != 1 || len(entries[0].Reminders) != 2 {
+			t.Fatal("missing cancelled jobs")
+		}
+		for _, job := range entries[0].Reminders {
+			if job.State != "dead" || job.Delivery.Channel != "local-preview" || job.Delivery.Consumer != "none" || job.Delivery.LastAttempt != nil {
+				t.Fatal("unexpected preview status", job)
+			}
 		}
 		req.Kind = "cancel_entry"
 		req.Key = uuid.New()

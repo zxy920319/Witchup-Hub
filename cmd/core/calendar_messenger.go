@@ -150,6 +150,8 @@ func (s *ownerServer) sendCalendar(ctx context.Context, key string, r db.Reminde
 	return db.Delivered, receipt
 }
 func (s *ownerServer) runMessenger(ctx context.Context) {
+	s.messengerRunning.Store(true)
+	defer s.messengerRunning.Store(false)
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
 	var next time.Time

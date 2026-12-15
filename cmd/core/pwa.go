@@ -32,7 +32,7 @@ func (s *ownerServer) shell(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 func (s *ownerServer) appData(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
-	v := calendarView{pool: s.store.Pool, workspace: s.store.Workspace, owner: owner, project: s.app.project}
+	v := calendarView{messengerRunning: s.messengerRunning.Load(), pool: s.store.Pool, workspace: s.store.Workspace, owner: owner, project: s.app.project}
 	if r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/app/data/agenda/") {
 		v.ownerDay(w, r, strings.TrimPrefix(r.URL.Path, "/app/data/agenda/"))
 		return

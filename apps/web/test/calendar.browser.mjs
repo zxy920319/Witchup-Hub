@@ -130,7 +130,7 @@ try {
   await phone.getByLabel("Filter").selectOption("personal");
   await phone.getByText("Team meeting").click();
   await button(phone, "Queue test reminder at saved start").click();
-  await phone.getByText(/Reminder .*pending/).waitFor();
+  await phone.getByText(/Reminder .*Test only .*pending.*Phone display unconfirmed/).waitFor();
   await phone.getByLabel("Filter").selectOption("all");
   for (const p of [desk, phone]) {
     for (const view of ["Today", "Agenda", "Week", "Month"]) {

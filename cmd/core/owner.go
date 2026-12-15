@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,18 +49,19 @@ var sessionDraftsJS []byte
 var ownerJS []byte
 
 type ownerServer struct {
-	github       *githubapp.App
-	memorySource *githubapp.MemorySource
-	hookKey      []byte
-	tailnet      *tailnetOwner
-	app          *installedCalendar
-	keys         db.DeviceKeys
-	store        db.Owners
-	origin, host string
-	proxy        netip.Addr
-	loginMu      sync.Mutex
-	attempts     int
-	reset        time.Time
+	messengerRunning atomic.Bool
+	github           *githubapp.App
+	memorySource     *githubapp.MemorySource
+	hookKey          []byte
+	tailnet          *tailnetOwner
+	app              *installedCalendar
+	keys             db.DeviceKeys
+	store            db.Owners
+	origin, host     string
+	proxy            netip.Addr
+	loginMu          sync.Mutex
+	attempts         int
+	reset            time.Time
 }
 
 func ownerStore(ctx context.Context) (db.Owners, error) {

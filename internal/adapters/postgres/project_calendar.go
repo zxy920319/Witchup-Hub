@@ -14,18 +14,28 @@ import (
 	"time"
 )
 
+// ReminderDeliverySQL projects the latest attempt, never the message payload.
+// Both calendar queries bind $4 to this Core process's consumer state.
+const ReminderDeliverySQL = `json_build_object(
+ 'channel',r.channel,'consumer',CASE WHEN r.channel='local-preview' THEN 'none'
+ WHEN $4::boolean THEN 'messenger_running' ELSE 'not_running_here' END,
+ 'device_visibility','unknown','deadline',j.deadline,
+ 'last_attempt',(SELECT json_build_object('number',a.attempt,'started_at',a.started_at,'finished_at',a.finished_at,
+ 'outcome',CASE WHEN a.outcome='sending' AND j.lease_until<=now() THEN 'unknown' ELSE a.outcome END,
+ 'receipt',nullif(a.receipt,'')) FROM calendar_delivery_attempts a WHERE a.job_id=j.id AND a.attempt=j.attempts))`
+
 // Queue partitions include personal reminders. Scope by both owner and item.
-func (q *Queries) ProjectCalendar(ctx context.Context, w, p, item uuid.UUID) (json.RawMessage, error) {
+func (q *Queries) ProjectCalendar(ctx context.Context, w, p, item uuid.UUID, running bool) (json.RawMessage, error) {
 	var result json.RawMessage
 	err := q.db.QueryRow(ctx, `SELECT coalesce(json_agg(entries),'[]') FROM (
  SELECT i.id,i.kind,i.title,i.time_zone,i.local_start,i.local_end,i.all_day,i.recurrence,i.archived,i.row_version,
- (SELECT json_agg(json_build_object('id',r.id,'due',r.scheduled_at,'state',j.state,'attempts',j.attempts,'version',j.version,'occurrence',r.occurrence_id) ORDER BY r.id)
+ (SELECT json_agg(json_build_object('id',r.id,'due',r.scheduled_at,'state',j.state,'attempts',j.attempts,'version',j.version,'occurrence',r.occurrence_id,'delivery',`+ReminderDeliverySQL+`) ORDER BY r.id)
  FROM calendar_reminders r JOIN outbox_jobs j ON j.workspace_id=r.workspace_id AND j.project_id=$2 AND j.topic='calendar.reminder' AND j.delivery_key=r.id::text
  WHERE r.workspace_id=i.workspace_id AND r.owner_id=i.owner_id AND r.item_id=i.id AND r.channel IN ('local-preview','messenger')) AS reminders
  FROM calendar_items i JOIN projects p ON p.workspace_id=i.workspace_id AND p.id=i.project_id AND NOT p.archived
  JOIN actors a ON a.workspace_id=p.workspace_id AND a.id=i.owner_id AND a.role='owner' AND NOT a.disabled
  WHERE i.workspace_id=$1 AND i.project_id=$2 AND ($3::uuid='00000000-0000-0000-0000-000000000000' OR i.id=$3)
- ORDER BY i.local_start,i.id) entries`, w, p, item).Scan(&result)
+ ORDER BY i.local_start,i.id) entries`, w, p, item, running).Scan(&result)
 	return result, err
 }
 
@@ -132,7 +142,7 @@ func (q *Queries) ManageCalendar(ctx context.Context, c Command, in remote.Reque
 			return Reply{}, nil, e
 		}
 		messages = []Message{{Topic: reminderTopic, DeliveryKey: key.String(), Due: r.Due, Deadline: r.Due.Add(24 * time.Hour), MaxAttempts: 3, Payload: payload}}
-		out.Context, _ = json.Marshal(map[string]uuid.UUID{"reminder": key})
+		out.Context, _ = json.Marshal(map[string]any{"reminder": key, "channel": "local-preview", "consumer": "none", "state": "pending", "device_visibility": "unknown", "last_attempt": nil})
 	default:
 		return Reply{}, nil, ErrInvalidCommand
 	}

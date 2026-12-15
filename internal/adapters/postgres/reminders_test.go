@@ -1,10 +1,12 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zxy920319/witchup/internal/core/calendar"
 	"sync/atomic"
@@ -209,6 +211,30 @@ func testReminders(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, 
 	}))
 	read(live, "delivered")
 	read(preview, "pending")
+	hidden, err := q.ProjectCalendar(ctx, w, p, personal.ID, true)
+	check(t, err)
+	if string(hidden) != "[]" {
+		t.Fatal("personal receipt leaked")
+	}
+	projectItem, err := q.AddEntry(ctx, CalendarWrite{WorkspaceID: w, OwnerID: owner, ID: uuid.New(), ProjectID: pgtype.UUID{Bytes: p, Valid: true}, Entry: calendar.Entry{Title: "Status", Zone: "UTC", Start: now, Kind: calendar.Event}})
+	check(t, err)
+	projectMsg := mr
+	projectMsg.ItemID = projectItem.ID
+	job, err := ScheduleReminder(ctx, pool, projectMsg, ReminderPolicy{ProviderIdempotent: true, MaxAttempts: 1})
+	check(t, err)
+	check(t, s.DispatchMessenger(ctx, p, func(context.Context, string, Reminder) (Outcome, string) { return Unknown, "correlation-only" }))
+	read(job, "unknown")
+	if err := s.DispatchMessenger(ctx, p, never); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal(err)
+	}
+	status, err := q.ProjectCalendar(ctx, w, p, projectItem.ID, true)
+	check(t, err)
+	for _, v := range []string{"correlation-only", "messenger_running", "last_attempt", "device_visibility", "unknown"} {
+		if !bytes.Contains(status, []byte(v)) {
+			t.Fatal(v, string(status))
+		}
+	}
+
 	_, err = q.ArchiveCalendarItem(ctx, ArchiveCalendarItemParams{WorkspaceID: w, OwnerID: owner, ID: personal.ID, RowVersion: personal.RowVersion})
 	check(t, err)
 	check(t, s.RetractMessenger(ctx, p, func(key, rule string) error {
