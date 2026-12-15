@@ -11,6 +11,7 @@ import (
 	"github.com/zxy920319/witchup/internal/core/authority"
 	"github.com/zxy920319/witchup/internal/remote"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -399,6 +400,17 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		send("manage", publisher, pub, 200)
 		pub.Key = uuid.New()
 		send("manage", publisher, pub, 409)
+		send("history", reader, remote.Request{HistoryPage: "revisions", Object: doc, BeforeRevision: -1}, 400)
+		send("history", reader, remote.Request{HistoryPage: "sessions", Object: doc}, 400)
+		index := send("history", reader, remote.Request{HistoryPage: "index", Object: doc}, 200).Context
+		if strings.Contains(string(index), "草稿") || !strings.Contains(string(index), "body_sha256") {
+			t.Fatal("invalid index")
+		}
+		exact := send("history", reader, remote.Request{HistoryPage: "revisions", Object: doc, ExactRevision: 1}, 200).Context
+		if !strings.Contains(string(exact), "草稿") {
+			t.Fatal("missing published text")
+		}
+		send("history", reader, remote.Request{HistoryPage: "sessions"}, 200)
 		draft.Version = saved.Version
 		draft.Key = uuid.New()
 		draft.Summary = "后续修订"

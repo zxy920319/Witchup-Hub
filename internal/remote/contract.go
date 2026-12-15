@@ -26,25 +26,29 @@ type Merge struct {
 	Result       string `json:"result"`
 }
 type Request struct {
-	Offset    int               `json:"offset,omitempty"`
-	Kind      string            `json:"kind,omitempty"`
-	Title     string            `json:"title,omitempty"`
-	Source    string            `json:"source,omitempty"`
-	Object    uuid.UUID         `json:"object_id,omitempty"`
-	Task      json.RawMessage   `json:"task,omitempty"`
-	Target    string            `json:"target_branch,omitempty"`
-	Recipient uuid.UUID         `json:"recipient_session_id,omitempty"`
-	Merges    []Merge           `json:"merges,omitempty"`
-	Evidence  map[string]string `json:"evidence,omitempty"`
-	Project   uuid.UUID         `json:"project_id"`
-	Native    string            `json:"native_id"`
-	Ticket    uuid.UUID         `json:"ticket_id,omitempty"`
-	Version   int64             `json:"row_version,omitempty"`
-	Key       uuid.UUID         `json:"request_id,omitempty"`
-	Snapshot  uuid.UUID         `json:"snapshot_id,omitempty"`
-	Execution uuid.UUID         `json:"execution_id,omitempty"`
-	Workspace json.RawMessage   `json:"workspace_report,omitempty"`
-	Summary   string            `json:"summary,omitempty"`
+	HistoryPage    string            `json:"history_page,omitempty"`
+	BeforeRevision int64             `json:"before_revision,omitempty"`
+	ExactRevision  int64             `json:"exact_revision,omitempty"`
+	AfterSession   *uuid.UUID        `json:"after_session,omitempty"`
+	Offset         int               `json:"offset,omitempty"`
+	Kind           string            `json:"kind,omitempty"`
+	Title          string            `json:"title,omitempty"`
+	Source         string            `json:"source,omitempty"`
+	Object         uuid.UUID         `json:"object_id,omitempty"`
+	Task           json.RawMessage   `json:"task,omitempty"`
+	Target         string            `json:"target_branch,omitempty"`
+	Recipient      uuid.UUID         `json:"recipient_session_id,omitempty"`
+	Merges         []Merge           `json:"merges,omitempty"`
+	Evidence       map[string]string `json:"evidence,omitempty"`
+	Project        uuid.UUID         `json:"project_id"`
+	Native         string            `json:"native_id"`
+	Ticket         uuid.UUID         `json:"ticket_id,omitempty"`
+	Version        int64             `json:"row_version,omitempty"`
+	Key            uuid.UUID         `json:"request_id,omitempty"`
+	Snapshot       uuid.UUID         `json:"snapshot_id,omitempty"`
+	Execution      uuid.UUID         `json:"execution_id,omitempty"`
+	Workspace      json.RawMessage   `json:"workspace_report,omitempty"`
+	Summary        string            `json:"summary,omitempty"`
 }
 
 type Response struct {

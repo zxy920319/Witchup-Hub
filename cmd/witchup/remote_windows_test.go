@@ -72,10 +72,10 @@ func TestRemoteWindows(t *testing.T) {
 	line, err := reader.ReadBytes('\n')
 	must(err)
 	var data struct {
-		Project, Ticket, Race uuid.UUID
-		Peer                  string
-		Token                 string
-		Cert                  []byte
+		Doc, Project, Ticket, Race uuid.UUID
+		Peer                       string
+		Token                      string
+		Cert                       []byte
 	}
 	if json.Unmarshal(line, &data) != nil || data.Token == "" {
 		t.Fatal("fixture setup failed", strings.HasPrefix(string(line), "--- FAIL"))
@@ -146,6 +146,38 @@ func TestRemoteWindows(t *testing.T) {
 	must(err)
 	if bytes.Contains(sealed, []byte(data.Token)) {
 		t.Fatal("plaintext token")
+	}
+	var before int64
+	for want := 33; want > 0; {
+		req, err := json.Marshal(remote.Request{Object: data.Doc, HistoryPage: "revisions", BeforeRevision: before})
+		must(err)
+		raw := call(string(req), "", "history").Context
+		var page struct {
+			Revisions []struct {
+				Revision int
+				Body     string
+			}
+			Next int64 `json:"next_before_revision"`
+		}
+		must(json.Unmarshal(raw, &page))
+		if len(raw) > 3<<20 || len(page.Revisions) == 0 || len(page.Revisions) > 2 {
+			t.Fatal("unbounded or empty page")
+		}
+		for _, rev := range page.Revisions {
+			if rev.Revision != want || rev.Body != fmt.Sprint(want)+strings.Repeat("x", (1<<20)-len(fmt.Sprint(want))) {
+				t.Fatal("incorrect revision", want)
+			}
+			want--
+		}
+		if want == 0 && page.Next != 0 || want > 0 && page.Next != int64(want+1) {
+			t.Fatal("incorrect continuation")
+		}
+		if before == 0 {
+			// Publish between separate CLI invocations. The next page must still start at 31.
+			docker("exec", container, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", `INSERT INTO document_revisions(workspace_id,project_id,document_id,revision,title,body,body_sha256,actor_id,change_note)
+ SELECT workspace_id,project_id,document_id,34,title,body,body_sha256,actor_id,change_note FROM document_revisions WHERE revision=33`)
+		}
+		before = page.Next
 	}
 	plan := uuid.New()
 	body, err := json.Marshal(remote.Request{Kind: "task", Object: plan, Key: uuid.New(), Task: json.RawMessage(`{"Title":"Isolated CLI plan","Tags":[]}`)})
