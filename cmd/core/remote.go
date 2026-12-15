@@ -162,7 +162,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
-			out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object)
+			out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object, s.messengerRunning.Load())
 		}
 		if err != nil {
 			w.WriteHeader(503)

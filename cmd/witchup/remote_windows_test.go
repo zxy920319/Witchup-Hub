@@ -238,7 +238,7 @@ func TestRemoteWindows(t *testing.T) {
 	reminder := map[string]any{"Due": "2030-07-12T08:30:00Z", "Occurrence": first.ID, "SlotVersion": first.Version}
 	k := uuid.New()
 	a := manage("create_reminder", 1, reminder, k, "")
-	if !bytes.Equal(a, manage("create_reminder", 1, reminder, k, "")) {
+	if !bytes.Contains(a, []byte("local-preview")) || !bytes.Contains(a, []byte("device_visibility")) || !bytes.Equal(a, manage("create_reminder", 1, reminder, k, "")) {
 		t.Fatal("reminder replay")
 	}
 	move := map[string]any{"Start": "2030-07-12T12:00:00Z", "Occurrence": first.ID, "SlotVersion": first.Version}

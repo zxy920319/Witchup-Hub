@@ -37,6 +37,11 @@ type Entry = {
   Original: string;
   Status: string;
   Delivery?: string;
+  DeliveryDetail?: {
+    channel: string;
+    consumer: string;
+    last_attempt?: {outcome: string; receipt?: string; started_at: string} | null;
+  };
   AllDay: boolean;
   Project: boolean;
 };
@@ -858,7 +863,20 @@ function Calendar() {
             {r.AllDay
               ? t("All day", "全天")
               : r.Start.slice(11, 16) + " " + r.Zone}
-            {r.Delivery && " · " + t("Reminder", "提醒") + " / " + r.Delivery}
+            {r.Delivery && <span>
+              {" · " + t("Reminder", "提醒") + " / "}
+              {r.DeliveryDetail?.channel === "local-preview"
+                ? t("Test only · no sender", "仅测试 · 不发送")
+                : r.DeliveryDetail?.channel}
+              {" · "}{r.Delivery === "delivered" ? t("Service accepted", "服务已受理") : r.Delivery}
+              {r.DeliveryDetail?.consumer === "not_running_here" && t(" · No local consumer", " · 本服务未启动消费程序")}
+              {r.DeliveryDetail?.last_attempt && <>
+                {" · "}{new Date(r.DeliveryDetail.last_attempt.started_at).toLocaleString()}
+                {" · "}{r.DeliveryDetail.last_attempt.outcome}
+                {r.DeliveryDetail.last_attempt.receipt && <> · {t("Receipt", "收据")} {r.DeliveryDetail.last_attempt.receipt}</>}
+              </>}
+              {t(" · Phone display unconfirmed", " · 手机是否显示未知")}
+            </span>}
             {done
               ? " · " +
                 (r.Status === "completed"

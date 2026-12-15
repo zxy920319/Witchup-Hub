@@ -22,6 +22,7 @@ import (
 // The opt-in local calendar preview has its own owner credential. The
 // memory fixture's agent credential never grants access to this database.
 type calendarView struct {
+	messengerRunning          bool
 	pool                      *pgxpool.Pool
 	workspace, owner, project uuid.UUID
 	token                     string
@@ -65,6 +66,7 @@ func (v calendarView) routes(base http.Handler, root string) http.Handler {
 }
 
 type calendarRow struct {
+	DeliveryDetail                                        json.RawMessage `json:",omitempty"`
 	Delivery                                              string
 	ID                                                    uuid.UUID
 	Occurrence                                            *uuid.UUID
@@ -151,9 +153,9 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 	if err = tickets.Err(); err != nil {
 		return nil, err
 	}
-	jobs, err := v.pool.Query(ctx, `SELECT r.item_id,r.occurrence_id,r.rule,j.state
+	jobs, err := v.pool.Query(ctx, `SELECT r.item_id,r.occurrence_id,r.rule,j.state,`+db.ReminderDeliverySQL+`
  FROM calendar_reminders r JOIN outbox_jobs j ON j.workspace_id=r.workspace_id AND j.delivery_key=r.id::text
- WHERE r.workspace_id=$1 AND r.owner_id=$2 AND j.project_id=$3 AND j.topic='calendar.reminder' AND r.channel IN ('local-preview','messenger') ORDER BY r.channel`, v.workspace, v.owner, v.project)
+ WHERE r.workspace_id=$1 AND r.owner_id=$2 AND j.project_id=$3 AND j.topic='calendar.reminder' AND r.channel IN ('local-preview','messenger') ORDER BY r.channel`, v.workspace, v.owner, v.project, v.messengerRunning)
 	if err != nil {
 		return nil, err
 	}
@@ -163,11 +165,13 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 		rule       string
 	}
 	statuses := map[key]string{}
+	details := map[key]json.RawMessage{}
 	for jobs.Next() {
 		var k key
 		var slot pgtype.UUID
 		var status string
-		if err = jobs.Scan(&k.item, &slot, &k.rule, &status); err != nil {
+		var detail json.RawMessage
+		if err = jobs.Scan(&k.item, &slot, &k.rule, &status, &detail); err != nil {
 			return nil, err
 		}
 		k.slot = slot.Bytes
@@ -175,6 +179,7 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 			k.rule = reminderRule(1)
 		}
 		statuses[k] = status
+		details[k] = detail
 	}
 	for n, row := range rows {
 		k := key{item: row.ID, rule: reminderRule(row.Version)}
@@ -183,6 +188,7 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 			k.rule = reminderRule(row.SlotVersion)
 		}
 		rows[n].Delivery = statuses[k]
+		rows[n].DeliveryDetail = details[k]
 	}
 	return rows, jobs.Err()
 }
