@@ -124,8 +124,48 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	if _, err := h.store.Pool.Exec(ctx, "DELETE FROM vault_runs WHERE workspace_id=$1 AND id=$2", w, run); err != nil {
 		t.Fatal(err)
 	}
+	grants := db.Grants{Owners: h.store, Keys: h.keys}
+	verifyMemory := func(p uuid.UUID, want bool) db.MemoryIdentity {
+		t.Helper()
+		id, err := grants.AuthorizeMemory(ctx, p, b.Memory[p])
+		if want && (err != nil || id.Project != p || id.Device != b.Device || id.Grant == uuid.Nil) {
+			t.Fatal("unresolved consent", err)
+		}
+		if !want && (err != db.ErrGrant || id != (db.MemoryIdentity{})) {
+			t.Fatal("stale consent", err)
+		}
+		return id
+	}
+	verifyMemory(p1, true)
+	grant2 := verifyMemory(p2, true)
+	if _, err := h.store.Pool.Exec(ctx, "UPDATE projects SET archived=true WHERE workspace_id=$1 AND id=$2", w, p2); err != nil {
+		t.Fatal(err)
+	}
+	verifyMemory(p2, false)
+	if _, err := h.store.Pool.Exec(ctx, "UPDATE projects SET archived=false WHERE workspace_id=$1 AND id=$2", w, p2); err != nil {
+		t.Fatal(err)
+	}
+	verifyMemory(p2, true)
+	if _, err := h.store.Pool.Exec(ctx, "UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2", w, grant2.Grant); err != nil {
+		t.Fatal(err)
+	}
+	verifyMemory(p2, false)
+	// A historical expired grant has no revocation timestamp. Exercise the
+	// database clock without waiting for a real lease to expire.
+	expired := uuid.New()
+	_, err := h.store.Pool.Exec(ctx, `WITH old_grant AS (
+ INSERT INTO agent_grants(workspace_id,id,project_id,session_id,verifier,scopes,issued_by,issued_at,expires_at,codex_device)
+ SELECT workspace_id,$3,project_id,session_id,$4,scopes,issued_by,now()-interval '2 hours',now()-interval '1 hour',true
+ FROM agent_grants WHERE workspace_id=$1 AND id=$2 RETURNING id)
+ UPDATE consent_projects SET grant_id=(SELECT id FROM old_grant) WHERE workspace_id=$1 AND grant_id=$2`, w, grant2.Grant, expired, hash[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifyMemory(p2, false)
+	verifyMemory(p1, true)
 	call("devices/revoke", cookie, `{"id":"`+b.Device.String()+`"}`, csrf, "", 204)
 	sync(p1, 403)
+	verifyMemory(p1, false)
 	for p, token := range b.Hub {
 		status(p, token, native, 401)
 	}

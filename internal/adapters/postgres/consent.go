@@ -207,3 +207,42 @@ func (q *Queries) VaultConsent(ctx context.Context, w, d uuid.UUID, p *uuid.UUID
 	err := q.db.QueryRow(ctx, "SELECT true"+liveConsent+" AND 'vault:manage'=ANY(g.scopes) FOR SHARE", w, d, *p).Scan(&ok)
 	return true, err
 }
+
+// MemoryIdentity is valid for one request only. Device consent spans chats,
+// so the original grant session must not be reported as the calling chat.
+type MemoryIdentity struct{ Device, Project, Grant uuid.UUID }
+
+// AuthorizeMemory resolves the device from the project-bound product credential.
+// No native session ID, cached decision or caller-supplied device is needed.
+func (g Grants) AuthorizeMemory(ctx context.Context, p uuid.UUID, token string) (MemoryIdentity, error) {
+	if token == "" || p == uuid.Nil {
+		return MemoryIdentity{}, ErrGrant
+	}
+	h := sha256.Sum256([]byte(token))
+	var result MemoryIdentity
+	err := pgx.BeginFunc(ctx, g.Pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT device FROM consent_projects WHERE workspace_id=$1 AND project_id=$2 AND memory_hash=$3 LIMIT 2", g.Workspace, p, h[:])
+		if err != nil {
+			return err
+		}
+		device, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[uuid.UUID])
+		if err == pgx.ErrNoRows || err == pgx.ErrTooManyRows {
+			return ErrGrant
+		}
+		if err != nil {
+			return err
+		}
+		result = MemoryIdentity{Device: device, Project: p}
+		if err = tx.QueryRow(ctx, "SELECT g.id"+liveConsent+" AND c.memory_hash=$4 FOR SHARE", g.Workspace, device, p, h[:]).Scan(&result.Grant); err != nil {
+			if err == pgx.ErrNoRows {
+				return ErrGrant
+			}
+			return err
+		}
+		return g.record(ctx, tx, result.Grant, uuid.Nil, "authorize", "memory:read", authority.Allowed)
+	})
+	if err != nil {
+		return MemoryIdentity{}, err
+	}
+	return result, nil
+}
