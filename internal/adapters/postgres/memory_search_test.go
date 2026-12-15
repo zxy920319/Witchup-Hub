@@ -1,8 +1,11 @@
 package postgres
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -43,6 +46,15 @@ func TestMemorySearch(t *testing.T) {
 	add("note:a", "note", "设备授权撤销 MEM-05 /api/memory/v1/context\n# Data\nHello\n# Info\nHello\n# Again\nHello")
 	add("change:github-42-pr-17", "change", "merged")
 	add("note:b", "note", "Read note:a or hello")
+	var long strings.Builder
+	for i := range 50 {
+		fmt.Fprintf(&long, "# Section %d\nvariety variety variety\n", i)
+	}
+	add("note:long", "note", strings.TrimSpace(long.String()))
+	add("note:short", "note", "variety")
+	if n := len(knowledge.SplitDocument(corpus.Documents["note:long"])); n != 50 {
+		t.Fatal("long fixture chunks", n)
+	}
 	target, err := index.Target(ctx, a)
 	check(t, err)
 	snap, err := index.Publish(ctx, target, corpus)
@@ -53,6 +65,34 @@ func TestMemorySearch(t *testing.T) {
 		if len(hits) == 0 || hits[0].DocumentID != want {
 			t.Errorf("%s: %v", term, hits)
 		}
+	}
+	var times []time.Duration
+	var order []string
+	for range 20 {
+		start := time.Now()
+		results, e := q.SearchMemory(ctx, w, snap, ids, "variety", 10)
+		check(t, e)
+		times = append(times, time.Since(start))
+		if len(results) != 3 || results[0].DocumentID != "note:long" || results[1].DocumentID != "note:long" || results[2].DocumentID != "note:short" {
+			t.Fatal("expected 2 long plus 1 short, got", len(results))
+		}
+		now := []string{results[0].ID, results[1].ID, results[2].ID}
+		if order != nil && !slices.Equal(order, now) {
+			t.Fatal("unstable rank")
+		}
+		order = now
+	}
+	slices.Sort(times)
+	t.Logf("DIVERSITY p95=%s", times[18])
+	filtered, e := q.SearchMemory(ctx, w, snap, []string{"note:short"}, "variety", 10)
+	check(t, e)
+	if len(filtered) != 1 || filtered[0].DocumentID != "note:short" {
+		t.Fatal("access filtering")
+	}
+	absent, e := q.SearchMemory(ctx, w, uuid.New(), ids, "variety", 10)
+	check(t, e)
+	if len(absent) != 0 {
+		t.Fatal("cross snapshot")
 	}
 	hits, err := q.SearchMemory(ctx, w, snap, ids, "HELLO", 50)
 	check(t, err)

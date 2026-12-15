@@ -38,6 +38,8 @@ Owner 模式下，WITCHUP_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WI
 
 ## 读取范围
 
+关键词检索在同一快照内先限定本次可见文档，再将精确命中排在词法匹配之前，每篇最多保留两段，最后按请求数量截取（最多 50 段）。上下文中的 truncated 只表示预算裁剪，预算单位为 Unicode 码点。
+
 跨空间单篇引用按当前设备和当前快照中的候选项目批量复核实时授权。未开启共享或没有 includes 时跳过该查询，不跨请求缓存授权。
 
 2026-12-15 隔离测量使用 Windows 客户端进程与 Docker PostgreSQL 17，启用 `WITCHUP_TEST_MEMORY_SCALE=1` 运行 `go test -v -count=1 -run TestOwnerSessions ./cmd/core`。每档 20 次 View，按耗时升序取第 19 次为 P95。保留一个已授权成员，其余新增成员均未授权。

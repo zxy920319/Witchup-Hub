@@ -12,7 +12,7 @@ import (
 const MemoryMode = "lexical"
 
 // SearchMemory receives IDs already filtered for this request, not from the
-// client. Both retrieval channels apply that set before computing their top 50.
+// client. Apply document diversity before the global limit.
 func (q *Queries) SearchMemory(ctx context.Context, w, snapshot uuid.UUID, allowed []string, query string, limit int) ([]knowledge.Chunk, error) {
 	query = strings.TrimSpace(query)
 	if limit < 1 || limit > 50 || query == "" || len(allowed) == 0 {
@@ -22,6 +22,7 @@ func (q *Queries) SearchMemory(ctx context.Context, w, snapshot uuid.UUID, allow
  SELECT plainto_tsquery('simple',$4) AS ts,lower($5::text) AS exact
  ), matches AS (
  SELECT c.chunk_id,c.document_id,c.start_line,
+ CASE WHEN c.search_vector @@ t.ts THEN ts_rank_cd(c.search_vector,t.ts) END AS score,
  coalesce(lower(c.document_id)=t.exact OR
   (d.kind='project' AND lower(p.registry->>'Key')=t.exact) OR
   (d.kind='change' AND ('#'||(d.metadata->>'pr')=t.exact OR d.metadata->>'pr'=t.exact)),false) AS direct
@@ -30,21 +31,16 @@ func (q *Queries) SearchMemory(ctx context.Context, w, snapshot uuid.UUID, allow
  CROSS JOIN terms t
  WHERE c.workspace_id=$1 AND c.snapshot_id=$2 AND c.document_id=ANY($3::text[])
 
- ), exact_hits AS (
- SELECT *,0::real AS score FROM matches WHERE direct ORDER BY document_id COLLATE "C",start_line,chunk_id LIMIT 50
- ), lexical_hits AS (
- SELECT c.chunk_id,c.document_id,c.start_line,false AS direct,ts_rank_cd(c.search_vector,t.ts) AS score
- FROM memory_chunks c CROSS JOIN terms t
- WHERE c.workspace_id=$1 AND c.snapshot_id=$2 AND c.document_id=ANY($3::text[]) AND c.search_vector @@ t.ts
- ORDER BY score DESC,c.document_id COLLATE "C",c.start_line,c.chunk_id LIMIT 50
- ), candidates AS (
- SELECT chunk_id,document_id,start_line,bool_or(direct) AS direct,max(score) AS score FROM (SELECT * FROM exact_hits UNION ALL SELECT * FROM lexical_hits) combined GROUP BY chunk_id,document_id,start_line
  ), ranked AS (
- SELECT *,row_number() OVER(PARTITION BY document_id ORDER BY direct DESC,score DESC,start_line,chunk_id) AS n FROM candidates
+ SELECT *,row_number() OVER(PARTITION BY document_id ORDER BY direct DESC,score DESC NULLS LAST,start_line,chunk_id) AS n
+ FROM matches WHERE direct OR score IS NOT NULL
+ ), chosen AS (
+ SELECT * FROM ranked WHERE n<=2
+ ORDER BY direct DESC,score DESC NULLS LAST,document_id COLLATE "C",start_line,chunk_id LIMIT $6
  )
  SELECT c.chunk_id,c.document_id,c.heading_path,c.section_ordinal,c.start_line,c.end_line,c.body,c.content_hash,c.token_count
- FROM ranked r JOIN memory_chunks c ON c.workspace_id=$1 AND c.snapshot_id=$2 AND c.chunk_id=r.chunk_id
- WHERE n<=2 ORDER BY r.direct DESC,r.score DESC,r.document_id COLLATE "C",r.start_line,r.chunk_id LIMIT $6`,
+ FROM chosen r JOIN memory_chunks c ON c.workspace_id=$1 AND c.snapshot_id=$2 AND c.chunk_id=r.chunk_id
+ ORDER BY r.direct DESC,r.score DESC NULLS LAST,r.document_id COLLATE "C",r.start_line,r.chunk_id`,
 		w, snapshot, allowed, knowledge.Lexemes(query), query, limit)
 	if err != nil {
 		return nil, err
