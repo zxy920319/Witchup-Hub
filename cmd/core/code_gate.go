@@ -71,13 +71,7 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 	if r.Ticket.Gate != "merged" {
 		return nil, db.ErrInvalidCommand
 	}
-	branch, target := r.Ticket.Branch, r.Ticket.Target
-	if target == "" {
-		target = r.Inherited
-	}
-	if target == "" {
-		target = b.Branch
-	}
+	branch, target := r.Ticket.Branch, r.EffectiveTarget(b.Branch)
 	if !repository.ValidBranch(branch) || !repository.ValidBranch(target) || branch == target || action != "complete" && len(in.Merges) > 0 {
 		return nil, db.ErrInvalidCommand
 	}
