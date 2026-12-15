@@ -39,7 +39,7 @@ func (m MemoryIndex) Active(ctx context.Context) (MemoryActiveSnapshotRow, error
 // Target is committed before Git reads. A changed target immediately hides
 // stale results, even if the worker subsequently fails or restarts.
 func (m MemoryIndex) Target(ctx context.Context, commit string) (MemoryTarget, error) {
-	config, _ := json.Marshal(map[string]string{"parser": "markdown-v1", "split": knowledge.ChunkVersion, "tokenizer": knowledge.Tokenizer, "mode": "lexical", "search": "simple-v1"})
+	config, _ := json.Marshal(map[string]string{"parser": "markdown-v1", "split": knowledge.ChunkVersion, "tokenizer": knowledge.Tokenizer, "mode": "lexical", "search": "simple-zh-v1"})
 	target := MemoryTarget{Commit: commit, config: config, Digest: fmt.Sprintf("%x", sha256.Sum256(config))}
 	err := m.Pool.QueryRow(ctx, `INSERT INTO memory_source_state(workspace_id,source_id,generation,target_commit,target_config)
  VALUES($1,$2,1,$3,$4) ON CONFLICT(workspace_id,source_id) DO UPDATE SET
@@ -146,7 +146,7 @@ func (m MemoryIndex) insertCorpus(ctx context.Context, tx pgx.Tx, id uuid.UUID, 
 			w, id, d.ID, d.Type, d.Scope, nullable(d.ProjectID), nullable(d.SpaceID), nullable(d.RepositoryID), nullable(d.ComponentID), d.Title, d.Path, d.Metadata, d.Markdown, c.Blobs[d.Path], fmt.Sprintf("%x", sha256.Sum256([]byte(d.Markdown))))
 		for _, chunk := range knowledge.SplitDocument(d) {
 			b.Queue(`INSERT INTO memory_chunks(workspace_id,snapshot_id,chunk_id,document_id,heading_path,section_ordinal,start_line,end_line,body,content_hash,token_count,search_vector)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_tsvector('simple',$9))`, w, id, chunk.ID, d.ID, chunk.HeadingPath, chunk.Ordinal, chunk.StartLine, chunk.EndLine, chunk.Text, chunk.Hash, chunk.Tokens)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_tsvector('simple',$12))`, w, id, chunk.ID, d.ID, chunk.HeadingPath, chunk.Ordinal, chunk.StartLine, chunk.EndLine, chunk.Text, chunk.Hash, chunk.Tokens, knowledge.Lexemes(d.Title+" "+chunk.Text))
 			count++
 			if b.Len() >= 64 {
 				if err := flush(); err != nil {
