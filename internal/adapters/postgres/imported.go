@@ -27,6 +27,10 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 	if err != nil {
 		return r, err
 	}
+	r.CanonicalJson, err = compactPublications(r.CanonicalJson)
+	if err != nil {
+		return r, err
+	}
 	// Keep an active execution pinned when publication changed only revision
 	// numbers. The immutable publications still retain both notes and authors.
 	if r.State == "in_progress" {
@@ -190,8 +194,16 @@ func samePublishedContent(a, b string) bool {
 			return ""
 		}
 		delete(instruction, "revision")
+		if instruction["sha256"] != nil {
+			delete(instruction, "body")
+		}
+		delete(instruction, "body_bytes")
 		for _, spec := range specs {
 			delete(spec, "revision")
+			if spec["sha256"] != nil {
+				delete(spec, "body")
+			}
+			delete(spec, "body_bytes")
 		}
 		obj["instruction"], _ = json.Marshal(instruction)
 		obj["specs"], _ = json.Marshal(specs)

@@ -331,7 +331,12 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	ticket["task_version"], _ = json.Marshal(version + 1)
 	base["ticket"], _ = json.Marshal(ticket)
 	raw, err := json.Marshal(base)
-	if err != nil || len(raw) > 524288 {
+	if err == nil && len(raw) > snapshotBudget {
+		var reduced string
+		reduced, err = compactPublications(string(raw))
+		raw = []byte(reduced)
+	}
+	if err != nil || len(raw) > snapshotBudget {
 		return Reply{}, nil, ErrInvalidCommand
 	}
 	id := uuid.New()

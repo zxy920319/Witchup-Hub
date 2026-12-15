@@ -956,6 +956,12 @@ export function WorkspacePanel({
               {d.kind !== "retro" && (
                 <>
                   <label>
+                    {(d.kind === "spec" || d.kind === "instruction") && (
+                      <small>
+                        {t("UTF-8 bytes", "正文 UTF-8 字节数")} {new TextEncoder().encode(d.body).length}
+                        {t(". Task snapshots above 512 KiB including inherited documents use versioned references. Agents read the full text in pages.", "。任务快照含祖先文档，超过 512 KiB 时改用固定版本引用，Agent 分段读取全文。")}
+                      </small>
+                    )}
                     {t("Change note", "修改原因")}
                     <input
                       value={note}

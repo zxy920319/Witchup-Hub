@@ -292,5 +292,7 @@ const documentImpact = `
  CROSS JOIN LATERAL json_array_elements(json_build_array(s.canonical_json::json->'instruction')) a(doc)
  WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.state='active'
  AND EXISTS(SELECT FROM (SELECT a.doc AS ref UNION ALL SELECT value FROM json_array_elements(s.canonical_json::json->'specs')) refs
- WHERE ref->>'id'=$3::uuid::text AND ($4 OR ($5 AND ref->>'body' IS DISTINCT FROM $6)))
+ WHERE ref->>'id'=$3::uuid::text AND ($4 OR ($5 AND CASE WHEN ref->>'sha256' IS NOT NULL
+ THEN ref->>'sha256' IS DISTINCT FROM encode(sha256(convert_to($6::text,'UTF8')),'hex')
+ ELSE ref->>'body' IS DISTINCT FROM $6 END)))
  ORDER BY e.ticket_id`
