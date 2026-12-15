@@ -25,6 +25,7 @@ type MemoryTarget struct {
 	Generation int64
 	Digest     string
 	config     []byte
+	registry   string
 }
 
 func (m MemoryIndex) Active(ctx context.Context) (MemoryActiveSnapshotRow, error) {
@@ -73,7 +74,7 @@ func (m MemoryIndex) Publish(ctx context.Context, target MemoryTarget, c *knowle
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO memory_snapshots(workspace_id,source_id,id,commit_sha,config_digest,config)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(workspace_id,id) DO UPDATE SET completed_at=NULL`, w, source, id, target.Commit, target.Digest, target.config)
+ VALUES($1,$2,$3,$4,$5,$6::jsonb || jsonb_build_object('registry',$7::text)) ON CONFLICT(workspace_id,id) DO UPDATE SET completed_at=NULL,config=excluded.config`, w, source, id, target.Commit, target.Digest, target.config, target.registry)
 		if err != nil {
 			return err
 		}
