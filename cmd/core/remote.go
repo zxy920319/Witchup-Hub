@@ -349,7 +349,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				if in.Execution != uuid.Nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 {
 					return db.Reply{}, nil, db.ErrInvalidCommand
 				}
-				err = q.CloseGroups(ctx, target, sid, in.Summary, in.Evidence)
+				err = q.CloseGroups(ctx, target, current, sid, in.Summary, in.Evidence)
 			} else {
 				err = q.CompleteRemote(ctx, target, current, sid, in.Execution, in.Summary, in.Evidence, delivery)
 			}

@@ -9,12 +9,17 @@ import (
 	"strings"
 )
 
-func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, sid uuid.UUID, summary string, evidence map[string]string) error {
+func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string) error {
 	if strings.TrimSpace(summary) == "" {
 		return ErrInvalidCommand
 	}
 	if evidence == nil {
 		evidence = map[string]string{}
+	}
+	// Serialize membership changes before locking the parent and its children.
+	var project uuid.UUID
+	if err := q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", a.WorkspaceID, a.ProjectID).Scan(&project); err != nil {
+		return err
 	}
 	var version int64
 	var raw []byte
@@ -27,6 +32,9 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, sid uu
  FOR UPDATE OF t`, a.WorkspaceID, a.ProjectID, a.ID).Scan(&version, &raw)
 	if err != nil {
 		return err
+	}
+	if version != expected.RowVersion {
+		return pgx.ErrNoRows
 	}
 	var ticket struct {
 		Type       string
@@ -74,13 +82,21 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, sid uu
 	if len(children) == 0 {
 		return pgx.ErrNoRows
 	}
+	current, err := q.LiveContext(ctx, a)
+	if err != nil {
+		return err
+	}
+	if current.SnapshotID != expected.SnapshotID || current.RowVersion != version {
+		return pgx.ErrNoRows
+	}
 	_, err = q.db.Exec(ctx, `INSERT INTO group_decisions(workspace_id,project_id,ticket_id,session_id,summary,evidence,children,version) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, a.WorkspaceID, a.ProjectID, a.ID, sid, summary, evidence, children, version+1)
 	if err != nil {
 		return err
 	}
-	_, err = q.db.Exec(ctx, "UPDATE ticket_work SET state='done',row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3", a.WorkspaceID, a.ProjectID, a.ID)
-	if err != nil {
-		return err
+	var updated int64
+	err = q.db.QueryRow(ctx, "UPDATE ticket_work SET state='done',row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$4 RETURNING row_version", a.WorkspaceID, a.ProjectID, a.ID, version).Scan(&updated)
+	if err == nil && updated != expected.RowVersion+1 {
+		return pgx.ErrNoRows
 	}
-	return nil
+	return err
 }

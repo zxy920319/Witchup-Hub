@@ -132,7 +132,9 @@ func (d ParentDecision) apply(ctx context.Context, tx pgx.Tx, w, p uuid.UUID) er
 
 // Keep every link in the comparison. A missing, active or unresolved
 // child invalidates the batch even if the request omitted it.
-const parentResults = BoardView + `SELECT t.id::text,CASE
+const parentResults = BoardView + parentResultRows + " FOR UPDATE OF t"
+
+const parentResultRows = `SELECT t.id::text AS child_id,CASE
  WHEN EXISTS(SELECT FROM outstanding_defects d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.ticket_id=t.id) THEN ''
  WHEN EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=t.id AND e.state='active') THEN ''
  WHEN t.state='cancelled' AND EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(t.workspace_id,t.project_id,t.id,t.row_version)) THEN 'closed_as_is'
@@ -143,7 +145,7 @@ const parentResults = BoardView + `SELECT t.id::text,CASE
  WHEN f.id IS NOT NULL THEN f.id::text
  WHEN c.source_id IS NOT NULL AND r.record->'attention'->>'kind'='context_changed' THEN 'context_changed:'||c.source_id
  WHEN r.record->'attention'->>'kind'='none' THEN coalesce(c.source_id,'')
- ELSE '' END
+ ELSE '' END AS outcome
  FROM board_links l JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(l.workspace_id,l.project_id,l.ticket_id)
  LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.record->>'project_id'=$2::uuid::text
  LEFT JOIN legacy_records c ON c.workspace_id=$1 AND c.collection='completions' AND c.source_id=r.record->>'current_completion_id'
@@ -155,4 +157,4 @@ const parentResults = BoardView + `SELECT t.id::text,CASE
  ON (res.workspace_id,res.project_id,res.execution_id)=(e.workspace_id,e.project_id,e.id)
  WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=t.id AND e.state='completed' AND e.assignment_epoch=t.assignment_epoch
  ORDER BY res.recorded_at DESC,res.id LIMIT 1) f ON true
- WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.parent_ticket_id=$3 ORDER BY t.id FOR UPDATE OF t`
+ WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.parent_ticket_id=$3 ORDER BY t.id`

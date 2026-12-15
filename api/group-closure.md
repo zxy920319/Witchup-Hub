@@ -46,3 +46,7 @@ attestation, not independent identity proof. It grants no other authority.
 ## 叶子任务的人工归属
 
 Owner 将叶子任务拖到进行中后，即使任务已就绪，Agent 也不能认领。Owner 拖回待办后，Agent 可按最新版本认领。当前版本的人工移动记录区分人工进行中和会话中断后的进行中，后者仍允许符合条件的 Agent 接手。
+
+## 并发收口
+
+分组上下文的 child_results_sha256 按直属子卡 ID 汇总版本和当前成果。提交时锁定项目、父卡和子卡，再核对父卡版本与快照。冲突返回 409，重新读取受影响的要求和成果后再提交。叶子快照不增加此字段。

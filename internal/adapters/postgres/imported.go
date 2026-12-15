@@ -14,18 +14,24 @@ import (
 //go:embed imported_context.sql
 var importedTemplate string
 
-var importedContext = strings.NewReplacer("/*board_edits*/", BoardEdits, "/*board_links*/", BoardLinks).Replace(importedTemplate)
+var importedContext = strings.NewReplacer("/*board_edits*/", BoardEdits, "/*board_links*/", BoardLinks, "/*child_results*/", parentResultRows).Replace(importedTemplate)
 
 // LiveContext keeps claim/version metadata outside the immutable requirements.
 // A dependency completion or published revision produces a new digest.
 func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (RemoteContextRow, error) {
 	var r RemoteContextRow
-	err := q.db.QueryRow(ctx, importedContext, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&r.State, &r.RowVersion, &r.CanonicalJson)
+	var children *string
+	err := q.db.QueryRow(ctx, importedContext, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&r.State, &r.RowVersion, &r.CanonicalJson, &children)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.RemoteContext(ctx, arg)
 	}
 	if err != nil {
 		return r, err
+	}
+	// Preserve existing leaf snapshot bytes. The digest is hex from the same
+	// SQL snapshot as the parent requirements, ordered by direct child ID.
+	if children != nil {
+		r.CanonicalJson = strings.TrimSuffix(r.CanonicalJson, "}") + `,"child_results_sha256":"` + *children + `"}`
 	}
 	r.CanonicalJson, err = compactPublications(r.CanonicalJson)
 	if err != nil {

@@ -593,12 +593,43 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			t.Fatal("completion")
 		}
 	}
+	// Hold the original read transaction while a separate connection commits
+	// a parent edit or changes a finished child's version without changing state.
+	for _, changed := range []uuid.UUID{groups[0], ticket, uuid.Nil} {
+		tx, err := h.store.Pool.Begin(ctx)
+		must(err)
+		q := db.New(tx)
+		target := db.RemoteContextParams{WorkspaceID: w, ProjectID: p, ID: groups[0]}
+		before, err := q.LiveContext(ctx, target)
+		must(err)
+		if changed == uuid.Nil {
+			// Add a resolved child. Ordinary eligibility still passes, but
+			// this result was absent from the caller's reviewed snapshot.
+			child := uuid.New()
+			raw, _ := json.Marshal(map[string]any{"id": child, "project_id": p, "state": "cancelled", "type": "general"})
+			exec(`INSERT INTO legacy_records VALUES($1,'tickets',399,$2,$3::text::json,encode(sha256(convert_to($3,'UTF8')),'hex'))`, w, child.String(), string(raw))
+			exec("INSERT INTO ticket_work(workspace_id,project_id,id,state) VALUES($1,$2,$3,'cancelled')", w, p, child)
+			exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, groups[0])
+		} else {
+			exec("UPDATE ticket_work SET row_version=row_version+1 WHERE id=$1", changed)
+		}
+		err = q.CloseGroups(ctx, target, before, uuid.New(), "stale", nil)
+		must(tx.Rollback(ctx))
+		if err != pgx.ErrNoRows {
+			t.Fatalf("stale group closure: %v", err)
+		}
+	}
 	for _, parent := range groups {
 		c := send("context", token, remote.Request{Ticket: parent}, 200)
 		if c.State == "done" {
 			t.Fatal("child completion automatically closed parent")
 		}
-		send("complete", token, remote.Request{Ticket: parent, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "AI verified child results"}, 200)
+		closed := send("complete", token, remote.Request{Ticket: parent, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "AI verified child results"}, 200)
+		var stored int64
+		must(h.store.Pool.QueryRow(ctx, "SELECT row_version FROM ticket_work WHERE id=$1", parent).Scan(&stored))
+		if closed.Version != stored || stored != c.Version+1 {
+			t.Fatal("closure receipt version mismatch")
+		}
 	}
 	t.Run("group dependency", func(t *testing.T) {
 		parent := groups[2]
