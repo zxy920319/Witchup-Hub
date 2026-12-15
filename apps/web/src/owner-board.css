@@ -974,7 +974,7 @@
   gap: 14px;
   margin: 20px 0;
 }
-.board-page .edit-ticket label:has(> input[type="checkbox"]) {
+.board-page .edit-ticket label.ticket-choice {
   display: flex;
   align-items: flex-start;
   gap: 10px;

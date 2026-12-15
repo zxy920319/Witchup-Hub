@@ -207,7 +207,7 @@ function selectAll(boxes, text) {
 const allPermissions = t('Select all permissions', '全选权限');
 const scopeOptions = document.querySelector('#scope-options');
 for (const [scope, label] of Object.entries(scopeLabels)) {
-  const row = element('label', '', 'choice');
+  const row = element('label', '', 'choice scope-option');
   const box = element('input');
   box.type = 'checkbox';
   box.name = 'scope';
