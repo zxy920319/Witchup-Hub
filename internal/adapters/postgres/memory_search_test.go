@@ -55,10 +55,16 @@ func TestMemorySearch(t *testing.T) {
 	if n := len(knowledge.SplitDocument(corpus.Documents["note:long"])); n != 50 {
 		t.Fatal("long fixture chunks", n)
 	}
+	add("note:repeated", "note", strings.Repeat("# Section\nidentical\n", 50))
 	target, err := index.Target(ctx, a)
 	check(t, err)
 	snap, err := index.Publish(ctx, target, corpus)
 	check(t, err)
+	var repeated int
+	check(t, pool.QueryRow(ctx, "SELECT count(DISTINCT chunk_id) FROM memory_chunks WHERE workspace_id=$1 AND snapshot_id=$2 AND document_id='note:repeated'", w, snap).Scan(&repeated))
+	if repeated != 50 {
+		t.Fatal("lost repeated chunks", repeated)
+	}
 	for term, want := range map[string]string{"DEMO": ids[0], "授权撤销": ids[1], "MEM-05": ids[1], "/api/memory/v1/context": ids[1], "note:a": ids[1], "#17": ids[2]} {
 		hits, err := q.SearchMemory(ctx, w, snap, ids, term, 10)
 		check(t, err)

@@ -64,3 +64,27 @@ func TestChunkKeepsFence(t *testing.T) {
 		t.Fatal(chunks)
 	}
 }
+
+func TestRepeatedRootIdentity(t *testing.T) {
+	legacy := SplitDocument(Document{ID: "note:compat", Body: "# A\none\n# A\ntwo\n", BodyLine: 1})
+	if len(legacy) != 2 || legacy[0].ID != "6db216393dc2771ccd63166f491573e439fd9cb5023979e933953eeb94ec4960" || legacy[1].ID != "a28fd1e6e68d1c7842ac90265e2eb4c84c498542e34abda885ea9a4b022348d4" {
+		t.Fatal("valid v1 IDs changed", legacy)
+	}
+	for _, body := range []string{strings.Repeat("# A\nsame\n", 50), strings.Repeat("# A\nsame\n## Child\nagain\n", 25)} {
+		d := Document{ID: "note:repeat", Body: body, BodyLine: 1}
+		chunks := SplitDocument(d)
+		d.BodyLine = 19
+		d.Path = "moved.md"
+		moved := SplitDocument(d)
+		if len(chunks) != 50 || len(moved) != 50 {
+			t.Fatal("missing sections")
+		}
+		seen := map[string]bool{}
+		for i, c := range chunks {
+			if seen[c.ID] || moved[i].ID != c.ID {
+				t.Fatal("duplicate or unstable", i)
+			}
+			seen[c.ID] = true
+		}
+	}
+}
