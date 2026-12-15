@@ -184,6 +184,28 @@ const scopeLabels = {
   'review:write': t('Write reviews','提交评审'),
   'project:create': t('Create projects across workspace','在工作区创建项目')
 };
+function selectAll(boxes, text) {
+  const options = boxes.filter(box => !box.disabled);
+  const row = element('label', '', 'choice bulk');
+  const all = element('input');
+  all.type = 'checkbox';
+  all.disabled = !options.length;
+  const sync = () => {
+    const count = options.filter(box => box.checked).length;
+    all.checked = count > 0 && count === options.length;
+    all.indeterminate = count > 0 && !all.checked;
+  };
+  all.onchange = () => {
+    for (const box of options) box.checked = all.checked;
+    sync();
+  };
+  for (const box of options) box.addEventListener('change', sync);
+  row.append(all, element('span', text));
+  sync();
+  return row;
+}
+const allPermissions = t('Select all permissions', '全选权限');
+const scopeOptions = document.querySelector('#scope-options');
 for (const [scope, label] of Object.entries(scopeLabels)) {
   const row = element('label', '', 'choice');
   const box = element('input');
@@ -192,8 +214,11 @@ for (const [scope, label] of Object.entries(scopeLabels)) {
   box.value = scope;
   box.defaultChecked = box.disabled = scope === 'read';
   row.append(box, element('span',label), element('small',scope));
-  document.querySelector('#scope-options').append(row);
+  scopeOptions.append(row);
 }
+const scopeToggle = selectAll([...scopeOptions.querySelectorAll('input')], allPermissions);
+scopeOptions.prepend(scopeToggle);
+form.addEventListener('reset', () => { scopeToggle.querySelector('input').indeterminate = false; });
 
 function clearSecret() {
   secret.value = '';
@@ -355,13 +380,17 @@ function showConsent(challenge,projects,csrf){
     const row=element('label','','choice'),box=element('input');
     box.type='checkbox';box.checked=checked;row.append(box,element('span',name));panel.append(row);return box;
   };
+  const projectHeading = panel.lastElementChild;
   const targets=Array.from(projects,([id,name])=>[id,choice(name)]);
+  projectHeading.after(selectAll(targets.map(([,box]) => box), t('Select all projects','全选项目')));
   panel.append(element('h3',t('Permissions for every selected project','为每个选中项目授予以下权限')));
+  const permissionHeading = panel.lastElementChild;
   const scopes=Object.entries(scopeLabels).filter(([id])=>id!=='project:create').map(([id,name])=>{
     const box=choice(id==='vault:manage'?t('Vault · pair device and manage read requests','Vault · 配对设备并管理只读请求'):name,id==='read');
     box.disabled=id==='read';return [id,box];
   });
   const memory=choice(t('Memory · read','Memory · 读取'));
+  permissionHeading.after(selectAll([...scopes.map(([,box]) => box), memory], allPermissions));
   const duration=element('select');
   duration.add(new Option(t('Until revoked','直到撤销'),'0'));
   duration.add(new Option(t('15 minutes','15 分钟'),'15'));

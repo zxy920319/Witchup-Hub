@@ -163,6 +163,9 @@ export async function testApp(browser, origin, password) {
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Parent item", { exact: true }).click();
   await page.getByText("Add subtask").click();
+  const prepare = page.getByLabel(/Prepare task for agents/);
+  assert.equal((await prepare.boundingBox()).width, 18);
+  assert.equal((await prepare.boundingBox()).height, 18);
   await page.getByLabel("Task title").fill("Nested capture");
   await page.getByLabel(/Requirements \(one/).fill("Check visible output");
   await page

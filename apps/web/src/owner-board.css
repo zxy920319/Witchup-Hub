@@ -974,7 +974,21 @@
   gap: 14px;
   margin: 20px 0;
 }
-.board-page .edit-ticket input,
+.board-page .edit-ticket label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-block: 8px;
+  line-height: 1.5;
+}
+.board-page .edit-ticket input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: calc(0.75em - 9px) 0 0;
+  accent-color: var(--accent);
+}
+.board-page .edit-ticket input:not([type="checkbox"]),
 .board-page .edit-ticket textarea,
 .board-page .edit-ticket select {
   width: 100%;
