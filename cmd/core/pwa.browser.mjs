@@ -15,6 +15,8 @@ export async function testApp(browser, origin, password) {
     await page.evaluate(async () => (await fetch("/app/board")).status),
     401,
   );
+  assert.equal(await page.evaluate(async () =>
+    (await fetch("/app/data/agenda/2026-03-12")).status), 401);
   await page.getByLabel("Owner password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByText("Open board").click();

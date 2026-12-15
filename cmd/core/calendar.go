@@ -113,46 +113,11 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 		if allow != nil && !allow(item.ID, item.ProjectID.Valid) {
 			continue
 		}
-		scope := db.SeriesScope{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: item.ID}
-		slots, err := scope.Agenda(ctx, v.pool, from, days)
+		expanded, err := v.seriesRows(ctx, item, from, days)
 		if err != nil {
 			return nil, err
 		}
-		if len(slots) == 0 {
-			continue
-		}
-		first, last := slots[0].RecurrenceKey, slots[0].RecurrenceKey
-		for _, slot := range slots {
-			first = min(first, slot.RecurrenceKey)
-			last = max(last, slot.RecurrenceKey)
-		}
-		lo, err := time.Parse(time.DateOnly, first)
-		if err != nil {
-			return nil, err
-		}
-		hi, err := time.Parse(time.DateOnly, last)
-		if err != nil {
-			return nil, err
-		}
-		segments, err := q.SeriesSegments(ctx, db.SeriesSegmentsParams{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: item.ID, StartDate: pgtype.Date{Time: lo, Valid: true}, StopDate: pgtype.Date{Time: hi.AddDate(0, 0, 1), Valid: true}})
-		if err != nil {
-			return nil, err
-		}
-		for _, slot := range slots {
-			row := rowFor(item)
-			row.Occurrence = &slot.ID
-			row.SlotVersion = slot.RowVersion
-			row.Original = slot.RecurrenceKey
-			for _, segment := range segments {
-				if segment.EffectiveDate.Time.Format(time.DateOnly) > row.Original {
-					break
-				}
-				row.Rule = segment.Recurrence
-			}
-			row.Start = slot.ScheduledLocal.Time.Format(civilLayout)
-			row.Status = slot.Status
-			rows = append(rows, row)
-		}
+		rows = append(rows, expanded...)
 	}
 	if allow != nil {
 		return rows, nil
@@ -478,4 +443,50 @@ func (v calendarView) remind(ctx context.Context, item db.CalendarItem, r calend
 	}
 	_, err := db.ScheduleReminder(ctx, v.pool, msg, policy)
 	return err
+}
+
+func (v calendarView) seriesRows(ctx context.Context, item db.CalendarItem, from time.Time, days int) ([]calendarRow, error) {
+	q := db.New(v.pool)
+	var rows []calendarRow
+	scope := db.SeriesScope{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: item.ID}
+	slots, err := scope.Agenda(ctx, v.pool, from, days)
+	if err != nil {
+		return nil, err
+	}
+	if len(slots) == 0 {
+		return nil, nil
+	}
+	first, last := slots[0].RecurrenceKey, slots[0].RecurrenceKey
+	for _, slot := range slots {
+		first = min(first, slot.RecurrenceKey)
+		last = max(last, slot.RecurrenceKey)
+	}
+	lo, err := time.Parse(time.DateOnly, first)
+	if err != nil {
+		return nil, err
+	}
+	hi, err := time.Parse(time.DateOnly, last)
+	if err != nil {
+		return nil, err
+	}
+	segments, err := q.SeriesSegments(ctx, db.SeriesSegmentsParams{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: item.ID, StartDate: pgtype.Date{Time: lo, Valid: true}, StopDate: pgtype.Date{Time: hi.AddDate(0, 0, 1), Valid: true}})
+	if err != nil {
+		return nil, err
+	}
+	for _, slot := range slots {
+		row := rowFor(item)
+		row.Occurrence = &slot.ID
+		row.SlotVersion = slot.RowVersion
+		row.Original = slot.RecurrenceKey
+		for _, segment := range segments {
+			if segment.EffectiveDate.Time.Format(time.DateOnly) > row.Original {
+				break
+			}
+			row.Rule = segment.Recurrence
+		}
+		row.Start = slot.ScheduledLocal.Time.Format(civilLayout)
+		row.Status = slot.Status
+		rows = append(rows, row)
+	}
+	return rows, nil
 }

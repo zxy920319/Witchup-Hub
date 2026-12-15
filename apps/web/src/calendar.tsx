@@ -429,7 +429,25 @@ function Calendar() {
   const [busy, wait] = useState(false);
   const [reload, refresh] = useState(0);
   const [loaded, setLoaded] = useState("");
-  const today = localToday();
+  const [today, setToday] = useState(localToday);
+  useEffect(() => {
+    let timer: number;
+    function update() {
+      clearTimeout(timer);
+      setToday(localToday());
+      const now = new Date();
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = window.setTimeout(update, next.getTime() - now.getTime() + 50);
+    }
+    update();
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+    };
+  }, []);
   const first =
     view === 3
       ? monday(day.slice(0, 8) + "01")
@@ -440,6 +458,18 @@ function Calendar() {
     shift(first, i),
   );
 
+  const jump = useRef<URLSearchParams | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(route.split("?")[1]);
+    jump.current = null;
+    if (!route.startsWith("#calendar?") || !params.get("entry")) return;
+    const targetDay = params.get("day") || "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDay) || !Number.isFinite(date(targetDay).getTime())) return;
+    jump.current = params;
+    select(targetDay);
+    filterBy("all");
+    setView(0);
+  }, [route]);
   const requestedKey =
     new URLSearchParams(route.split("?")[1]).get("project") || "";
   const projectKey = /^[a-f0-9-]{36}$/i.test(requestedKey) ? requestedKey : "";
@@ -573,8 +603,16 @@ function Calendar() {
         }
         if (!res.ok) throw Error();
         const data: Entry[] = await res.json();
-        if (!ctrl.signal.aborted)
-          show(data.sort((a, b) => a.Start.localeCompare(b.Start)));
+        if (ctrl.signal.aborted) return;
+        show(data.sort((a, b) => a.Start.localeCompare(b.Start)));
+        const target = jump.current;
+        if (target && target.get("day") === first) {
+          jump.current = null;
+          const row = data.find(e => e.ID === target.get("entry") &&
+            (e.Occurrence || "") === (target.get("occurrence") || ""));
+          if (row) editor(row);
+          else warn(t("Entry no longer available.", "这条日程已不可用。"));
+        }
       })
       .catch(() => {
         if (!ctrl.signal.aborted) warn(fail);
@@ -583,7 +621,7 @@ function Calendar() {
         if (!ctrl.signal.aborted) setLoaded(requestKey);
       });
     return () => ctrl.abort();
-  }, [first, token, reload, session, offline, onBoard, projectKey]);
+  }, [first, token, reload, session, offline, onBoard, projectKey, route]);
   async function save(Action: string, Row: Entry, adopt?: Adopt) {
     const round = editorRound.current;
     const submitted = revision.current;

@@ -10,6 +10,10 @@ import "./home.css";
 type Item = { p: Project; c: Card };
 type Visit = { project: string; ticket: string };
 type EventRow = {
+  ID: string;
+  Occurrence: string | null;
+  ProjectID: string | null;
+  ProjectName: string;
   Start: string;
   End: string;
   Title: string;
@@ -123,7 +127,8 @@ export function Home({
       if (!signal.aborted) set(rows);
     }
     async function calendar() {
-      const r = await fetch("/app/data/" + today, {
+      agenda([]);
+      const r = await fetch("/app/data/agenda/" + today, {
         signal,
         cache: "no-store",
       });
@@ -413,14 +418,17 @@ export function Home({
             <div>
               <section>
                 <h2>
-                  <a href="#calendar">{t("Today", "今日日程")} <HubIcon name="ArrowUpRight" /></a>
+                  <a href="#calendar">{t("Today · personal and all projects", "今日 · 个人与全部项目")} <HubIcon name="ArrowUpRight" /></a>
                 </h2>
-                {events.map((e, i) => (
-                  <a key={i} href="#calendar" className="wh-row">
+                {events.map((e) => (
+                  <a key={e.Occurrence || e.ID} href={"#calendar?" + new URLSearchParams({
+                    day: today, entry: e.ID, ...(e.ProjectID ? {project:e.ProjectID} : {}),
+                    ...(e.Occurrence ? {occurrence:e.Occurrence} : {}),
+                  })} className="wh-row">
                     <time>
                       {e.AllDay ? t("All day", "全天") : e.Start.slice(11, 16)}
                     </time>
-                    <span>{e.Title}</span>
+                    <span><span>{e.Title}</span><small>{e.ProjectName || t("Personal", "个人")}</small></span>
                   </a>
                 ))}
                 {!events.length && !failed && !loading && !offline && (
