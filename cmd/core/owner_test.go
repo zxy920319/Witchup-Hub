@@ -202,6 +202,12 @@ func TestOwnerSessions(t *testing.T) {
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
 	testWorkspaceDrill(t, schema)
+	if _, err := provider.DownTo(ctx, 45); err == nil {
+		t.Fatal("lost group delivery")
+	}
+	// Clear only the disposable schema before exercising earlier migrations.
+	_, err = pool.Exec(ctx, "TRUNCATE group_decisions")
+	must(err)
 	// Clear only the disposable test schema so older rollback scenarios still run.
 	if _, err := provider.DownTo(ctx, 31); err == nil {
 		t.Fatal("lost records")

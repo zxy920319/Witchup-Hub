@@ -1,6 +1,6 @@
 # Explicit parent decisions
 
-Completing a child never completes an ancestor. An authorized agent submits complete for one general group with its current snapshot, version, summary and evidence. A review marker records owner intent only. It never substitutes for owner approval. Preserve every prior decision.
+Completing a child never completes an ancestor. An authorized agent submits complete for one group with its current snapshot, version, summary and evidence. A review marker records owner intent only. It never substitutes for owner approval. Preserve every prior decision.
 
 Keep completion, owner cancellation and owner closure as-is distinct in progress counts. Only an owner can decide to drop original requirements. Creating unfinished work under a completed parent reopens completed ancestors in the same transaction. The old decisions remain immutable.
 
@@ -50,3 +50,9 @@ Owner 将叶子任务拖到进行中后，即使任务已就绪，Agent 也不�
 ## 并发收口
 
 分组上下文的 child_results_sha256 按直属子卡 ID 汇总版本和当前成果。提交时锁定项目、父卡和子卡，再核对父卡版本与快照。冲突返回 409，重新读取受影响的要求和成果后再提交。叶子快照不增加此字段。
+
+## Code groups
+
+With schema 46, a code group with the merged gate uses complete with its current version, snapshot, summary, criterion evidence and merges. Omit execution_id. The group has no leaf checkout. Each parent PR must originate on the parent work branch and land on the resolved upper target. List the final integration PR last. Its head must contain every recorded merge result from the direct code children, including nested code groups. A missing child result, changed snapshot or wrong target prevents closure.
+
+GitHub checks run outside the transaction. The final transaction rechecks authorization, binding, versions and children. The immutable decision stores the repository, binding revision, branches, snapshot, PRs and commit alongside child outcomes. Read group_deliveries with history by ticket ID. Old decisions remain unchanged. Downgrade is refused once group Git evidence exists.

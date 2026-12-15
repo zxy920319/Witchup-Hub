@@ -36,6 +36,14 @@ func (a *App) VerifyMerged(ctx context.Context, src PRSource, branch, target, he
 	if ref.Ref != "refs/heads/"+target || ref.Object.Type != "commit" || !validSHA(tip) {
 		return ErrInvalid
 	}
+	return a.VerifyAncestor(ctx, src.Remote, result, tip)
+}
+
+// VerifyAncestor checks the exact parent PR head, even when the target has advanced.
+func (a *App) VerifyAncestor(ctx context.Context, remote repository.Remote, result, tip string) error {
+	if !remote.Valid() || !validSHA(result) || !validSHA(tip) {
+		return ErrInvalid
+	}
 	if tip == result {
 		return nil
 	}
@@ -44,7 +52,14 @@ func (a *App) VerifyMerged(ctx context.Context, src PRSource, branch, target, he
 		Base   struct{ SHA string } `json:"base_commit"`
 		Behind int                  `json:"behind_by"`
 	}
-	if err = get("compare/"+result+"..."+tip, &cmp); err != nil {
+	path := "repos/" + remote.FullName + "/compare/" + result + "..." + tip
+	var err error
+	if a.Selected(remote.ID) {
+		err = a.get(ctx, remote.ID, path, &cmp)
+	} else {
+		err = public(ctx, path, &cmp)
+	}
+	if err != nil {
 		return err
 	}
 	if cmp.Status != "ahead" || cmp.Base.SHA != result || cmp.Behind != 0 {

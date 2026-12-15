@@ -16,7 +16,10 @@ import (
 	"time"
 )
 
-type mergeFixture struct{ before func() }
+type mergeFixture struct {
+	before      func()
+	rejectChild bool
+}
 
 func (f mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	if f.before != nil {
@@ -24,15 +27,31 @@ func (f mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	var body string
 	switch r.URL.Path {
-	case "/repos/team/demo/pulls/7", "/repos/team/demo/pulls/8":
+	case "/repos/team/demo/pulls/7", "/repos/team/demo/pulls/8", "/repos/team/demo/pulls/9", "/repos/team/demo/pulls/10":
 		body = `{"number":7,"html_url":"https://github.com/team/demo/pull/7","state":"closed","merged":true,"merged_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","merge_commit_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","base":{"ref":"release","repo":{"id":42,"full_name":"team/demo"}},"head":{"ref":"feature/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repo":{"id":42}}}`
 		if strings.HasSuffix(r.URL.Path, "/8") {
 			body = strings.ReplaceAll(strings.ReplaceAll(body, `"number":7`, `"number":8`), "/pull/7", "/pull/8")
 		}
+		if strings.HasSuffix(r.URL.Path, "/9") {
+			body = strings.NewReplacer(`"number":7`, `"number":9`, "/pull/7", "/pull/9", "feature/demo", "feature/two", strings.Repeat("b", 40), strings.Repeat("d", 40)).Replace(body)
+		}
+		if strings.HasSuffix(r.URL.Path, "/10") {
+			body = strings.NewReplacer(`"number":7`, `"number":10`, "/pull/7", "/pull/10", "feature/demo", "release", "release", "main", strings.Repeat("b", 40), strings.Repeat("f", 40), strings.Repeat("a", 40), strings.Repeat("e", 40)).Replace(body)
+		}
+	case "/repos/team/demo/git/ref/heads/main":
+		body = `{"ref":"refs/heads/main","object":{"type":"commit","sha":"ffffffffffffffffffffffffffffffffffffffff"}}`
 	case "/repos/team/demo/git/ref/heads/release":
 		body = `{"ref":"refs/heads/release","object":{"type":"commit","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}`
 	default:
-		return nil, io.ErrUnexpectedEOF
+		if !strings.HasPrefix(r.URL.Path, "/repos/team/demo/compare/") {
+			return nil, io.ErrUnexpectedEOF
+		}
+		pair := strings.Split(strings.TrimPrefix(r.URL.Path, "/repos/team/demo/compare/"), "...")
+		status := "ahead"
+		if f.rejectChild && pair[0] == strings.Repeat("d", 40) {
+			status = "diverged"
+		}
+		body = `{"status":"` + status + `","base_commit":{"sha":"` + pair[0] + `"},"behind_by":0}`
 	}
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
@@ -90,6 +109,7 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	req.Version = send("handoff", token, req, 200).Version
 	req.Key = uuid.New()
 	send("report", token, req, 409)
+	planner := token
 	token = other
 	req.Recipient = uuid.Nil
 	req.Execution = uuid.Nil
@@ -205,6 +225,62 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 			t.Fatal("missing contribution", value)
 		}
 	}
+	t.Run("layered code group", func(t *testing.T) {
+		http.DefaultTransport = mergeFixture{}
+		parent := uuid.New()
+		childIDs := []uuid.UUID{uuid.New(), uuid.New()}
+		defer exec("DELETE FROM owner_captures WHERE project_id=$1 AND id=ANY($2)", p, append(childIDs, parent))
+		create := func(id uuid.UUID, branch string, parentID *uuid.UUID) {
+			task, _ := json.Marshal(db.BoardEdit{Title: branch, Tags: []string{}, Description: "layered delivery", Move: parentID != nil, Parent: parentID, Plan: &db.BoardPlan{Type: "code", WorkBranch: branch, Criteria: []string{"verify"}, Prepared: true}})
+			send("manage", planner, remote.Request{Kind: "task", Object: id, Key: uuid.New(), Task: task}, 200)
+		}
+		create(parent, "release", nil)
+		create(childIDs[0], "feature/demo", &parent)
+		create(childIDs[1], "feature/two", &parent)
+		summary := func(id uuid.UUID) remote.Request {
+			c := send("context", planner, remote.Request{Ticket: id}, 200)
+			return remote.Request{Ticket: id, Snapshot: *c.Snapshot, Version: c.Version, Key: uuid.New(), Summary: "verified layers", Evidence: map[string]string{"AC-1": "verified"}}
+		}
+		stale := summary(parent)
+		parentMerge := []remote.Merge{{PR: 10, Head: strings.Repeat("e", 40), Result: strings.Repeat("f", 40)}}
+		stale.Merges = parentMerge
+		send("complete", planner, stale, 409)
+		for i, branch := range []string{"feature/demo", "feature/two"} {
+			child := summary(childIDs[i])
+			child.Version = send("claim", planner, child, 200).Version
+			child.Key = uuid.New()
+			child.Workspace = json.RawMessage(`{"checkout":"isolated","github_id":42,"branch":"` + branch + `","target_branch":"release","base_commit":"cccccccccccccccccccccccccccccccccccccccc","dirty":false}`)
+			run := send("start", planner, child, 200)
+			child.Workspace = nil
+			child.Execution = *run.Execution
+			child.Version = run.Version
+			child.Key = uuid.New()
+			child.Merges = []remote.Merge{{PR: int64(7 + 2*i), Head: strings.Repeat("a", 40), Result: strings.Repeat([]string{"b", "d"}[i], 40)}}
+			send("complete", planner, child, 200)
+		}
+		stale.Key = uuid.New()
+		send("complete", planner, stale, 409)
+		closeReq := summary(parent)
+		send("complete", planner, closeReq, 400)
+		closeReq.Key = uuid.New()
+		closeReq.Merges = req.Merges[:1]
+		send("complete", planner, closeReq, 400)
+		closeReq.Key = uuid.New()
+		closeReq.Merges = parentMerge
+		http.DefaultTransport = mergeFixture{rejectChild: true}
+		send("complete", planner, closeReq, 400)
+		closeReq.Key = uuid.New()
+		http.DefaultTransport = mergeFixture{}
+		for range 2 {
+			if send("complete", planner, closeReq, 200).State != "done" {
+				t.Fatal("group not closed")
+			}
+		}
+		history := send("history", planner, remote.Request{Object: parent}, 200)
+		if bytes.Count(history.Context, []byte(parentMerge[0].Result)) != 2 || !bytes.Contains(history.Context, []byte(childIDs[1].String())) {
+			t.Fatal("missing parent delivery or duplicate decision")
+		}
+	})
 	if err := grants.RevokeGrant(ctx, owner, grant); err != nil {
 		t.Fatal(err)
 	}

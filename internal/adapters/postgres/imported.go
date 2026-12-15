@@ -133,10 +133,13 @@ func (r Requirements) Check(summary string, evidence map[string]string) bool {
 }
 
 type VerifiedDelivery struct {
-	Repository int64
-	Target     string
-	Merges     json.RawMessage
-	Result     string
+	Branch          string `json:",omitempty"`
+	BindingRevision uint64 `json:",omitempty"`
+	Snapshot        string `json:",omitempty"`
+	Repository      int64
+	Target          string
+	Merges          json.RawMessage
+	Result          string
 }
 
 func (q *Queries) CompleteRemote(ctx context.Context, a RemoteContextParams, current RemoteContextRow, sid, run uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery) error {
