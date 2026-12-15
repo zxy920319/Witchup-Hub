@@ -188,7 +188,7 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 	}
 	jobs, err := v.pool.Query(ctx, `SELECT r.item_id,r.occurrence_id,r.rule,j.state
  FROM calendar_reminders r JOIN outbox_jobs j ON j.workspace_id=r.workspace_id AND j.delivery_key=r.id::text
- WHERE r.workspace_id=$1 AND r.owner_id=$2 AND j.project_id=$3 AND j.topic='calendar.reminder' AND r.channel='local-preview'`, v.workspace, v.owner, v.project)
+ WHERE r.workspace_id=$1 AND r.owner_id=$2 AND j.project_id=$3 AND j.topic='calendar.reminder' AND r.channel IN ('local-preview','messenger') ORDER BY r.channel`, v.workspace, v.owner, v.project)
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +206,9 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 			return nil, err
 		}
 		k.slot = slot.Bytes
+		if k.rule == wasteRule {
+			k.rule = reminderRule(1)
+		}
 		statuses[k] = status
 	}
 	for n, row := range rows {
@@ -321,8 +324,17 @@ func (v calendarView) change(ctx context.Context, action string, r calendarRow) 
 			_, err = q.ChangeEntry(ctx, db.CalendarWrite{WorkspaceID: v.workspace, OwnerID: v.owner, ID: old.ID, ProjectID: old.ProjectID, Entry: entry}, old.RowVersion)
 			return err
 		}
+		if action == "notify" {
+			if v.token != "" {
+				return invalidCalendar
+			}
+			if _, err := os.Stat(producerFile); err != nil {
+				return invalidCalendar
+			}
+			return v.remind(ctx, old, r, true)
+		}
 		if action == "remind" {
-			return v.remind(ctx, old, r)
+			return v.remind(ctx, old, r, false)
 		}
 		if old.Kind != r.Kind {
 			return invalidCalendar
@@ -398,7 +410,7 @@ func (v calendarView) change(ctx context.Context, action string, r calendarRow) 
 
 func reminderRule(version int64) string { return "at-start-v" + strconv.FormatInt(version, 10) }
 
-func (v calendarView) remind(ctx context.Context, item db.CalendarItem, r calendarRow) error {
+func (v calendarView) remind(ctx context.Context, item db.CalendarItem, r calendarRow, live bool) error {
 	if item.AllDay {
 		return invalidCalendar
 	}
@@ -425,6 +437,15 @@ func (v calendarView) remind(ctx context.Context, item db.CalendarItem, r calend
 		msg.Due = slots[0].UTC
 	}
 	msg.Rule = reminderRule(version)
-	_, err := db.ScheduleReminder(ctx, v.pool, msg, db.ReminderPolicy{ExpectedVersion: version})
+	policy := db.ReminderPolicy{ExpectedVersion: version}
+	if live {
+		if !msg.Due.After(time.Now()) {
+			return invalidCalendar
+		}
+		msg.Channel = "messenger"
+		policy.ProviderIdempotent = true
+		policy.MaxAttempts = 100
+	}
+	_, err := db.ScheduleReminder(ctx, v.pool, msg, policy)
 	return err
 }

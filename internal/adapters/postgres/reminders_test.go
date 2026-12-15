@@ -192,6 +192,33 @@ func testReminders(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, 
 	_, err = run(Delivered)
 	check(t, err)
 	read(stale, "dead")
+	s := Owners{Pool: pool, Workspace: w}
+	personal, err := q.AddEntry(ctx, CalendarWrite{WorkspaceID: w, OwnerID: owner, ID: uuid.New(), Entry: calendar.Entry{Title: "Sample", Zone: "UTC", Start: now, Kind: calendar.Event}})
+	check(t, err)
+	mr := Reminder{WorkspaceID: w, OwnerID: owner, ProjectID: p, ItemID: personal.ID, Rule: "start", Channel: "local-preview", Due: now.Add(-time.Hour)}
+	preview, err := ScheduleReminder(ctx, pool, mr, ReminderPolicy{})
+	check(t, err)
+	mr.Channel = "messenger"
+	live, err := ScheduleReminder(ctx, pool, mr, ReminderPolicy{ProviderIdempotent: true})
+	check(t, err)
+	check(t, s.DispatchMessenger(ctx, p, func(_ context.Context, key string, m Reminder) (Outcome, string) {
+		if key != live.DeliveryKey || m.Channel != "messenger" {
+			t.Fatal("preview dispatched")
+		}
+		return Delivered, "receipt"
+	}))
+	read(live, "delivered")
+	read(preview, "pending")
+	_, err = q.ArchiveCalendarItem(ctx, ArchiveCalendarItemParams{WorkspaceID: w, OwnerID: owner, ID: personal.ID, RowVersion: personal.RowVersion})
+	check(t, err)
+	check(t, s.RetractMessenger(ctx, p, func(key, rule string) error {
+		if key != live.DeliveryKey {
+			t.Fatal("wrong cancellation")
+		}
+		return nil
+	}))
+	_, err = pool.Exec(ctx, "UPDATE outbox_jobs SET state='dead' WHERE id=$1", preview.ID)
+	check(t, err)
 	if calls.Load() != 4 {
 		t.Fatal("unexpected external calls", calls.Load())
 	}

@@ -20,7 +20,7 @@ func (q *Queries) ProjectCalendar(ctx context.Context, w, p, item uuid.UUID) (js
  SELECT i.id,i.kind,i.title,i.time_zone,i.local_start,i.local_end,i.all_day,i.recurrence,i.archived,i.row_version,
  (SELECT json_agg(json_build_object('id',r.id,'due',r.scheduled_at,'state',j.state,'attempts',j.attempts,'version',j.version,'occurrence',r.occurrence_id) ORDER BY r.id)
  FROM calendar_reminders r JOIN outbox_jobs j ON j.workspace_id=r.workspace_id AND j.project_id=$2 AND j.topic='calendar.reminder' AND j.delivery_key=r.id::text
- WHERE r.workspace_id=i.workspace_id AND r.owner_id=i.owner_id AND r.item_id=i.id AND r.channel='local-preview') AS reminders
+ WHERE r.workspace_id=i.workspace_id AND r.owner_id=i.owner_id AND r.item_id=i.id AND r.channel IN ('local-preview','messenger')) AS reminders
  FROM calendar_items i JOIN projects p ON p.workspace_id=i.workspace_id AND p.id=i.project_id AND NOT p.archived
  JOIN actors a ON a.workspace_id=p.workspace_id AND a.id=i.owner_id AND a.role='owner' AND NOT a.disabled
  WHERE i.workspace_id=$1 AND i.project_id=$2 AND ($3::uuid='00000000-0000-0000-0000-000000000000' OR i.id=$3)

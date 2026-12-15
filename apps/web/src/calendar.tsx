@@ -319,8 +319,7 @@ function Editor({
             )}
           </>
         )}
-        {!installed &&
-          entry.Version > 0 &&
+        {entry.Version > 0 &&
           !ticket &&
           !entry.AllDay &&
           entry.Status === "pending" &&
@@ -328,9 +327,9 @@ function Editor({
             <button
               type="button"
               disabled={busy}
-              onClick={() => save("remind", entry)}
+              onClick={() => save(installed ? "notify" : "remind", entry)}
             >
-              {t(
+              {installed ? t("Notify me privately at saved start","按已保存时间发送私人通知") : t(
                 "Queue test reminder at saved start",
                 "按已保存时间加入测试提醒队列",
               )}

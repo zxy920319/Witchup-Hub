@@ -134,6 +134,11 @@ func run(ctx context.Context, addr string) error {
 			}
 			owner.keys = keys
 		}
+		if _, e := os.Stat(producerFile); owner.app != nil && e == nil {
+			messengerCtx, cancelMessenger := context.WithCancel(ctx)
+			defer cancelMessenger()
+			go owner.runMessenger(messengerCtx)
+		}
 		if v := os.Getenv("WITCHUP_SYNC_PROJECT"); v != "" {
 			id, err := uuid.Parse(v)
 			if err != nil || id == uuid.Nil {
