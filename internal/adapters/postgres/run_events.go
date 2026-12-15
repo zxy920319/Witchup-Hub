@@ -18,6 +18,17 @@ func (q *Queries) CheckRun(ctx context.Context, t RemoteContextParams, sid, run,
 	return initial, err
 }
 
+// EffectiveTarget is shared by start, retarget and delivery verification.
+func (r Requirements) EffectiveTarget(fallback string) string {
+	if r.Ticket.Target != "" {
+		return r.Ticket.Target
+	}
+	if r.Inherited != "" {
+		return r.Inherited
+	}
+	return fallback
+}
+
 func (q *Queries) ControlRun(ctx context.Context, t RemoteContextParams, sid uuid.UUID, kind string, in remote.Request, req Requirements) (string, error) {
 	if strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 || in.Execution == uuid.Nil {
 		return "", ErrInvalidCommand
@@ -32,7 +43,7 @@ func (q *Queries) ControlRun(ctx context.Context, t RemoteContextParams, sid uui
 	if err != nil {
 		return "", err
 	}
-	previous := req.Ticket.Target
+	previous := req.EffectiveTarget("")
 	var target, recipient, ack any
 	switch kind {
 	case "block":

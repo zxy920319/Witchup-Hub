@@ -234,6 +234,14 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 			task, _ := json.Marshal(db.BoardEdit{Title: branch, Tags: []string{}, Description: "layered delivery", Move: parentID != nil, Parent: parentID, Plan: &db.BoardPlan{Type: "code", WorkBranch: branch, Criteria: []string{"verify"}, Prepared: true}})
 			send("manage", planner, remote.Request{Kind: "task", Object: id, Key: uuid.New(), Task: task}, 200)
 		}
+		// The intermediate general group has no branch. The child inherits
+		// release from its grandparent, ahead of the repository default.
+		top, mid, leaf := uuid.New(), uuid.New(), uuid.New()
+		defer exec("DELETE FROM owner_captures WHERE project_id=$1 AND id=ANY($2)", p, []uuid.UUID{top, mid, leaf})
+		create(top, "release", nil)
+		middle, _ := json.Marshal(db.BoardEdit{Title: "middle", Tags: []string{}, Move: true, Parent: &top, Plan: &db.BoardPlan{Type: "general", Criteria: []string{"test"}}})
+		send("manage", planner, remote.Request{Kind: "task", Object: mid, Key: uuid.New(), Task: middle}, 200)
+		create(leaf, "feature/demo", &mid)
 		create(parent, "release", nil)
 		create(childIDs[0], "feature/demo", &parent)
 		create(childIDs[1], "feature/two", &parent)
@@ -241,6 +249,45 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 			c := send("context", planner, remote.Request{Ticket: id}, 200)
 			return remote.Request{Ticket: id, Snapshot: *c.Snapshot, Version: c.Version, Key: uuid.New(), Summary: "verified layers", Evidence: map[string]string{"AC-1": "verified"}}
 		}
+		t.Run("retarget inherited branch", func(t *testing.T) {
+			child := summary(leaf)
+			child.Version = send("claim", planner, child, 200).Version
+			child.Key = uuid.New()
+			child.Workspace = json.RawMessage(`{"checkout":"isolated","github_id":42,"branch":"feature/demo","target_branch":"release","base_commit":"cccccccccccccccccccccccccccccccccccccccc","dirty":false}`)
+			run := send("start", planner, child, 200)
+			child.Execution = *run.Execution
+			child.Version = run.Version
+			child.Workspace = nil
+			child.Key = uuid.New()
+			child.Target = "release"
+			send("retarget", planner, child, 400)
+			for _, pair := range [][2]string{{"release", "main"}, {"main", "release"}} {
+				child.Key = uuid.New()
+				child.Target = pair[1]
+				child.Version = send("retarget", planner, child, 200).Version
+				var previous, target string
+				if err := h.store.Pool.QueryRow(ctx, "SELECT previous_target,target FROM run_events WHERE execution_id=$1 AND version=$2", child.Execution, child.Version).Scan(&previous, &target); err != nil || previous != pair[0] || target != pair[1] {
+					t.Fatal("wrong retarget history", previous, target, err)
+				}
+				fresh := summary(leaf)
+				if fresh.Snapshot == child.Snapshot {
+					t.Fatal("unchanged snapshot")
+				}
+				fresh.Execution = child.Execution
+				send("report", planner, fresh, 409)
+				child = fresh
+				child.Key = uuid.New()
+				child.Version = send("ack", planner, child, 200).Version
+				child.Key = uuid.New()
+				child.Merges = []remote.Merge{{PR: 7, Head: strings.Repeat("a", 40), Result: strings.Repeat("b", 40)}}
+				if pair[1] == "main" {
+					send("complete", planner, child, 400)
+					child.Merges = nil
+				} else {
+					send("complete", planner, child, 200)
+				}
+			}
+		})
 		stale := summary(parent)
 		parentMerge := []remote.Merge{{PR: 10, Head: strings.Repeat("e", 40), Result: strings.Repeat("f", 40)}}
 		stale.Merges = parentMerge
