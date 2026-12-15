@@ -1,9 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -40,6 +40,13 @@ func main() {
 		case "migrate":
 			if migrateOwner(ctx) != nil {
 				slog.Error("owner migration failed")
+				os.Exit(1)
+			}
+			return
+		case "integration-config":
+			var owner ownerServer
+			report, err := owner.integrationConfig()
+			if json.NewEncoder(os.Stdout).Encode(report) != nil || err != nil {
 				os.Exit(1)
 			}
 			return
@@ -109,23 +116,8 @@ func run(ctx context.Context, addr string) error {
 			}
 			owner.app = &installedCalendar{root: "/web/calendar", project: id}
 		}
-		owner.github, err = configuredApp(os.Getenv("WITCHUP_GITHUB_APP_FILE"))
-		if err != nil {
-			return errors.New("invalid GitHub App configuration")
-		}
-		owner.memorySource, err = configuredMemory(owner.github, os.Getenv("WITCHUP_MEMORY_REPOSITORY_ID"), os.Getenv("WITCHUP_MEMORY_BRANCH"))
-		if err != nil {
-			return errors.New("invalid Memory source or repository not selected")
-		}
-		if path := os.Getenv("WITCHUP_GITHUB_WEBHOOK_SECRET_FILE"); path != "" {
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				return errors.New("cannot load GitHub webhook key")
-			}
-			owner.hookKey = bytes.TrimSpace(raw)
-			if len(owner.hookKey) < 32 {
-				return errors.New("invalid GitHub webhook key")
-			}
+		if _, err = owner.integrationConfig(); err != nil {
+			return err
 		}
 		if path := os.Getenv("WITCHUP_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)
