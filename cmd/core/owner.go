@@ -46,6 +46,7 @@ var ownerJS []byte
 
 type ownerServer struct {
 	github       *githubapp.App
+	memorySource *githubapp.MemorySource
 	hookKey      []byte
 	tailnet      *tailnetOwner
 	app          *installedCalendar
