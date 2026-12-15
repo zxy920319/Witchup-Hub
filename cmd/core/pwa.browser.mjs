@@ -607,7 +607,23 @@ export async function testApp(browser, origin, password) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.locator("button.primary").click();
   await page.getByLabel("Title").fill("Walking");
+  let sent;
+  await page.route("**/app/data", async route => {
+    sent = route.request().postDataJSON();
+    assert.ok(sent.RequestID);
+    const response = await route.fetch();
+    assert.equal(response.status(), 204);
+    await route.abort();
+  }, {times: 1});
   await button("Save").click();
+  await page.getByText(/Save not confirmed/).first().waitFor();
+  await page.reload();
+  await button("Review draft").click();
+  const calendarReplay = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/app/data"));
+  await button("Save").click();
+  assert.deepEqual((await calendarReplay).postDataJSON(), sent);
+  await button("Review draft").waitFor({state:"detached"});
+  await page.reload();
   await page.getByText("Walking", { exact: true }).click();
   await page.getByLabel("Title").fill("Draft title");
   await page.context().setOffline(true);

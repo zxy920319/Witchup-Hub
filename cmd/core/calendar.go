@@ -251,8 +251,9 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 		result, err = v.list(ctx, from, 42)
 	case "POST":
 		var input struct {
-			Action string
-			Row    calendarRow
+			Action    string
+			RequestID uuid.UUID
+			Row       calendarRow
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 		decoder.DisallowUnknownFields()
@@ -264,13 +265,21 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 			w.WriteHeader(403)
 			return
 		}
-		err = v.change(ctx, input.Action, input.Row)
+		if input.RequestID != uuid.Nil && input.Action == "create" {
+			payload, _ := json.Marshal(input.Row)
+			cmd := db.Command{WorkspaceID: v.workspace, ProjectID: v.project, ActorID: v.owner, Key: input.RequestID, Operation: "POST /app/data/create", Payload: payload}
+			_, _, err = db.ExecuteOnce(ctx, v.pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+				return db.Reply{Status: 204}, nil, v.applyChange(ctx, q, input.Action, input.Row)
+			})
+		} else {
+			err = v.change(ctx, input.Action, input.Row)
+		}
 	default:
 		w.WriteHeader(405)
 		return
 	}
 	switch {
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, db.ErrKeyReused):
 		w.WriteHeader(409)
 	case errors.Is(err, invalidCalendar):
 		w.WriteHeader(422)
@@ -295,7 +304,10 @@ func parseCivil(s string) (time.Time, error) {
 }
 
 func (v calendarView) change(ctx context.Context, action string, r calendarRow) error {
-	q := db.New(v.pool)
+	return v.applyChange(ctx, db.New(v.pool), action, r)
+}
+
+func (v calendarView) applyChange(ctx context.Context, q *db.Queries, action string, r calendarRow) error {
 	if action == "due" {
 		var due pgtype.Date
 		if r.Start != "" {

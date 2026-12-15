@@ -10,7 +10,7 @@ const installed = location.pathname === "/app/";
 if (installed) document.documentElement.classList.add("app-installed");
 const draftKey = "witchup-draft";
 type Session = { current: string; csrf: string };
-type Draft = { project?: string; session: string; action: string; row: Entry };
+type Draft = { request?: string; project?: string; session: string; action: string; row: Entry };
 type Entry = {
   ID: string;
   Occurrence: string | null;
@@ -545,6 +545,11 @@ function Calendar() {
       warn(t("Reopen in the original project", "请在原项目中重新打开"));
       return;
     }
+    if (installed && draft?.request && Action === "create" &&
+        (edit !== draft.row || JSON.stringify(Row) !== JSON.stringify(draft.row))) {
+      warn(t("Review or discard the unconfirmed entry first.", "请先核对或丢弃尚未确认的新增日程。"));
+      return;
+    }
     if (installed && session && (offline || !navigator.onLine)) {
       if (
         !["edit", "create"].includes(Action) ||
@@ -554,6 +559,10 @@ function Calendar() {
         return;
       }
       try {
+        if (JSON.parse(localStorage.getItem(draftKey) || "null")?.request) {
+          warn(t("Reconnect to resolve the pending entry.", "请联网确认待保存的日程。"));
+          return;
+        }
         if (
           localStorage.getItem(draftKey) &&
           !confirm(t("Replace the unsynced draft?", "替换未同步草稿？"))
@@ -579,6 +588,30 @@ function Calendar() {
       }
       return;
     }
+    let RequestID: string | undefined;
+    if (installed && session && Action === "create") {
+      try {
+        const saved = localStorage.getItem(draftKey);
+        if (saved !== (draft ? JSON.stringify(draft) : null) ||
+            (draft && edit !== draft.row)) {
+          warn(t("Reload and review the existing draft first.", "请刷新并先处理现有草稿。"));
+          return;
+        }
+        RequestID = draft?.request || crypto.randomUUID();
+        const pending = {project: projectKey, session: session.current,
+          action: Action, row: Row, request: RequestID};
+        localStorage.setItem(draftKey, JSON.stringify(pending));
+        keep(pending);
+        open(Row);
+      } catch {
+        warn(t("Unable to store the draft. Nothing sent.", "无法保存草稿，尚未发送。"));
+        return;
+      }
+    }
+    function clearPending() {
+      if (RequestID && JSON.parse(localStorage.getItem(draftKey) || "null")?.request === RequestID)
+        discard();
+    }
     wait(true);
     warn("");
     try {
@@ -592,7 +625,7 @@ function Calendar() {
           ...(session ? { "X-CSRF-Token": session.csrf } : {}),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ Action, Row }),
+        body: JSON.stringify({ Action, Row, RequestID }),
       });
       if (installed && res.status === 401) return endSession();
       if (res.status === 409) {
@@ -606,6 +639,7 @@ function Calendar() {
         return;
       }
       if (res.status === 422) {
+        clearPending();
         warn(
           t(
             "Check the dates, time zone and repeat rule.",
@@ -615,7 +649,8 @@ function Calendar() {
         return;
       }
       if (!res.ok) throw Error();
-      if (draft && edit === draft.row && Action === draft.action) discard();
+      if (RequestID) clearPending();
+      else if (draft && edit === draft.row && Action === draft.action) discard();
       open(null);
       refresh((n) => n + 1);
     } catch {

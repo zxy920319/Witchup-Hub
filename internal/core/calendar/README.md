@@ -41,3 +41,7 @@ Run go test ./internal/core/calendar and the [PostgreSQL integration suite](../.
 The fixtures cover Dublin gaps and folds, a half-hour gap, leap day, missing
 month days, rule rejection and expansion after a database read. Reverting the
 binary restores the previous rule validation. This change has no migration.
+
+## Installed calendar create retries
+
+The installed client persists the submitted row, project, session identifier and random RequestID before sending. Review retries the original row after reload. Success clears the matching draft. Sign-out clears local drafts. The server commits the entry and receipt together, replaying 204 within the same workspace, project and owner. Different content under the same key returns 409. Separate keys allow identical events. Legacy unkeyed clients retain their original behavior.
