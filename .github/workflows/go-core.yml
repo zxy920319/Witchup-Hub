@@ -98,6 +98,8 @@ jobs:
       - run: npm run build -w @witchup/web
       - run: npm test -w @witchup/web
       - run: node --test integrations/magicmirror/agenda.test.mjs
+      - name: Exercise home navigation and quick capture in Chrome
+        run: npm run test:home -w @witchup/web
       - name: Exercise owner and calendar flows in Chrome
         env:
           WITCHUP_TEST_OWNER_BROWSER: '1'
