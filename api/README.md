@@ -163,6 +163,10 @@ matching completion or closure evidence, or a current published original.
 A repository report alone leaves verification pending. No new HTTP routes,
 persistent storage or production writes are included.
 
+## Home capture recovery
+
+Home rechecks the project list before writing. If a target disappears, a nonempty title remains unassigned until the owner selects a valid project. A pending request stays bound to its original ID, project and title across reloads when session storage is available. Check only never sends a write. Stopping retries requires confirmation and preserves the title for explicit reassignment. It cannot undo a write already accepted.
+
 ## Browser session drafts
 
 Signing out from Account prompts only when the current session has a detected draft or pending retry. Cancel keeps the session and drafts. Account checks this tab and shared calendar storage, and waits up to 250 ms for other live Witchup tabs via BroadcastChannel. Sleeping or disconnected tabs may miss this check. A denied save alone does not prove expiry. Confirmed expiry and revocation clear matching drafts and recent visits without prompting when detected. Browser storage restrictions can prevent detection and removal. Session keys isolate other sessions. The PWA migrates the former shared calendar draft only when its session matches.

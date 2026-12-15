@@ -1,3 +1,4 @@
+import { readSession } from "./board-drafts";
 import { Inbox } from "./inbox";
 import { HubIcon } from "./hub-icon";
 import { useEffect, useState } from "react";
@@ -62,14 +63,35 @@ export function Home({
   const [loading, wait] = useState(true),
     [failed, fail] = useState(false),
     [revision, reload] = useState(0);
-  const [project, select] = useState(""),
-    [title, edit] = useState(""),
+  const storageKey = "witchup-draft::" + session + ":home";
+  const [saved] = useState(() => {
+    const row = readSession(storageKey, session);
+    return row && typeof row.title === "string" && typeof row.project === "string" &&
+      typeof row.pending === "string" ? row : null;
+  });
+  const [project, select] = useState<string>(saved?.project || ""),
+    [title, edit] = useState<string>(saved?.title || ""),
     [busy, lock] = useState(false),
     [notice, say] = useState("");
-  const [pending, hold] = useState(""),
+  const [pending, hold] = useState<string>(saved?.pending || ""),
     [all, expand] = useState(false);
   const [runningAll, showRunning] = useState(false);
   const recent = visits(session);
+  function persist(project: string, title: string, pending: string) {
+    try {
+      if (!title) sessionStorage.removeItem(storageKey);
+      else if (sessionStorage.getItem("witchup-active-session") !== session) return;
+      else sessionStorage.setItem(storageKey, JSON.stringify({sessionID: session, project, title, pending}));
+    } catch { /* Keep the editable in-memory copy if storage is disabled. */ }
+  }
+  useEffect(() => {
+    persist(project, title, pending);
+  }, [project, title, pending, storageKey]);
+  useEffect(() => {
+    const refresh = () => reload(v => v + 1);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
   useEffect(() => {
     if (offline) return;
     const ctrl = new AbortController(),
@@ -83,13 +105,7 @@ export function Home({
       const ps: Project[] = await readBoard("", signal, logout);
       if (signal.aborted) return;
       list(ps);
-      select(
-        (old) =>
-          old ||
-          ps.find((p) => p.ID === recent[0]?.project)?.ID ||
-          ps[0]?.ID ||
-          "",
-      );
+
       const rows: Item[] = [];
       const queue = ps.slice();
       async function worker() {
@@ -134,12 +150,23 @@ export function Home({
     return () => ctrl.abort();
   }, [offline, revision, today]);
   const available = projects.some((p) => p.ID === project);
-  async function save() {
-    if (busy || offline || !available || !title.trim()) return;
+  useEffect(() => {
+    if (!busy && !loading && !pending && !title && !available)
+      select(projects.find(p => p.ID === recent[0]?.project)?.ID || projects[0]?.ID || "");
+  }, [projects, available, busy, loading, pending, title]);
+  async function save(checkOnly = false) {
+    if (busy || offline || (!available && !checkOnly) || !title.trim()) return;
     lock(true);
     say("");
     const id = pending || crypto.randomUUID();
+    let submitted = !!pending;
     try {
+      const current: Project[] = await readBoard("", new AbortController().signal, logout);
+      list(current);
+      if (!current.some(p => p.ID === project)) {
+        say(t("Original project unavailable.", "原项目已不可用。"));
+        return;
+      }
       const exists = async () =>
         (
           (await readBoard(
@@ -149,6 +176,12 @@ export function Home({
           )) as Card[]
         ).some((c) => c.ID === id && c.Title === title.trim());
       if (!pending || !(await exists())) {
+        if (checkOnly) {
+          say(t("Not found. No new request sent.", "暂未查到记录，未重新提交。"));
+          return;
+        }
+        persist(project, title, id);
+        submitted = true;
         const res = await fetch(url, {
           method: "POST",
           redirect: "error",
@@ -159,8 +192,13 @@ export function Home({
             Title: title.trim(),
           }),
         });
-        if (res.status === 401) return logout();
+        if (res.status === 401) {
+          hold(id);
+          return logout();
+        }
         if (!pending && [400, 403, 409].includes(res.status)) {
+          persist(project, title, "");
+          reload(v => v + 1);
           say(
             t("Check access, project and title.", "请检查权限、项目和标题。"),
           );
@@ -168,12 +206,17 @@ export function Home({
         }
         if (!(await exists())) throw Error();
       }
+      persist(project, "", "");
       remember(session, project, id);
       edit("");
       hold("");
       say(t("Task added", "已添加待办"));
       reload((v) => v + 1);
     } catch {
+      if (!submitted) {
+        say(t("Could not verify project. Nothing sent.", "无法核对项目，未提交。"));
+        return;
+      }
       hold(id);
       say(t("Save uncertain. Retry to verify.", "保存结果未知，请重试核对。"));
     } finally {
@@ -271,10 +314,11 @@ export function Home({
             />
             <select
               aria-label={t("Project", "项目")}
-              value={project}
+              value={available ? project : ""}
               disabled={busy || !!pending}
-              onChange={(e) => select(e.target.value)}
+              onChange={(e) => { select(e.target.value); say(""); }}
             >
+              {!available && <option value="" disabled>{t("Choose project", "请选择项目")}</option>}
               {projects.map((p) => (
                 <option key={p.ID} value={p.ID}>
                   {p.Name}
@@ -285,6 +329,23 @@ export function Home({
               {pending ? t("Retry", "重试") : t("Add", "添加")}
             </button>
           </form>
+          {!loading && !!title && !available && (
+            <p>{pending
+              ? t("The original project is unavailable. Check again or stop retrying before choosing another project.", "原项目不可用，请核对或放弃重试后再选择其他项目。")
+              : t("Choose an available project to save this task.", "请选择可用项目后再保存，标题已保留。")}</p>
+          )}
+          {pending && <div className="wh-pending">
+            <small>{t("Request", "请求")} {pending}</small>
+            <button disabled={busy || offline} onClick={() => void save(true)}>{t("Check only", "仅核对")}</button>
+            <button onClick={async () => {
+              try { await navigator.clipboard.writeText(title); say(t("Title copied", "已复制标题")); }
+              catch { say(t("Select and copy the title manually.", "请选中标题手动复制。")); }
+            }}>{t("Copy title", "复制标题")}</button>
+            <button disabled={busy} onClick={() => {
+              if (!confirm(t("The previous save may have succeeded. Stop retrying and keep the title?", "上次保存可能已成功。放弃重试并保留标题？"))) return;
+              hold(""); select(""); say("");
+            }}>{t("Stop retrying", "放弃重试")}</button>
+          </div>}
           <div role="status">
             {notice}{" "}
             {offline ? (

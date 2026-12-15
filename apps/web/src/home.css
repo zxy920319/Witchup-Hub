@@ -182,3 +182,6 @@
     width: calc(100% - 26px);
   }
 }
+
+.wh-pending { overflow-wrap: anywhere; }
+.wh-pending small { display: block; }
