@@ -56,17 +56,28 @@ func (m MemoryIndex) View(ctx context.Context, who MemoryIdentity, shared bool) 
 		permitted[space] = true
 	}
 	if shared && len(project.Includes) > 0 {
+		members := make([]uuid.UUID, 0, len(projects))
 		for _, member := range projects {
 			if member.ID == project.ID || len(member.Spaces) == 0 {
 				continue
 			}
-			var granted bool
-			err = m.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+liveConsent+" AND c.memory_hash IS NOT NULL)", w, who.Device, member.ID).Scan(&granted)
+			id, e := uuid.Parse(member.ID)
+			if e != nil {
+				return nil, e
+			}
+			members = append(members, id)
+		}
+		if len(members) > 0 {
+			rows, err := m.Pool.Query(ctx, "SELECT c.project_id"+consentForDevice+" AND c.memory_hash IS NOT NULL AND c.project_id=ANY($3::uuid[])", w, who.Device, members)
 			if err != nil {
 				return nil, err
 			}
-			if granted {
-				for _, space := range member.Spaces {
+			granted, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			if err != nil {
+				return nil, err
+			}
+			for _, id := range granted {
+				for _, space := range r.Projects[id.String()].Spaces {
 					permitted[space] = true
 				}
 			}

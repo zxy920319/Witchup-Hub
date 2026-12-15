@@ -181,12 +181,14 @@ func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, 
 	return out, nil
 }
 
-const liveConsent = ` FROM consent_projects c JOIN agent_grants g ON (g.workspace_id,g.id,g.project_id)=(c.workspace_id,c.grant_id,c.project_id)
+const consentForDevice = ` FROM consent_projects c JOIN agent_grants g ON (g.workspace_id,g.id,g.project_id)=(c.workspace_id,c.grant_id,c.project_id)
  JOIN execution_devices d ON (d.workspace_id,d.id)=(c.workspace_id,c.device)
  JOIN projects p ON (p.workspace_id,p.id)=(c.workspace_id,c.project_id)
  JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id,s.device_id)=(g.workspace_id,g.project_id,g.session_id,c.device)
  JOIN actors a ON a.workspace_id=s.workspace_id AND a.id=s.actor_id
- WHERE c.workspace_id=$1 AND c.device=$2 AND c.project_id=$3 AND NOT a.disabled AND NOT p.archived AND d.revoked_at IS NULL AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`
+ WHERE c.workspace_id=$1 AND c.device=$2 AND NOT a.disabled AND NOT p.archived AND d.revoked_at IS NULL AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`
+
+const liveConsent = consentForDevice + " AND c.project_id=$3"
 
 func (g Grants) CheckMemory(ctx context.Context, d, p uuid.UUID, token string) error {
 	h := sha256.Sum256([]byte(token))

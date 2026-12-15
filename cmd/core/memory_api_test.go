@@ -1,13 +1,19 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/zxy920319/witchup/internal/adapters/githubapp"
@@ -92,11 +98,28 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	if os.Getenv("WITCHUP_TEST_MEMORY_SCALE") == "1" {
+		who, e := (db.Grants{Owners: h.store, Keys: h.keys}).AuthorizeMemory(ctx, p, token)
+		if e != nil {
+			t.Fatal(e)
+		}
+		memoryScale(t, index, id, who)
+	}
 	result := get(spaces, 200)
 	if len(result["spaces"].([]any)) != 1 || len(result["includes"].([]any)) != 1 {
 		t.Fatal(result)
 	}
 	query := "?project_id=" + p.String() + "&snapshot="
+	get("documents/spec:only"+query+id.String(), 200)
+	// A member's consent must be rechecked even when the snapshot stays fixed.
+	revokeMember := func(archived bool) {
+		if _, err := h.store.Pool.Exec(ctx, "UPDATE projects SET archived=$3 WHERE workspace_id=$1 AND id=$2", index.Workspace, member, archived); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revokeMember(true)
+	get("documents/spec:only"+query+id.String(), 404)
+	revokeMember(false)
 	get("documents/spec:only"+query+id.String(), 200)
 	get("documents/spec:hidden"+query+id.String(), 404)
 	get("documents/spec:only"+query+id.String()+"&include_shared=false", 404)
@@ -186,5 +209,88 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		get(chunk+query+id.String(), 401)
 		post("search", search+"}", 401)
 		post("context", task+"128000}", 401)
+	}
+}
+
+type memoryTrace struct{ count int }
+
+func (m *memoryTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(d.SQL, "FROM consent_projects c") {
+		m.count++
+	}
+	return ctx
+}
+func (*memoryTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Add ungranted members only inside the disposable owner fixture. One
+// real member grant must still expose only the explicitly included document.
+func memoryScale(t *testing.T, index db.MemoryIndex, snap uuid.UUID, who db.MemoryIdentity) {
+	ctx := t.Context()
+	cfg := index.Pool.Config()
+	trace := &memoryTrace{}
+	cfg.ConnConfig.Tracer = trace
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	index.Pool = pool
+	reference, err := index.View(ctx, who, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reference.Documents) != 3 || reference.Documents["spec:only"].ID == "" || reference.Documents["spec:demo"].ID == "" || reference.Documents["project:"+who.Project.String()].ID == "" {
+		t.Fatal("unexpected baseline visibility")
+	}
+	var extra []uuid.UUID
+	defer func() {
+		for _, sql := range []string{"DELETE FROM memory_projects WHERE workspace_id=$1 AND project_id=ANY($2)", "DELETE FROM projects WHERE workspace_id=$1 AND id=ANY($2)"} {
+			if _, err := pool.Exec(ctx, sql, index.Workspace, extra); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	for _, size := range []int{6, 60, 600} {
+		start := len(extra)
+		for len(extra) < size-2 {
+			extra = append(extra, uuid.New())
+		}
+		_, err = pool.Exec(ctx, `WITH added AS (
+ INSERT INTO projects(workspace_id,id,project_key,name,default_ticket_type)
+ SELECT $1,id,'SCALE'||(n+$4::int)::text,'Sample','general' FROM unnest($3::uuid[]) WITH ORDINALITY AS x(id,n)
+ RETURNING workspace_id,id,project_key)
+ INSERT INTO memory_projects(workspace_id,snapshot_id,project_id,slug,registry)
+ SELECT workspace_id,$2,id,lower(project_key),jsonb_build_object('ID',id,'Slug',lower(project_key),'Spaces',jsonb_build_array('other')) FROM added`, index.Workspace, snap, extra[start:], start+2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := who
+		other.Device = uuid.New()
+		restricted, e := index.View(ctx, other, true)
+		if e != nil || len(restricted.Documents) != 2 || restricted.Documents["spec:only"].ID != "" {
+			t.Fatal("cross-device grant", e)
+		}
+		var samples []time.Duration
+		for range 20 {
+			trace.count = 0
+			before := time.Now()
+			view, e := index.View(ctx, who, true)
+			samples = append(samples, time.Since(before))
+			if e != nil || trace.count != 1 || len(view.Documents) != len(reference.Documents) {
+				t.Fatal(e, trace.count)
+			}
+			for id := range reference.Documents {
+				if _, ok := view.Documents[id]; !ok {
+					t.Fatal("missing visible ID", id)
+				}
+			}
+		}
+		slices.Sort(samples)
+		t.Logf("MEMORY_SCALE projects=%d grants=%d visible=%d p95=%s", size, trace.count, len(reference.Documents), samples[18])
+		trace.count = 0
+		private, e := index.View(ctx, who, false)
+		if e != nil || trace.count != 0 || len(private.Documents) != 1 {
+			t.Fatal("shared disabled", e)
+		}
 	}
 }
