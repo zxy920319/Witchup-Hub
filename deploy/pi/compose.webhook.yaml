@@ -1,0 +1,10 @@
+services:
+  core:
+    environment:
+      WITCHUP_GITHUB_WEBHOOK_SECRET_FILE: /run/secrets/github-webhook
+    volumes:
+      - type: bind
+        source: ${PI_ROOT:?dedicated data directory}/secrets/github-webhook
+        target: /run/secrets/github-webhook
+        read_only: true
+        bind: {create_host_path: false}

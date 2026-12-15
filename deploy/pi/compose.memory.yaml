@@ -1,0 +1,5 @@
+services:
+  core:
+    environment:
+      WITCHUP_MEMORY_REPOSITORY_ID: "${WITCHUP_MEMORY_REPOSITORY_ID:?selected numeric Memory repository ID}"
+      WITCHUP_MEMORY_BRANCH: "${WITCHUP_MEMORY_BRANCH:?explicit Memory branch}"

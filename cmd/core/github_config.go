@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"github.com/google/uuid"
 	"github.com/zxy920319/witchup/internal/adapters/githubapp"
 	"os"
 	"strconv"
@@ -65,4 +68,40 @@ func configuredMemory(app *githubapp.App, rawID, branch string) (*githubapp.Memo
 		return nil, githubapp.ErrInvalid
 	}
 	return app.ConfigureMemory(id, branch)
+}
+
+// The preflight uses the same parsers as startup. Never emit config values.
+func (s *ownerServer) integrationConfig() (map[string]string, error) {
+	report := map[string]string{"github_app": "disabled", "webhook": "disabled", "memory": "disabled", "periodic_sync": "disabled"}
+	var invalid []error
+	mark := func(key string, configured bool, err error) {
+		if err != nil {
+			report[key] = "invalid"
+			invalid = append(invalid, errors.New("invalid "+key+" configuration"))
+		} else if configured {
+			report[key] = "configured"
+		}
+	}
+	app, err := configuredApp(os.Getenv("WITCHUP_GITHUB_APP_FILE"))
+	mark("github_app", app != nil, err)
+	s.github = app
+	source, err := configuredMemory(app, os.Getenv("WITCHUP_MEMORY_REPOSITORY_ID"), os.Getenv("WITCHUP_MEMORY_BRANCH"))
+	mark("memory", source != nil, err)
+	s.memorySource = source
+	if path := os.Getenv("WITCHUP_GITHUB_WEBHOOK_SECRET_FILE"); path != "" {
+		raw, err := os.ReadFile(path)
+		s.hookKey = bytes.TrimSpace(raw)
+		if len(s.hookKey) < 32 {
+			err = githubapp.ErrInvalid
+		}
+		mark("webhook", true, err)
+	}
+	if v := os.Getenv("WITCHUP_SYNC_PROJECT"); v != "" {
+		id, err := uuid.Parse(v)
+		if id == uuid.Nil {
+			err = githubapp.ErrInvalid
+		}
+		mark("periodic_sync", true, err)
+	}
+	return report, errors.Join(invalid...)
 }

@@ -2,6 +2,27 @@
 
 From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=witchup:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. Record the commit and image ID. Transfer the saved image and matching PostgreSQL 17 Alpine ARM64 image over SSH. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, Hub PWA with board and calendar. The Owner login page links to the installable board at /app/#board and calendar at /app/#calendar. The legacy desktop app and preview credentials are excluded.
 
+## Select optional integrations
+
+The base compose.yaml needs no GitHub files. Public repository reads remain available. Periodic PR imports default to off. Copy only the needed overlays beside the base file in the private deployment directory. Set COMPOSE_FILE consistently for startup, upgrades, verification and rollback. Linux examples follow.
+
+* Use `export COMPOSE_FILE=compose.yaml` for the base.
+* Add `:compose.github.yaml` for the GitHub App. Provide the protected App JSON described below at `$PI_ROOT/secrets/github-app.json`.
+* Add `:compose.memory.yaml` alongside the App for Memory. Set WITCHUP_MEMORY_REPOSITORY_ID to an explicitly selected numeric repository and WITCHUP_MEMORY_BRANCH to its branch. Missing values fail Compose validation.
+* Independently add `:compose.webhook.yaml` for the signed relay with `$PI_ROOT/secrets/github-webhook` (at least 32 bytes after trimming).
+
+Mount individual files readable only by the service UID 65534 and authorized administrators. The overlays refuse to create absent host files. Do not put keys in environment variables or print expanded configuration. Recreate Core after replacing a bound file. For all three options, run the following preflight before starting Core.
+
+```sh
+export COMPOSE_FILE=compose.yaml:compose.github.yaml:compose.memory.yaml:compose.webhook.yaml
+docker compose config --quiet
+docker compose run --rm --no-deps --pull never core integration-config
+```
+
+The same command on the base reports disabled options. Each configured integration is checked independently. Invalid options return a nonzero exit and block startup. Remove an unwanted overlay or correct the affected input. The preflight makes no network calls. It does not prove installation permissions, webhook forwarding, scheduler progress or snapshot availability.
+
+After startup, verify the intended repository via Owner lookup and check the latest provider evidence separately. For Memory, run `docker compose exec -T core /core memory-status` and compare the target with the published commit and phase. A fresh source needs an authorized initial sync before reads work. Verify an allowed read and rejection after revocation in an isolated workspace. A healthy Core alone proves neither check. When disabling Memory remove its overlay before removing the GitHub App. Preserve the existing database and grants.
+
 ## Prepare a fresh host
 
 Use Linux and Compose v2. The current Pi 4 uses microSD by Owner decision. Check `findmnt -T "$PI_ROOT"` and the underlying device before startup. Keep PostgreSQL durability enabled and verify [daily encrypted backups](RECOVERY.md). If moving data to an external drive, require its mount before Docker starts. Never create an empty replacement when an expected volume is missing. Use a new directory outside the checkout for each environment. Use the root compose.yaml only for development. Do not mount its data, secrets or .env into this stack.
