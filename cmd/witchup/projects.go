@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/zxy920319/witchup/internal/remote"
@@ -20,9 +22,41 @@ type projectAccess struct {
 	Create   bool      `json:"project_create"`
 }
 
-func projects(dir, native string, out io.Writer, device uuid.UUID, detail bool) error {
-	rows := []projectAccess{}
-	scan := func(root string, id uuid.UUID) error { return scanProjects(root, native, id, &rows) }
+type projectProbe struct {
+	path             string
+	device, expected uuid.UUID
+	access           projectAccess
+	failure          string
+}
+
+func projects(dir, native string, out io.Writer, device uuid.UUID, mode string) error {
+	if dir == "" || native == "" {
+		return invalid
+	}
+	probes := []projectProbe{}
+	scan := func(root string, id uuid.UUID) error {
+		base := filepath.Join(root, "Witchup", "projects")
+		entries, err := os.ReadDir(base)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		add := func(path string, expected uuid.UUID) {
+			for _, candidate := range []string{profilePath(path, native), devicePath(path)} {
+				if _, err := os.Stat(candidate); !os.IsNotExist(err) {
+					probes = append(probes, projectProbe{path: path, device: id, expected: expected})
+					return
+				}
+			}
+		}
+		for _, entry := range entries {
+			project, e := uuid.Parse(entry.Name())
+			if e == nil && project != uuid.Nil && entry.IsDir() && project.String() == entry.Name() {
+				add(filepath.Join(base, entry.Name()), project)
+			}
+		}
+		add(root, uuid.Nil)
+		return nil
+	}
 	if err := scan(dir, device); err != nil {
 		return err
 	}
@@ -40,7 +74,31 @@ func projects(dir, native string, out io.Writer, device uuid.UUID, detail bool) 
 			}
 		}
 	}
-	if detail {
+	probeProjects(probes, native, 10*time.Second, 4*time.Second)
+	rows := []projectAccess{}
+	failures := map[string]int{}
+	for _, probe := range probes {
+		if probe.failure != "" {
+			if probe.failure != "shadowed" {
+				failures[probe.failure]++
+			}
+			continue
+		}
+		rows = append(rows, probe.access)
+	}
+	if mode == "--diagnostics" {
+		state := "available"
+		switch {
+		case len(rows) > 0 && len(failures) > 0:
+			state = "partial"
+		case len(rows) == 0 && len(failures) == 0:
+			state = "unconfigured"
+		case len(rows) == 0:
+			state = "unavailable"
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"state": state, "verified": len(rows), "failures": failures})
+	}
+	if mode == "--access" {
 		return json.NewEncoder(out).Encode(rows)
 	}
 	ids := []uuid.UUID{}
@@ -54,48 +112,75 @@ func projects(dir, native string, out io.Writer, device uuid.UUID, detail bool) 
 	return json.NewEncoder(out).Encode(ids)
 }
 
-func scanProjects(dir, native string, device uuid.UUID, rows *[]projectAccess) error {
-	if dir == "" || native == "" {
-		return invalid
-	}
-	base := filepath.Join(dir, "Witchup", "projects")
-	entries, err := os.ReadDir(base)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	seen := map[uuid.UUID]bool{}
-	probe := func(path string, expected uuid.UUID) {
-		p, err := threadProfile(path, native)
-		if err != nil || p.Project == uuid.Nil || expected != uuid.Nil && p.Project != expected || seen[p.Project] {
-			return
-		}
-		if r, e := p.call("status", remote.Request{}); e == nil {
-			var c struct {
-				Project   uuid.UUID       `json:"project_id"`
-				Unified   bool            `json:"unified_device"`
-				Workspace map[string]bool `json:"workspace_scopes"`
+// Each worker owns a distinct result slot. Emit in discovery order.
+func probeProjects(probes []projectProbe, native string, total, perProbe time.Duration) {
+	deadline := time.Now().Add(total)
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(4, len(probes)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				probe := &probes[i]
+				probe.failure = probe.check(native, deadline, perProbe)
 			}
-			if len(r.Context) > 0 && (json.Unmarshal(r.Context, &c) != nil || c.Project != p.Project) {
-				return
-			}
-			if device != uuid.Nil && (device != r.Device || !c.Unified) {
-				return
-			}
-			*rows = append(*rows, projectAccess{p.Project, r.Device, p.Origin, device != uuid.Nil, c.Unified, c.Workspace["project:create"]})
-			seen[p.Project] = true
+		}()
+	}
+	for i := range probes {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+}
+
+func (probe *projectProbe) check(native string, deadline time.Time, limit time.Duration) string {
+	if time.Until(deadline) <= 0 {
+		return "timeout"
+	}
+	p, err := threadProfile(probe.path, native)
+	if err != nil || p.Project == uuid.Nil || p.Token == "" || !validOrigin(p.Origin) || probe.expected != uuid.Nil && p.Project != probe.expected {
+		return "invalid_profile"
+	}
+	if probe.expected == uuid.Nil {
+		// A dedicated directory shadows the default even when it fails validation.
+		if _, e := os.Stat(filepath.Join(probe.path, "Witchup", "projects", p.Project.String())); !os.IsNotExist(e) {
+			return "shadowed"
 		}
 	}
-	for _, entry := range entries {
-		id, e := uuid.Parse(entry.Name())
-		if e == nil && id != uuid.Nil && entry.IsDir() && id.String() == entry.Name() {
-			probe(filepath.Join(base, entry.Name()), id)
-		}
+	client, err := p.httpsClient()
+	if err != nil {
+		return "invalid_profile"
 	}
-	// A dedicated directory shadows the default even when it fails validation.
-	if p, e := threadProfile(dir, native); e == nil {
-		if _, e = os.Stat(filepath.Join(base, p.Project.String())); os.IsNotExist(e) {
-			probe(dir, uuid.Nil)
-		}
+	client.Timeout = min(limit, time.Until(deadline))
+	if client.Timeout <= 0 {
+		return "timeout"
 	}
-	return nil
+	start := time.Now()
+	r, err := p.callWithClient(client, "status", remote.Request{})
+	if err != nil {
+		switch err {
+		case coreHTTPError(401):
+			return "revoked_or_invalid"
+		case coreHTTPError(403), coreHTTPError(404):
+			return "access_denied"
+		}
+		if time.Since(start) >= client.Timeout {
+			return "timeout"
+		}
+		return "probe_failed"
+	}
+	var c struct {
+		Project   uuid.UUID       `json:"project_id"`
+		Unified   bool            `json:"unified_device"`
+		Workspace map[string]bool `json:"workspace_scopes"`
+	}
+	if len(r.Context) > 0 && (json.Unmarshal(r.Context, &c) != nil || c.Project != p.Project) {
+		return "probe_failed"
+	}
+	if probe.device != uuid.Nil && (probe.device != r.Device || !c.Unified) {
+		return "device_mismatch"
+	}
+	probe.access = projectAccess{p.Project, r.Device, p.Origin, probe.device != uuid.Nil, c.Unified, c.Workspace["project:create"]}
+	return ""
 }

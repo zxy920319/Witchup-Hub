@@ -4,6 +4,8 @@
 
 先运行 `witchup projects --access`，按来源和项目 UUID 选择有效授权。`use_device_flag` 为真时，所有命令均使用 `witchup --device <设备 UUID> --project <项目 UUID>` 前缀，否则使用 `witchup --project <项目 UUID>`。运行 `status` 核对权限。`witchup projects` 只返回去重的 UUID。离线时列表可能不完整，不能据此要求重新授权。
 
+新版 CLI 可用 `witchup projects --diagnostics` 仅查看已核实的授权路径数和失败分类计数，不打印项目或设备标识。unconfigured 表示当前会话没有可用来探测的本地配置，partial 表示仅部分可用，unavailable 表示均未核实。revoked_or_invalid 包含撤销和凭据无效，access_denied 表示拒绝访问或不可见。timeout、probe_failed 需要先核实网络和服务，invalid_profile 或 device_mismatch 需要检查本机配置。最多同时探测 4 项，每项最多 4 秒，网络探测总预算 10 秒。
+
 创建项目时选择目标工作区内 `project_create` 为真的连接，核对 `workspace_scopes` 中的 `project:create`。统一授权页可单独勾选此项，默认关闭。创建项目不会自动获得新项目的访问权。
 
 代码卡准备时须先验证 GitHub 绑定。仅保存仓库地址不能用于交付验证。仓库改名时核对 GitHub 数字 ID，更新项目地址后在变更日志中重新连接。启动时 `workspace_report` 包含 `github_id`（数字）、`branch`、`target_branch`、`base_commit`、`checkout` 和 `dirty`（布尔值），并如实报告工作区状态。
