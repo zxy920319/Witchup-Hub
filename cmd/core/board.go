@@ -216,7 +216,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  COALESCE(r.record->>'key', 'Inbox · '||left(w.id::text,8)),
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'description',r.record->'definition'->>'description',''),
- CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version)=(w.workspace_id,w.project_id,w.id,w.row_version)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
+ CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,w.row_version,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
  WHEN r.record->'assignee'->>'kind'='agent' THEN coalesce(ag.record->>'name','Agent')
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,
  coalesce(ed.ticket->>'priority',r.record->>'priority',''),

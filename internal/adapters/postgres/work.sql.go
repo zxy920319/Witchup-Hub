@@ -67,6 +67,11 @@ FROM (
 ) s
 WHERE t.workspace_id=s.workspace_id AND t.project_id=s.project_id AND t.id=$3
   AND t.row_version=$4 AND t.session_id IS NULL AND t.state IN ('todo','in_progress')
+  AND NOT (t.state='in_progress' AND EXISTS (
+      SELECT FROM owner_board_moves m
+      WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)
+          = (t.workspace_id,t.project_id,t.id,t.row_version,t.state)
+  ))
 RETURNING t.workspace_id, t.project_id, t.id, t.session_id, t.row_version, t.assignment_epoch, t.state, t.due_date
 `
 

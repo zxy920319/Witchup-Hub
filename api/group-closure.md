@@ -42,3 +42,7 @@ attestation, not independent identity proof. It grants no other authority.
 ## 等待环校验
 
 新建、移动或更新计划时，服务端按写入后的关系检查等待环。父卡等待子卡，任务等待显式依赖。若沿两类关系能回到本卡，整次写入回滚。兄弟任务之间的单向依赖仍然允许。
+
+## 叶子任务的人工归属
+
+Owner 将叶子任务拖到进行中后，即使任务已就绪，Agent 也不能认领。Owner 拖回待办后，Agent 可按最新版本认领。当前版本的人工移动记录区分人工进行中和会话中断后的进行中，后者仍允许符合条件的 Agent 接手。
