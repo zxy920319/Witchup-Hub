@@ -38,38 +38,43 @@ func instant(slot calendar.Slot) pgtype.Timestamptz {
 // Agenda materializes a half-open date range and reads it back by effective
 // schedule, including exceptions moved into the window from another date.
 func (s SeriesScope) Agenda(ctx context.Context, pool *pgxpool.Pool, from time.Time, days int) ([]CalendarOccurrence, error) {
-	if days < 1 || days > calendar.MaxHorizonDays || from.Location() != time.UTC || from.Truncate(24*time.Hour) != from || from.Year() < 1 || from.Year() > 9999 || from.AddDate(0, 0, days-1).Year() > 9999 {
-		return nil, errors.New("invalid agenda window")
-	}
-	end := from.AddDate(0, 0, days)
 	var result []CalendarOccurrence
 	err := s.locked(ctx, pool, func(q *Queries, item CalendarItem) error {
-		segments, err := q.SeriesSegments(ctx, SeriesSegmentsParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, StartDate: civilDate(from), StopDate: civilDate(end)})
-		if err != nil {
-			return err
-		}
-		cursor := from
-		for _, seg := range segments {
-			boundary := seg.EffectiveDate.Time
-			if boundary.After(cursor) {
-				if err := s.fill(ctx, q, item, cursor, boundary); err != nil {
-					return err
-				}
-				cursor = boundary
-			}
-			item.LocalStart = seg.LocalStart
-			item.Recurrence.String = seg.Recurrence
-		}
-		if err := s.fill(ctx, q, item, cursor, end); err != nil {
-			return err
-		}
-		result, err = q.OccurrencesInWindow(ctx, OccurrencesInWindowParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, WindowStart: civilTimestamp(from), WindowEnd: civilTimestamp(end)})
+		var err error
+		result, err = s.agenda(ctx, q, item, from, days)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+func (s SeriesScope) agenda(ctx context.Context, q *Queries, item CalendarItem, from time.Time, days int) ([]CalendarOccurrence, error) {
+	if days < 1 || days > calendar.MaxHorizonDays || from.Location() != time.UTC || from.Truncate(24*time.Hour) != from || from.Year() < 1 || from.Year() > 9999 || from.AddDate(0, 0, days-1).Year() > 9999 {
+		return nil, errors.New("invalid agenda window")
+	}
+	end := from.AddDate(0, 0, days)
+	segments, err := q.SeriesSegments(ctx, SeriesSegmentsParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, StartDate: civilDate(from), StopDate: civilDate(end)})
+	if err != nil {
+		return nil, err
+	}
+	cursor := from
+	for _, seg := range segments {
+		boundary := seg.EffectiveDate.Time
+		if boundary.After(cursor) {
+			if err := s.fill(ctx, q, item, cursor, boundary); err != nil {
+				return nil, err
+			}
+			cursor = boundary
+		}
+		item.LocalStart = seg.LocalStart
+		item.Recurrence.String = seg.Recurrence
+	}
+	if err := s.fill(ctx, q, item, cursor, end); err != nil {
+		return nil, err
+	}
+	return q.OccurrencesInWindow(ctx, OccurrencesInWindowParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, WindowStart: civilTimestamp(from), WindowEnd: civilTimestamp(end)})
 }
 
 func (s SeriesScope) fill(ctx context.Context, q *Queries, item CalendarItem, from, end time.Time) error {
@@ -99,55 +104,57 @@ type ScheduleChange struct {
 }
 
 func (s SeriesScope) Reschedule(ctx context.Context, pool *pgxpool.Pool, change ScheduleChange) (CalendarOccurrence, error) {
-	var updated CalendarOccurrence
+	var result CalendarOccurrence
 	err := s.locked(ctx, pool, func(q *Queries, item CalendarItem) error {
-		if item.RowVersion != change.SeriesVersion {
-			return pgx.ErrNoRows
-		}
-		current, err := q.PendingOccurrence(ctx, PendingOccurrenceParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, ID: change.OccurrenceID, RowVersion: change.OccurrenceVersion})
-		if err != nil {
-			return err
-		}
-		day := change.Local.Truncate(24 * time.Hour)
-		future := change.FutureRule != ""
-		item.LocalStart = civilTimestamp(change.Local)
-		item.Recurrence.String = "FREQ=DAILY;COUNT=1"
-		if future {
-			if day.Format(time.DateOnly) != current.RecurrenceKey {
-				return errors.New("future rule must start on the selected original date")
-			}
-			item.Recurrence.String = change.FutureRule
-		}
-		slots, err := item.Expand(day, 1)
-		if err != nil {
-			return err
-		}
-		if len(slots) != 1 {
-			return errors.New("replacement rule excludes its first occurrence")
-		}
-		if future {
-			if err = q.DeleteFutureSegments(ctx, DeleteFutureSegmentsParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, EffectiveDate: civilDate(day)}); err != nil {
-				return err
-			}
-			if err = q.AddSeriesSegment(ctx, AddSeriesSegmentParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, EffectiveDate: civilDate(day), LocalStart: item.LocalStart, Recurrence: change.FutureRule}); err != nil {
-				return err
-			}
-			if err = q.WithdrawFuture(ctx, WithdrawFutureParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, RecurrenceKey: current.RecurrenceKey}); err != nil {
-				return err
-			}
-			n, err := q.AdvanceSeries(ctx, AdvanceSeriesParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, ID: s.SeriesID, RowVersion: change.SeriesVersion})
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				return pgx.ErrNoRows
-			}
-		}
-		updated, err = q.MoveOccurrence(ctx, MoveOccurrenceParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, ID: current.ID, RowVersion: current.RowVersion, ScheduledLocal: item.LocalStart, ScheduledAt: instant(slots[0]), Moved: !future})
+		var err error
+		result, err = s.reschedule(ctx, q, item, change)
 		return err
 	})
+	return result, err
+}
+
+func (s SeriesScope) reschedule(ctx context.Context, q *Queries, item CalendarItem, change ScheduleChange) (CalendarOccurrence, error) {
+	if item.RowVersion != change.SeriesVersion {
+		return CalendarOccurrence{}, pgx.ErrNoRows
+	}
+	current, err := q.PendingOccurrence(ctx, PendingOccurrenceParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, ID: change.OccurrenceID, RowVersion: change.OccurrenceVersion})
 	if err != nil {
 		return CalendarOccurrence{}, err
 	}
-	return updated, nil
+	day := change.Local.Truncate(24 * time.Hour)
+	future := change.FutureRule != ""
+	item.LocalStart = civilTimestamp(change.Local)
+	item.Recurrence.String = "FREQ=DAILY;COUNT=1"
+	if future {
+		if day.Format(time.DateOnly) != current.RecurrenceKey {
+			return CalendarOccurrence{}, errors.New("future rule must start on the selected original date")
+		}
+		item.Recurrence.String = change.FutureRule
+	}
+	slots, err := item.Expand(day, 1)
+	if err != nil {
+		return CalendarOccurrence{}, err
+	}
+	if len(slots) != 1 {
+		return CalendarOccurrence{}, errors.New("replacement rule excludes its first occurrence")
+	}
+	if future {
+		if err = q.DeleteFutureSegments(ctx, DeleteFutureSegmentsParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, EffectiveDate: civilDate(day)}); err != nil {
+			return CalendarOccurrence{}, err
+		}
+		if err = q.AddSeriesSegment(ctx, AddSeriesSegmentParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, EffectiveDate: civilDate(day), LocalStart: item.LocalStart, Recurrence: change.FutureRule}); err != nil {
+			return CalendarOccurrence{}, err
+		}
+		if err = q.WithdrawFuture(ctx, WithdrawFutureParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, RecurrenceKey: current.RecurrenceKey}); err != nil {
+			return CalendarOccurrence{}, err
+		}
+		n, err := q.AdvanceSeries(ctx, AdvanceSeriesParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, ID: s.SeriesID, RowVersion: change.SeriesVersion})
+		if err != nil {
+			return CalendarOccurrence{}, err
+		}
+		if n != 1 {
+			return CalendarOccurrence{}, pgx.ErrNoRows
+		}
+	}
+	return q.MoveOccurrence(ctx, MoveOccurrenceParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, ID: current.ID, RowVersion: current.RowVersion, ScheduledLocal: item.LocalStart, ScheduledAt: instant(slots[0]), Moved: !future})
 }

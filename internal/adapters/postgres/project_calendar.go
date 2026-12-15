@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zxy920319/witchup/internal/core/calendar"
 	"github.com/zxy920319/witchup/internal/remote"
 	"time"
@@ -40,9 +41,9 @@ func (q *Queries) ManageCalendar(ctx context.Context, c Command, in remote.Reque
 	}
 	var data struct {
 		calendar.Entry
-		Due                  time.Time
-		Reminder, Occurrence uuid.UUID
-		JobVersion           int64
+		Due                     time.Time
+		Reminder, Occurrence    uuid.UUID
+		JobVersion, SlotVersion int64
 	}
 	if len(in.Task) > 0 && json.Unmarshal(in.Task, &data) != nil {
 		return Reply{}, nil, ErrInvalidCommand
@@ -72,6 +73,31 @@ func (q *Queries) ManageCalendar(ctx context.Context, c Command, in remote.Reque
 			row, err = q.ChangeEntry(ctx, change, in.Version)
 		}
 		out.Version = row.RowVersion
+	case "move_occurrence", "complete_occurrence", "skip_occurrence":
+		if data.Occurrence == uuid.Nil || data.SlotVersion < 1 {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		item, e := q.LockSeries(ctx, LockSeriesParams{WorkspaceID: w, OwnerID: owner, ID: id})
+		if e != nil {
+			return Reply{}, nil, e
+		}
+		var row CalendarOccurrence
+		if in.Kind == "move_occurrence" {
+			if data.Start.IsZero() || data.Start.Location() != time.UTC {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			scope := SeriesScope{WorkspaceID: w, OwnerID: owner, SeriesID: id}
+			row, err = scope.reschedule(ctx, q, item, ScheduleChange{OccurrenceID: data.Occurrence, OccurrenceVersion: data.SlotVersion, SeriesVersion: in.Version, Local: data.Start})
+		} else {
+			status := "skipped"
+			if in.Kind == "complete_occurrence" {
+				status = "completed"
+			}
+			row, err = q.SetOccurrenceStatus(ctx, SetOccurrenceStatusParams{WorkspaceID: w, OwnerID: owner, SeriesID: id, ID: data.Occurrence, RowVersion: data.SlotVersion, Status: status, CompletedAt: pgtype.Timestamptz{Time: time.Now(), Valid: status == "completed"}})
+		}
+		if err == nil {
+			out.Context, err = json.Marshal(map[string]any{"occurrence": projectSlot(row), "previous_reminders_invalidated": true, "reminders_created": 0})
+		}
 	case "cancel_entry":
 		_, err = q.ArchiveCalendarItem(ctx, ArchiveCalendarItemParams{WorkspaceID: w, OwnerID: owner, ID: id, RowVersion: in.Version})
 		out.Version++
@@ -96,6 +122,9 @@ func (q *Queries) ManageCalendar(ctx context.Context, c Command, in remote.Reque
 		if e != nil {
 			return Reply{}, nil, e
 		}
+		if data.SlotVersion != 0 && data.SlotVersion != version {
+			return Reply{}, nil, pgx.ErrNoRows
+		}
 		key := uuid.New()
 		_, err = q.CreateCalendarReminder(ctx, CreateCalendarReminderParams{WorkspaceID: w, OwnerID: owner, ItemID: id, ID: key, OccurrenceID: pgtype.UUID{Valid: data.Occurrence != uuid.Nil, Bytes: data.Occurrence}, Rule: r.Rule, Channel: r.Channel, ScheduledAt: optionalTime(r.Due)})
 		payload, e := json.Marshal(scheduledReminder{r, key, version})
@@ -116,4 +145,49 @@ func (q *Queries) ManageCalendar(ctx context.Context, c Command, in remote.Reque
 	}
 	body, err := json.Marshal(out)
 	return Reply{Status: 200, Body: body}, messages, err
+}
+
+func projectSlot(row CalendarOccurrence) map[string]any {
+	return map[string]any{"id": row.ID, "original_date": row.RecurrenceKey, "start": row.ScheduledLocal.Time.UTC(), "scheduled_at": row.ScheduledAt, "status": row.Status, "slot_version": row.RowVersion, "moved": row.Moved}
+}
+
+// Check project visibility under the same series lock used to generate slots.
+func ProjectOccurrences(ctx context.Context, pool *pgxpool.Pool, w uuid.UUID, in remote.Request) (json.RawMessage, error) {
+	var window struct {
+		From string
+		Days int
+	}
+	if in.Object == uuid.Nil || json.Unmarshal(in.Task, &window) != nil {
+		return nil, ErrInvalidCommand
+	}
+	from, err := time.Parse(time.DateOnly, window.From)
+	if err != nil || window.Days < 1 || window.Days > calendar.MaxHorizonDays || from.Year() < 1 || from.AddDate(0, 0, window.Days-1).Year() > 9999 {
+		return nil, ErrInvalidCommand
+	}
+	var result json.RawMessage
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		scope := SeriesScope{WorkspaceID: w, SeriesID: in.Object}
+		err := tx.QueryRow(ctx, `SELECT i.owner_id FROM calendar_items i JOIN projects p ON p.workspace_id=i.workspace_id AND p.id=i.project_id AND NOT p.archived
+ JOIN actors a ON a.workspace_id=i.workspace_id AND a.id=i.owner_id AND a.role='owner' AND NOT a.disabled
+ WHERE i.workspace_id=$1 AND i.project_id=$2 AND i.id=$3 AND NOT i.archived AND i.kind='recurring_task' FOR UPDATE OF i FOR SHARE OF p,a`, w, in.Project, in.Object).Scan(&scope.OwnerID)
+		if err != nil {
+			return err
+		}
+		q := New(tx)
+		item, err := q.LockSeries(ctx, LockSeriesParams{WorkspaceID: w, OwnerID: scope.OwnerID, ID: in.Object})
+		if err != nil {
+			return err
+		}
+		rows, err := scope.agenda(ctx, q, item, from, window.Days)
+		if err != nil {
+			return err
+		}
+		slots := make([]map[string]any, 0, len(rows))
+		for _, r := range rows {
+			slots = append(slots, projectSlot(r))
+		}
+		result, err = json.Marshal(map[string]any{"series": item.ID, "row_version": item.RowVersion, "zone": item.TimeZone, "all_day": item.AllDay, "occurrences": slots})
+		return err
+	})
+	return result, err
 }

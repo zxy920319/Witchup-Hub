@@ -292,6 +292,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		private := uuid.New()
 		exec(`INSERT INTO calendar_items(workspace_id,owner_id,id,kind,title,time_zone,local_start,all_day) SELECT workspace_id,owner_id,$2,kind,title,time_zone,local_start,all_day FROM calendar_items WHERE id=$1`, id, private)
+		window := remote.Request{Kind: "occurrences", Object: private, Task: json.RawMessage(`{"From":"2030-07-12","Days":2}`)}
+		send("manage", reader, window, 403)
+		send("manage", key, window, 404)
 		read.Object = private
 		if string(send("manage", key, read, 200).Context) != "[]" {
 			t.Fatal("private item")

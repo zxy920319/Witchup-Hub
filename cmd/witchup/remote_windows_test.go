@@ -200,7 +200,62 @@ func TestRemoteWindows(t *testing.T) {
 	}
 	body, err = json.Marshal(remote.Request{Kind: "calendar", Key: uuid.New()})
 	must(err)
-	call(string(body), "403", "manage")
+	call(string(body), "", "manage")
+	series := uuid.New()
+	manage := func(kind string, version int64, data any, key uuid.UUID, want string) json.RawMessage {
+		t.Helper()
+		task, e := json.Marshal(data)
+		must(e)
+		b, e := json.Marshal(remote.Request{Kind: kind, Object: series, Key: key, Version: version, Task: task})
+		must(e)
+		return call(string(b), want, "manage").Context
+	}
+	manage("create_entry", 0, map[string]string{"Kind": "recurring_task", "Title": "First reminder", "Zone": "Europe/London", "Start": "2030-07-12T10:00:00Z", "Recurrence": "FREQ=DAILY;COUNT=3"}, uuid.New(), "")
+	window := map[string]any{"From": "2030-07-12", "Days": 3}
+	if _, err := peer("manage", remote.Request{Kind: "occurrences", Object: series, Task: json.RawMessage(`{"From":"2030-07-12","Days":3}`)}); err == nil {
+		t.Fatal("unprivileged calendar read")
+	}
+	type slot struct {
+		ID            uuid.UUID
+		Version       int64 `json:"slot_version"`
+		Start, Status string
+	}
+	readSlots := func() []slot {
+		t.Helper()
+		var result struct{ Occurrences []slot }
+		must(json.Unmarshal(manage("occurrences", 0, window, uuid.New(), ""), &result))
+		if len(result.Occurrences) != 3 {
+			t.Fatal("missing slots")
+		}
+		return result.Occurrences
+	}
+	manage("occurrences", 0, map[string]any{"From": "2030-07-12", "Days": 367}, uuid.New(), "400")
+	slots := readSlots()
+	first := slots[0]
+	if first.ID == uuid.Nil || first.Version != 1 {
+		t.Fatal("invalid first slot")
+	}
+	reminder := map[string]any{"Due": "2030-07-12T08:30:00Z", "Occurrence": first.ID, "SlotVersion": first.Version}
+	k := uuid.New()
+	a := manage("create_reminder", 1, reminder, k, "")
+	if !bytes.Equal(a, manage("create_reminder", 1, reminder, k, "")) {
+		t.Fatal("reminder replay")
+	}
+	move := map[string]any{"Start": "2030-07-12T12:00:00Z", "Occurrence": first.ID, "SlotVersion": first.Version}
+	k = uuid.New()
+	a = manage("move_occurrence", 1, move, k, "")
+	if !bytes.Contains(a, []byte("previous_reminders_invalidated")) || !bytes.Equal(a, manage("move_occurrence", 1, move, k, "")) {
+		t.Fatal("move replay")
+	}
+	manage("move_occurrence", 1, move, uuid.New(), "409")
+	manage("create_reminder", 1, reminder, uuid.New(), "409")
+	for i, kind := range []string{"skip_occurrence", "complete_occurrence"} {
+		manage(kind, 1, map[string]any{"Occurrence": slots[i+1].ID, "SlotVersion": 1}, uuid.New(), "")
+	}
+	after := readSlots()
+	if after[0].ID != first.ID || after[0].Version != 2 || after[0].Start != "2030-07-12T12:00:00Z" || after[1].Status != "skipped" || after[2].Status != "completed" {
+		t.Fatal(after)
+	}
 	input := map[string]any{"ticket_id": data.Ticket}
 	invoke := func(action, want string) remote.Response {
 		t.Helper()
