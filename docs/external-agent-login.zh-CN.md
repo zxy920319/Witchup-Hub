@@ -32,3 +32,7 @@
 ## 旧版参考
 
 [桌面 CLI 与安装包说明](https://github.com/zxy920319/Witchup-Hub/blob/witchup-legacy-final/docs/external-agent-login.zh-CN.md) 保留在归档标签中。安装包的本地协议与 Go CLI 不通用。进行中的旧票继续在原系统核对，不以归档标签替代业务数据备份。
+
+## 新增子卡触发祖先重开
+
+仅限已获 plan:write 的 Agent。收到 409 时展示拟新增任务、父卡、Ancestors 中全部标题、ID、版本和原验收失效的影响。用户明确同意本次变更后，保持原会话、任务、object_id、request_id，补入 task.Reopen（ID 到版本的映射）、顶层 source（Preview 原值）和 summary（简短转述确认，不含隐私，最多 1024 字节）。变化后重新预览和确认。送达未知时先按子卡 object_id 查 history 的 reopen_confirmations，再按原键原文重试。记录来自 Agent 转述，不是独立本人身份验证，不授权其他敏感操作。

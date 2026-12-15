@@ -71,14 +71,39 @@ func testImportedFlow(t *testing.T, ctx context.Context, h *ownerServer, owner u
 	var actor uuid.UUID
 	must(h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", w).Scan(&actor))
 	newID := uuid.New()
-	raw, _ := json.Marshal(db.BoardEdit{ID: newID, Request: uuid.New(), Project: p, Parent: &groups[0], Move: true, Version: 1, Create: true, Title: "Additional work", Tags: []string{}})
-	r := httptest.NewRequest("POST", boardPath+"/edit", bytes.NewReader(raw))
-	r.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	h.board(rr, r, actor)
-	if rr.Code != 204 {
-		t.Fatal("reopen", rr.Code)
+	edit := db.BoardEdit{ID: newID, Request: uuid.New(), Project: p, Parent: &groups[0], Move: true, Version: 1, Create: true, Title: "Additional work", Tags: []string{}}
+	submit := func(want int) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, err := json.Marshal(edit)
+		must(err)
+		r := httptest.NewRequest("POST", boardPath+"/edit", bytes.NewReader(raw))
+		r.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		h.board(rr, r, actor)
+		if rr.Code != want {
+			t.Fatal("reopen", rr.Code, want)
+		}
+		return rr
 	}
+	preview := submit(409)
+	var impact db.ReopenRequired
+	must(json.Unmarshal(preview.Body.Bytes(), &impact))
+	if len(impact.Ancestors) != 3 {
+		t.Fatal("missing ancestors")
+	}
+	edit.Reopen = map[uuid.UUID]int64{}
+	for _, item := range impact.Ancestors {
+		edit.Reopen[item.ID] = item.Version
+	}
+	edit.Reopen[groups[0]]++
+	submit(409)
+	edit.Reopen[groups[0]]--
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE id=$1 OR (id=ANY($2) AND state<>'done')", newID, groups).Scan(&n))
+	if n != 0 {
+		t.Fatal("preview mutated board")
+	}
+	submit(204)
+	submit(204)
 	defer exec("DELETE FROM owner_captures WHERE id=$1", newID)
 	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE id=ANY($1) AND state='in_progress'", groups).Scan(&n))
 	if n != 3 {
@@ -128,6 +153,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			t.Fatalf("%s got %d want %d", op, rr.Code, want)
 		}
 		var out remote.Response
+		if want == 409 && rr.Body.Len() > 0 {
+			out.Context = rr.Body.Bytes()
+		}
 		if want == 200 && json.Unmarshal(rr.Body.Bytes(), &out) != nil {
 			t.Fatal("response")
 		}
@@ -579,7 +607,30 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			return r
 		}
 		old := check(true)
-		exec("UPDATE ticket_work SET state='in_progress',row_version=row_version+1 WHERE id=$1", parent)
+		forged, err := json.Marshal(db.BoardEdit{Title: "No self approval", Tags: []string{}, Parent: &parent, Move: true, Reopen: map[uuid.UUID]int64{parent: 2}})
+		must(err)
+		child := uuid.New()
+		request := remote.Request{Kind: "task", Object: child, Key: uuid.New(), Task: forged}
+		var preview db.ReopenRequired
+		must(json.Unmarshal(send("manage", token, request, 409).Context, &preview))
+		if preview.Preview == "" || len(preview.Ancestors) != 1 {
+			t.Fatal("missing preview")
+		}
+		request.Source = preview.Preview
+		send("manage", token, request, 400)
+		request.Summary = "用户确认新增并重开所列父任务"
+		changed := request
+		changed.Object = uuid.New()
+		send("manage", token, changed, 409)
+		send("manage", reader, request, 403)
+		result := send("manage", token, request, 200)
+		send("manage", token, request, 200)
+		history := send("history", reader, remote.Request{Object: child}, 200)
+		if bytes.Count(history.Context, []byte(request.Summary)) != 1 {
+			t.Fatal("missing or duplicate confirmation")
+		}
+		defer exec("DELETE FROM owner_captures WHERE id=$1", child)
+		send("manage", token, remote.Request{Kind: "task", Object: child, Key: uuid.New(), Version: result.Version, Task: json.RawMessage(`{"Title":"No self approval","Tags":[],"State":"cancelled"}`)}, 200)
 		check(false)
 		c := send("context", token, remote.Request{Ticket: parent}, 200)
 		send("complete", token, remote.Request{Ticket: parent, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "renewed decision"}, 200)

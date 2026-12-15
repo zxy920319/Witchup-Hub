@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "./pwa-language";
 import { draftKey, readSession } from "./board-drafts";
-import { type Card, url, labels } from "./board-client";
+import { confirmReopen, type Card, url, labels } from "./board-client";
 export function EditTicket({
   cards,
   creating,
@@ -215,18 +215,10 @@ export function EditTicket({
   }, []);
   async function submit() {
     if (busy) return;
-    if (
-      creating &&
-      !pending &&
-      cards.some((c) => c.ID === parent && c.State === "done") &&
-      !confirm(
-        t(
-          "Reopen the completed parent and completed ancestors?",
-          "新增子卡会将已完成父卡及祖先恢复为进行中，保留原决定。继续？",
-        ),
-      )
-    )
-      return;
+    const Reopen = creating && !pending && !archived && state !== "cancelled"
+      ? confirmReopen(cards, parent)
+      : undefined;
+    if (Reopen === null) return;
     const body =
       pending ||
       JSON.stringify({
@@ -258,6 +250,7 @@ export function EditTicket({
           Specs: refs,
           Dependencies: deps,
         },
+        Reopen,
         Create: creating,
         Archived: archived,
         Due: due,

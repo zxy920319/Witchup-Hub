@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/witchup/internal/remote"
@@ -13,6 +15,10 @@ import (
 func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := q.db.QueryRow(ctx, BoardView+`SELECT json_build_object(
+ 'reopen_confirmations',(SELECT coalesce(json_agg(json_build_object('session',cr.session_id,'actor',cr.actor_id,'at',cr.recorded_at,'decision',convert_from(cr.response,'UTF8')::json->'context')),'[]')
+ FROM command_receipts cr WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND cr.session_id IS NOT NULL
+ AND cr.operation='POST /remote/v1/manage/task/'||$4::uuid::text
+ AND convert_from(cr.response,'UTF8')::json->'context'->>'kind'='agent_relayed_confirmation'),
  'access_requests',(SELECT coalesce(json_agg(json_build_object('id',id,'action',action,'expires',expires_at,
  'decision',coalesce(decision,CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE 'pending' END))),'[]')
  FROM access_requests WHERE workspace_id=$1 AND project_id=$2 AND session_id=$3 AND id=$4),
@@ -49,6 +55,7 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 	}
 	var err error
 	var reply Reply
+	var audit json.RawMessage
 	advance := int64(1)
 	switch in.Kind {
 	case "create_project":
@@ -100,7 +107,43 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 			}
 			v = 1
 		}
-		reply, _, err = q.applyBoardEdit(ctx, w, e, false)
+		// A preview binds the proposed edit, session and exact ancestor versions.
+		// It is not proof of identity. The authorized planner attests to the
+		// user's decision and the immutable command receipt records attribution.
+		fingerprint := func(edit BoardEdit) (string, error) {
+			raw, err := json.Marshal(struct {
+				Session uuid.UUID
+				Edit    BoardEdit
+			}{s, edit})
+			if err != nil {
+				return "", err
+			}
+			digest, err := requestDigest(raw)
+			return fmt.Sprintf("chat-reopen:%x", digest), err
+		}
+		relay := false
+		if strings.HasPrefix(in.Source, "chat-reopen:") {
+			if !e.Create || !e.Move || e.Parent == nil || len(e.Reopen) == 0 || e.State == "cancelled" || (e.Archived != nil && *e.Archived) || e.Placement != nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 1024 {
+				return bad()
+			}
+			expected, ferr := fingerprint(e)
+			if ferr != nil || expected != in.Source {
+				return Reply{}, nil, pgx.ErrNoRows
+			}
+			relay = true
+		}
+		reply, _, err = q.applyBoardEdit(ctx, w, e, relay)
+		var impact *ReopenRequired
+		if errors.As(err, &impact) {
+			e.Reopen = map[uuid.UUID]int64{}
+			for _, item := range impact.Ancestors {
+				e.Reopen[item.ID] = item.Version
+			}
+			impact.Preview, _ = fingerprint(e)
+		}
+		if relay && err == nil {
+			audit, _ = json.Marshal(map[string]any{"kind": "agent_relayed_confirmation", "confirmation": in.Summary, "ancestors": e.Reopen, "parent": e.Parent, "child": id, "title": e.Title, "preview": in.Source})
+		}
 		if e.Placement != nil {
 			// Placement only changes presentation metadata.
 			advance = 0
@@ -150,6 +193,6 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 		return Reply{}, nil, err
 	}
 	reply.Status = 200
-	reply.Body, _ = json.Marshal(remote.Response{Session: s, State: in.Kind, Version: v + advance})
+	reply.Body, _ = json.Marshal(remote.Response{Session: s, State: in.Kind, Version: v + advance, Context: audit})
 	return reply, nil, nil
 }

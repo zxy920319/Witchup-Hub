@@ -89,6 +89,13 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			}
 			return q.ApplyBoardEdit(ctx, workspace, e)
 		})
+		var impact *db.ReopenRequired
+		if errors.As(err, &impact) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(impact)
+			return
+		}
 		var conflict db.MoveConflict
 		if errors.As(err, &conflict) {
 			http.Error(w, string(conflict), 422)

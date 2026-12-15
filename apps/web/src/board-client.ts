@@ -55,6 +55,29 @@ export type Card = {
   Commit: string;
   Progress: string;
 };
+export function confirmReopen(cards: Card[], parent?: string | null) {
+  const versions: Record<string, number> = {};
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const byID = new Map(cards.map((c) => [c.ID, c]));
+  while (parent && !seen.has(parent)) {
+    seen.add(parent);
+    const card = byID.get(parent);
+    if (!card) break;
+    if (card.State === "done") {
+      versions[card.ID] = card.Version;
+      names.push(card.Title + " · " + (card.Key || card.ID) + " v" + card.Version);
+    }
+    parent = card.Parent;
+  }
+  if (!names.length) return undefined;
+  const message = t(
+    "Adding this task reopens the following completed tasks. Their previous acceptance becomes historical. Continue?",
+    "新增任务会将以下已完成任务恢复为进行中。原验收将失效，历史记录保留。继续吗？",
+  );
+  return confirm([message, ...names].join("\n")) ? versions : null;
+}
+
 export const labels: Record<string, string> = {
   todo: t("To do", "待办"),
   backlog: t("Backlog", "待规划"),

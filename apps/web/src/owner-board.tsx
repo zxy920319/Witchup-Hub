@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { t, language } from "./pwa-language";
 import {
+  confirmReopen,
   type Card,
   type Project,
   url,
@@ -184,6 +185,7 @@ export function OwnerBoard({
     ID: string;
     Project: string;
     Title: string;
+    Reopen?: Record<string, number>;
     Parent?: string;
     Request?: string;
     Create?: boolean;
@@ -326,7 +328,10 @@ export function OwnerBoard({
   }
   async function save() {
     if (!ready || busy || !title.trim()) return;
+    const Reopen = pending.current ? undefined : confirmReopen(cards, scope);
+    if (Reopen === null) return;
     const data = pending.current ?? {
+      Reopen,
       ID: crypto.randomUUID(),
       Project: project,
       Title: title.trim(),
@@ -388,7 +393,7 @@ export function OwnerBoard({
         warn(
           t(
             "Check the project and title, then try again.",
-            "请检查项目与标题后重试。",
+            "请刷新并核对父卡状态、项目和标题后重试。",
           ),
         );
         return;
