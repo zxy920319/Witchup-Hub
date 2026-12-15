@@ -549,6 +549,47 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		send("complete", token, remote.Request{Ticket: parent, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "AI verified child results"}, 200)
 	}
+	t.Run("group dependency", func(t *testing.T) {
+		parent := groups[2]
+		id := uuid.New()
+		body, err := json.Marshal(db.BoardEdit{Title: "Depends on group", Description: "check", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"ok"}, Dependencies: []uuid.UUID{parent}}})
+		must(err)
+		send("manage", token, remote.Request{Kind: "task", Object: id, Key: uuid.New(), Task: body}, 200)
+		defer exec("DELETE FROM owner_captures WHERE id=$1", id)
+		check := func(ready bool) remote.Response {
+			t.Helper()
+			r := send("context", token, remote.Request{Ticket: id}, 200)
+			var data struct {
+				Ready        bool
+				Dependencies []map[string]any
+			}
+			must(json.Unmarshal(r.Context, &data))
+			if data.Ready != ready || len(data.Dependencies) != 1 {
+				t.Fatal("group readiness", data)
+			}
+			var expected any
+			if ready {
+				var decision string
+				must(h.store.Pool.QueryRow(ctx, "SELECT id::text FROM group_decisions WHERE ticket_id=$1 ORDER BY version DESC LIMIT 1", parent).Scan(&decision))
+				expected = decision
+			}
+			if data.Dependencies[0]["completion_id"] != expected {
+				t.Fatal("wrong decision", data)
+			}
+			return r
+		}
+		old := check(true)
+		exec("UPDATE ticket_work SET state='in_progress',row_version=row_version+1 WHERE id=$1", parent)
+		check(false)
+		c := send("context", token, remote.Request{Ticket: parent}, 200)
+		send("complete", token, remote.Request{Ticket: parent, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "renewed decision"}, 200)
+		now := check(true)
+		if *now.Snapshot == *old.Snapshot {
+			t.Fatal("stale snapshot")
+		}
+		send("claim", token, remote.Request{Ticket: id, Version: old.Version, Snapshot: *old.Snapshot, Key: uuid.New()}, 409)
+		send("claim", token, remote.Request{Ticket: id, Version: now.Version, Snapshot: *now.Snapshot, Key: uuid.New()}, 200)
+	})
 	var reviewer uuid.UUID
 	if err := h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", h.store.Workspace).Scan(&reviewer); err != nil {
 		t.Fatal(err)
