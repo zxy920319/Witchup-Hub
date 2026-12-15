@@ -628,7 +628,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		} else {
 			exec("UPDATE ticket_work SET row_version=row_version+1 WHERE id=$1", changed)
 		}
-		err = q.CloseGroups(ctx, target, before, uuid.New(), "stale", nil)
+		err = q.CloseGroups(ctx, target, before, uuid.New(), "stale", nil, nil)
 		must(tx.Rollback(ctx))
 		if err != pgx.ErrNoRows {
 			t.Fatalf("stale group closure: %v", err)

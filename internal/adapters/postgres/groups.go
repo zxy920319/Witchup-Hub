@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string) error {
+func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery) error {
 	if strings.TrimSpace(summary) == "" {
 		return ErrInvalidCommand
 	}
@@ -43,19 +43,27 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expect
 		Hidden     bool `json:"board_archive"`
 		Definition struct {
 			Acceptance []struct {
-				ID       string
-				Required bool
+				ID           string
+				Required     bool
+				Verification string
 			}
 		}
 	}
 	if err = json.Unmarshal(raw, &ticket); err != nil {
 		return err
 	}
-	if ticket.Archived || ticket.Hidden || ticket.Type != "general" || ticket.Gate != "work_completed" {
+	if ticket.Archived || ticket.Hidden {
+		return pgx.ErrNoRows
+	}
+	if ticket.Type == "code" && ticket.Gate == "merged" {
+		if delivery == nil || delivery.Repository <= 0 || delivery.BindingRevision == 0 || delivery.Snapshot != expected.SnapshotID.String() || delivery.Result == "" || len(delivery.Merges) == 0 {
+			return ErrInvalidCommand
+		}
+	} else if ticket.Type != "general" || ticket.Gate != "work_completed" || delivery != nil {
 		return pgx.ErrNoRows
 	}
 	for _, ac := range ticket.Definition.Acceptance {
-		if ac.Required && strings.TrimSpace(evidence[ac.ID]) == "" {
+		if ac.Required && (strings.TrimSpace(evidence[ac.ID]) == "" || delivery != nil && ac.Verification == "human") {
 			return pgx.ErrNoRows
 		}
 	}
@@ -89,7 +97,7 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expect
 	if current.SnapshotID != expected.SnapshotID || current.RowVersion != version {
 		return pgx.ErrNoRows
 	}
-	_, err = q.db.Exec(ctx, `INSERT INTO group_decisions(workspace_id,project_id,ticket_id,session_id,summary,evidence,children,version) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, a.WorkspaceID, a.ProjectID, a.ID, sid, summary, evidence, children, version+1)
+	_, err = q.db.Exec(ctx, `INSERT INTO group_decisions(workspace_id,project_id,ticket_id,session_id,summary,evidence,children,version,git) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, a.WorkspaceID, a.ProjectID, a.ID, sid, summary, evidence, children, version+1, delivery)
 	if err != nil {
 		return err
 	}
@@ -99,4 +107,54 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expect
 		return pgx.ErrNoRows
 	}
 	return err
+}
+
+// GroupCommits uses the same direct result identities as the closure snapshot.
+// Missing evidence on a code child cannot be supplied by the parent request.
+func (q *Queries) GroupCommits(ctx context.Context, t RemoteContextParams, repo int64, branch string) ([]string, error) {
+	rows, err := q.db.Query(ctx, BoardView+`
+ SELECT child.outcome,coalesce(ed.ticket->>'type',r.record->>'type',cap.task_type,'general'),
+ coalesce(g.git,er.payload::jsonb->'git')
+ FROM (`+parentResultRows+`) child
+ LEFT JOIN edits ed ON ed.ticket_id=child.child_id::uuid
+ LEFT JOIN owner_captures cap ON cap.workspace_id=$1 AND cap.project_id=$2 AND cap.id=child.child_id::uuid
+ LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=child.child_id
+ LEFT JOIN group_decisions g ON g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=child.child_id::uuid AND g.id::text=child.outcome
+ LEFT JOIN execution_results er ON er.workspace_id=$1 AND er.project_id=$2 AND er.id::text=child.outcome
+ ORDER BY child.child_id`, t.WorkspaceID, t.ProjectID, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var commits []string
+	for rows.Next() {
+		var outcome, kind string
+		var raw []byte
+		if err := rows.Scan(&outcome, &kind, &raw); err != nil {
+			return nil, err
+		}
+		if outcome == "" {
+			return nil, pgx.ErrNoRows
+		}
+		if outcome == "cancelled" || outcome == "closed_as_is" {
+			continue
+		}
+		if kind != "code" && len(raw) == 0 {
+			continue
+		}
+		var git VerifiedDelivery
+		if json.Unmarshal(raw, &git) != nil || git.Repository != repo || git.Target != branch || git.Result == "" {
+			return nil, pgx.ErrNoRows
+		}
+		var merges []struct {
+			Result string `json:"result"`
+		}
+		if json.Unmarshal(git.Merges, &merges) != nil || len(merges) == 0 || merges[len(merges)-1].Result != git.Result {
+			return nil, pgx.ErrNoRows
+		}
+		for _, merge := range merges {
+			commits = append(commits, merge.Result)
+		}
+	}
+	return commits, rows.Err()
 }

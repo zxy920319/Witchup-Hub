@@ -335,7 +335,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return db.Reply{}, nil, pgx.ErrNoRows
 		}
 		var delivery *db.VerifiedDelivery
-		if requirements.Ticket.Type == "code" && requirements.Leaf && action != "report" {
+		if requirements.Ticket.Type == "code" && (requirements.Leaf || action == "complete") && action != "report" {
 			delivery, err = s.codeGate(&check, ctx, q, target, requirements, action, in, sid)
 			if err != nil {
 				return db.Reply{}, nil, err
@@ -349,7 +349,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				if in.Execution != uuid.Nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 {
 					return db.Reply{}, nil, db.ErrInvalidCommand
 				}
-				err = q.CloseGroups(ctx, target, current, sid, in.Summary, in.Evidence)
+				err = q.CloseGroups(ctx, target, current, sid, in.Summary, in.Evidence, delivery)
 			} else {
 				err = q.CompleteRemote(ctx, target, current, sid, in.Execution, in.Summary, in.Evidence, delivery)
 			}

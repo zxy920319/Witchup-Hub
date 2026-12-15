@@ -202,6 +202,12 @@ func TestOwnerSessions(t *testing.T) {
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
 	testWorkspaceDrill(t, schema)
+	if _, err := provider.DownTo(ctx, 45); err == nil {
+		t.Fatal("lost group delivery")
+	}
+	// Clear only the disposable schema before exercising earlier migrations.
+	_, err = pool.Exec(ctx, "TRUNCATE group_decisions")
+	must(err)
 	// Clear only the disposable test schema so older rollback scenarios still run.
 	if _, err := provider.DownTo(ctx, 31); err == nil {
 		t.Fatal("lost records")
@@ -219,6 +225,9 @@ func TestOwnerSessions(t *testing.T) {
 	if _, err = provider.DownTo(ctx, 43); err == nil {
 		t.Fatal("lost device consent")
 	}
+	// A failed downgrade can still remove later migrations. Restore the board schema.
+	_, err = provider.Up(ctx)
+	must(err)
 	// Release only disposable fixture grants before older downgrade tests.
 	_, err = pool.Exec(ctx, `UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE id IN (SELECT grant_id FROM consent_projects) AND revoked_at IS NULL;
 	TRUNCATE consent_projects,device_consents`)

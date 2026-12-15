@@ -236,7 +236,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  ) END,
  (w.session_id IS NULL OR w.state IN ('done','cancelled')) AND coalesce(r.record->'assignee'->>'kind','') IN ('agent','owner'),
  COALESCE((r.record->>'archived')::boolean,false) OR coalesce(ed.ticket->>'board_archive'='true',false),
- coalesce(r.record->'attention'->>'summary',''),coalesce(res.payload->>'result_commit',done.record->'result'->>'result_commit',''),
+ coalesce(r.record->'attention'->>'summary',''),coalesce((SELECT git->>'Result' FROM group_decisions WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND version=w.row_version),res.payload->>'result_commit',done.record->'result'->>'result_commit',''),
  coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
  AND ex.state='active' ORDER BY pr.recorded_at DESC LIMIT 1),''),

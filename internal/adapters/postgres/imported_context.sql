@@ -25,7 +25,7 @@ WITH RECURSIVE edits AS (/*board_edits*/), board_links AS (/*board_links*/), lin
  CASE WHEN grp.is_group THEN CASE WHEN w.state='done' THEN coalesce(g.id::text,pa.id::text,cl.source_id) END
  ELSE coalesce(f.id::text,c.source_id) END END AS completion_id,
  CASE WHEN grp.is_group THEN g.summary ELSE coalesce(f.payload->>'summary',c.record->>'summary') END AS summary,
- CASE WHEN NOT grp.is_group THEN coalesce(f.payload->>'result_commit',c.record->'result'->>'result_commit') END AS result_commit
+ CASE WHEN grp.is_group THEN g.git->>'Result' ELSE coalesce(f.payload->>'result_commit',c.record->'result'->>'result_commit') END AS result_commit
  FROM cards a CROSS JOIN LATERAL json_array_elements_text(nullif((a.t->'definition'->'depends_on_ids')::text,'null')::json) v(id)
  LEFT JOIN ticket_work w ON w.workspace_id=$1 AND w.project_id=$2 AND w.id=v.id::uuid
  LEFT JOIN legacy_records dt ON dt.workspace_id=$1 AND dt.collection='tickets'
