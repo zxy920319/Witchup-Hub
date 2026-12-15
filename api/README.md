@@ -29,6 +29,16 @@ recorded_state preserves storage state. observation distinguishes expired_unsent
 unconfirmed (offered without device acknowledgement), approval_expired and
 observation_lost (offline or revoked during a nonterminal run).
 An expired offer or missing heartbeat cannot prove local termination.
+Migration 48 adds optional positive `sequence` per execution. Keep it
+monotonic across reconnects and reuse it with the event ID on retries.
+Once sequenced events arrive, unsequenced observations are history only.
+Older clients use device seconds. A same-second pause/run reversal without
+a matching pending control retains the confirmed state and sets
+`order_uncertain` until a clear update. An older event cannot clear a
+control. Timeline `disposition` records legacy, applied, ambiguous, late
+or terminal (reported after terminal state). Conflicting reuse of an
+event ID fails. Sequence ordering cannot resolve clock drift in legacy
+clients. Downgrade refuses to discard recorded ordering decisions.
 Migration 42 refuses rollback with agent runs to preserve session ownership.
 
 ## Project calendar over witchup manage

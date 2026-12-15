@@ -14,7 +14,8 @@ type Run = {
   revoked: boolean;
   online: boolean;
   observation?: string | null;
-  events: { state: string; at: number }[] | null;
+  order_uncertain?: boolean;
+  events: { state: string; at: number; disposition?: string; sequence?: number }[] | null;
 };
 const names: Record<string, string> = {
   expired_unsent: "未投递，已过期",
@@ -114,6 +115,7 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
             {r.observation === "observation_lost" && (
               <span> · {t("Last observed", "最后记录")} {label(r.state)}</span>
             )}{" "}
+            {r.order_uncertain && <p role="status">{t("Event order unclear. Showing the last confirmed state.", "事件顺序不明，保留最后确认状态。")}</p>}
             {new Date(r.created).toLocaleString()}
             <p>
               {t("Owner", "发起人")} {r.actor} · Vault {r.device} ·{" "}
@@ -181,6 +183,8 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
                 {r.events?.map((e, i) => (
                   <li key={i}>
                     {new Date(e.at * 1000).toLocaleString()} · {label(e.state)}
+                    {!!e.sequence && " · #" + e.sequence}
+                    {e.disposition && ["late","terminal","ambiguous"].includes(e.disposition) && t(" · History only", " · 仅记入历史")}
                   </li>
                 ))}
               </ol>

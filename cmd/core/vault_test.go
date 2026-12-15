@@ -120,7 +120,7 @@ func TestVaultPostgres(t *testing.T) {
 	call("dispatch", "", order, 400)
 	execID := request["id"].(string)
 	post := func(state string) vaultEvent {
-		return vaultEvent{uuid.New(), uuid.MustParse(execID), task, p, state, 1700000000}
+		return vaultEvent{uuid.New(), uuid.MustParse(execID), task, p, state, 1700000000, 0}
 	}
 	batch := []vaultEvent{post("requested"), post("once"), post("starting"), post("running")}
 	sync["events"] = batch
@@ -138,9 +138,38 @@ func TestVaultPostgres(t *testing.T) {
 	control("pause")
 	sync["events"] = []vaultEvent{post("paused")}
 	call(vaultPath+"sync", token, sync, 200)
+	verify := func(want string, uncertain bool) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.board(rec, httptest.NewRequest("GET", boardPath+"/vault/history/"+task.String(), nil), owner)
+		var runs []struct {
+			ID        uuid.UUID
+			State     string
+			Uncertain bool `json:"order_uncertain"`
+		}
+		must(json.Unmarshal(rec.Body.Bytes(), &runs))
+		for _, r := range runs {
+			if r.ID.String() == execID && r.State == want && r.Uncertain == uncertain {
+				return
+			}
+		}
+		t.Fatal(want, runs)
+	}
+	late := post("running")
+	late.At--
+	sync["events"] = []vaultEvent{late}
+	call(vaultPath+"sync", token, sync, 200)
+	verify("paused", false)
+	same := post("running")
+	sync["events"] = []vaultEvent{same, late}
+	for range 2 {
+		call(vaultPath+"sync", token, sync, 200)
+	}
+	verify("paused", true)
 	control("resume")
 	sync["events"] = []vaultEvent{post("running")}
 	call(vaultPath+"sync", token, sync, 200)
+	verify("running", false)
 	control("stop")
 	sync["events"] = []vaultEvent{post("residual")}
 	call(vaultPath+"sync", token, sync, 200)
@@ -156,15 +185,36 @@ func TestVaultPostgres(t *testing.T) {
 			t.Fatal("invalid timeline", w.Code, runs)
 		}
 	}
-	history("residual", 7)
+	history("residual", 9)
 	control("stop")
 	sync["events"] = []vaultEvent{post("stopped")}
 	call(vaultPath+"sync", token, sync, 200)
-	history("stopped", 8)
+	sync["events"] = []vaultEvent{post("running")}
+	call(vaultPath+"sync", token, sync, 200)
+	history("stopped", 11)
 	bad := post("finished")
 	bad.Task = uuid.New()
 	sync["events"] = []vaultEvent{bad}
 	call(vaultPath+"sync", token, sync, 409)
+	order.ID = uuid.New()
+	order.File = "README.md"
+	call("dispatch", "", order, 200)
+	execID = order.ID.String()
+	newer, older := post("paused"), post("running")
+	newer.Sequence = 2
+	older.Sequence = 1
+	older.At++
+	sync["events"] = []vaultEvent{newer, older}
+	call(vaultPath+"sync", token, sync, 200)
+	verify("paused", false)
+	older.Sequence = 3
+	sync["events"] = []vaultEvent{older}
+	call(vaultPath+"sync", token, sync, 409)
+	end := post("finished")
+	end.Sequence = 3
+	sync["events"] = []vaultEvent{end}
+	call(vaultPath+"sync", token, sync, 200)
+	verify("finished", false)
 	for _, state := range []string{"denied", "finished"} {
 		order.ID = uuid.New()
 		order.File = "README.md"
