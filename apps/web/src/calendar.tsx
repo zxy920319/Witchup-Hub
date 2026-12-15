@@ -1,5 +1,17 @@
 import { HubIcon } from "./hub-icon";
-import {clearBoardDrafts} from "./board-drafts";
+import "../../../cmd/core/session-drafts.js";
+declare global {
+  interface Window {
+    witchupDrafts: {
+      current(): string;
+      expire(id: string): void;
+      expired(): Promise<boolean>;
+      track(id: string, callback: () => void): void;
+      clear(id?: string): void;
+      calendar(id: string): string;
+    };
+  }
+}
 import "../../../cmd/core/hub.css";
 import "./calendar.css";
 import { HubRail } from "./hub-rail";
@@ -8,7 +20,7 @@ import { createRoot } from "react-dom/client";
 
 const installed = location.pathname === "/app/";
 if (installed) document.documentElement.classList.add("app-installed");
-const draftKey = "witchup-draft";
+
 type Session = { current: string; csrf: string };
 type Draft = { request?: string; project?: string; session: string; action: string; row: Entry };
 type Entry = {
@@ -438,14 +450,19 @@ function Calendar() {
     ? {}
     : { Authorization: "Bearer " + token };
   const unsynced = t("Unsynced draft", "未同步草稿");
+  const drafts = window.witchupDrafts;
+  const draftKey = drafts.calendar(session?.current || "");
   function discard() {
-    localStorage.removeItem(draftKey);
+    try { localStorage.removeItem(draftKey); } catch {}
     keep(null);
   }
-  async function endSession() {
-    clearBoardDrafts();
-    discard();
-    if ("caches" in window) await caches.delete("witchup-shell-v1");
+  async function endSession(confirmed = false) {
+    if (!confirmed && !(await drafts.expired())) {
+      warn(t("Access denied. Drafts kept.", "访问受限，草稿已保留。"));
+      return;
+    }
+    drafts.clear(session?.current || drafts.current());
+    try { await caches.delete("witchup-shell-v1"); } catch {}
     location.replace("/owner/");
   }
   useEffect(() => {
@@ -454,11 +471,6 @@ function Calendar() {
       navigator.serviceWorker
         .register("/app/sw.js")
         .catch(() => warn(t("Offline mode unavailable", "离线模式不可用")));
-    const channel =
-      "BroadcastChannel" in window
-        ? new BroadcastChannel("witchup-session")
-        : null;
-    if (channel) channel.onmessage = () => void endSession();
     let retry: number | undefined;
     let attempts = 0;
     const down = () => {
@@ -470,19 +482,33 @@ function Calendar() {
     async function connect() {
       try {
         const res = await fetch("/owner/sessions");
-        if (res.status === 401) return void endSession();
+        if (res.status === 401) return void endSession(true);
         if (!res.ok) throw Error();
         const active: Session = await res.json();
         if (lastSession && lastSession !== active.current)
           return location.reload();
         lastSession = active.current;
+        drafts.track(active.current, () => {
+          try { void caches.delete("witchup-shell-v1").catch(() => {}); } catch {}
+          location.replace("/owner/");
+        });
         identify(active);
-        const saved = localStorage.getItem(draftKey);
-        if (saved) {
-          const pending: Draft = JSON.parse(saved);
-          if (pending.session === active.current) keep(pending);
-          else discard();
-        }
+        try {
+          const key = drafts.calendar(active.current);
+          let saved = localStorage.getItem(key);
+          if (!saved) {
+            const old = localStorage.getItem("witchup-draft");
+            if (old && JSON.parse(old)?.session === active.current) {
+              localStorage.setItem(key, old);
+              localStorage.removeItem("witchup-draft");
+              saved = old;
+            }
+          }
+          if (saved) {
+            const pending: Draft = JSON.parse(saved);
+            if (pending.session === active.current) keep(pending);
+          }
+        } catch { warn(t("Draft storage unavailable", "草稿存储不可用")); }
         attempts = 0;
         disconnect(false);
         refresh((n) => n + 1);
@@ -498,7 +524,7 @@ function Calendar() {
     if (navigator.onLine) void connect();
     return () => {
       clearTimeout(retry);
-      channel?.close();
+
       window.removeEventListener("offline", down);
       window.removeEventListener("online", online);
     };

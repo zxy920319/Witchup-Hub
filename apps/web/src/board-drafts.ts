@@ -25,14 +25,3 @@ export function creations(session: string, project: string) {
     return [];
   }
 }
-export function clearBoardDrafts() {
-  try {
-    for (const key of Object.keys(sessionStorage))
-      if (
-        key.startsWith(prefix) ||
-        key === "witchup-editor" ||
-        key === "witchup-board-draft"
-      )
-        sessionStorage.removeItem(key);
-  } catch {}
-}

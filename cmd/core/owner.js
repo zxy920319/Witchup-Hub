@@ -22,6 +22,12 @@ if (zh) {
 
 if (!login) account.querySelector('p').textContent = t('Tailscale verifies your account. Ending a session clears it. Reopening the app signs you in automatically.','当前由 Tailscale 验证身份。结束会话后，重新打开应用会自动登录。');
 
+const drafts = window.witchupDrafts;
+async function expired() {
+  drafts.clear();
+  signedOut();
+  try { await caches.delete('witchup-shell-v1'); } catch {}
+}
 function signedOut() {
   resetTrace();
   dismiss();
@@ -48,9 +54,10 @@ async function request(action, body, csrf) {
 
 async function load() {
   const response = await request('sessions');
-  if (response.status === 401) return signedOut();
+  if (response.status === 401) return expired();
   if (!response.ok) throw Error();
   const data = await response.json();
+  drafts.track(data.current, signedOut);
   sessions.replaceChildren();
   for (const session of data.sessions) {
     const current = session.id === data.current;
@@ -62,14 +69,14 @@ async function load() {
     const button = document.createElement('button');
     button.textContent = current ? t('Sign out','退出登录') : t('Revoke','撤销');
     button.onclick = () => run(async () => {
+      if (current && await drafts.hasDraft(session.id) &&
+          !confirm(t('Signing out deletes unsaved drafts and pending retries in this session. Sign out?', '退出将清除此会话的未提交草稿和待重试内容。确定退出？'))) return;
       const result = await request('revoke', {id: session.id}, data.csrf);
-      if (result.status === 401) return signedOut();
+      if (result.status === 401) return expired();
       if (!result.ok && result.status !== 404) throw Error();
-      if (current && data.calendar) {
-        localStorage.removeItem('witchup-draft');
-        sessionStorage.removeItem('witchup-board-draft');sessionStorage.removeItem('witchup-editor');
-        if ('caches' in window) await caches.delete('witchup-shell-v1');
-        if ('BroadcastChannel' in window) new BroadcastChannel('witchup-session').postMessage('logout');
+      drafts.clear(session.id);
+      if (current) {
+        try { await caches.delete('witchup-shell-v1'); } catch {}
       }
       if (current && !login) {
         signedOut();
@@ -83,7 +90,7 @@ async function load() {
     sessions.append(row);
   }
   const settings = await request('devices');
-  if (settings.status === 401) return signedOut();
+  if (settings.status === 401) return expired();
   if (!settings.ok) throw Error();
   renderDevices(await settings.json(),data.csrf);
   if (login) login.hidden = true;
@@ -231,7 +238,7 @@ function openSettings(action, heading, description, button, csrf, target) {
     saving = submit.disabled = cancel.disabled = true;
     try {
       const result = await request(action,body,csrf);
-      if (result.status === 401) return signedOut();
+      if (result.status === 401) return expired();
       if (!result.ok) throw Error();
       await load();
       dismiss();
@@ -362,7 +369,7 @@ function bindTrace(projects,csrf) {
     if (!project.value) { rows.textContent = t('No project available','暂无项目'); return; }
     const read = async body => {
       const result = await request('evidence',body,csrf);
-      if (result.status===401 && version===traceVersion) signedOut();
+      if (result.status===401 && version===traceVersion) expired();
       if (!result.ok) throw Error();
       return result.json();
     };

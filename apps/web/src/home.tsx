@@ -159,7 +159,8 @@ export function Home({
             Title: title.trim(),
           }),
         });
-        if (!pending && [400, 403, 401, 409].includes(res.status)) {
+        if (res.status === 401) return logout();
+        if (!pending && [400, 403, 409].includes(res.status)) {
           say(
             t("Check access, project and title.", "请检查权限、项目和标题。"),
           );

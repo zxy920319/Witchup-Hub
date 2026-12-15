@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 export async function testApp(browser, origin, password) {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     locale: "en-GB",
     ignoreHTTPSErrors: true,
     viewport: { width: 390, height: 844 },
     hasTouch: true,
   });
+  const page = await context.newPage();
   const app = origin + "/app/";
   page.setDefaultTimeout(9000);
   page.on("pageerror", (e) => console.error(e.message));
@@ -698,9 +699,50 @@ export async function testApp(browser, origin, password) {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
+  const id = await page.evaluate(() => {
+    const id = window.witchupDrafts.current();
+    sessionStorage.setItem("witchup-draft::" + id + ":project:edit:1", "pending");
+    sessionStorage.setItem("wu-recent:" + id, "recent");
+    sessionStorage.setItem("witchup-draft::other:project:create:2", "keep");
+    localStorage.setItem("witchup-calendar:other", "keep");
+    sessionStorage.setItem("unrelated", "keep");
+    return id;
+  });
+  assert.ok(id);
   await page.getByText("Account & sign out").click();
-  await button("Sign out").click();
+  const sibling = await page.context().newPage();
+  await sibling.goto(origin + "/owner/");
+  await sibling.getByText("Open board").waitFor();
+  await sibling.evaluate(id => sessionStorage.setItem("witchup-draft::" + id + ":project:quick:", "draft"), id);
+  assert.ok(await page.evaluate(async () => {
+    const drafts = window.witchupDrafts;
+    return !(await drafts.hasDraft("absent"));
+  }));
+  const signOut = async accept => {
+    const dialog = page.waitForEvent("dialog");
+    const click = button("Sign out").click();
+    const prompt = await dialog;
+    assert.match(prompt.message(), /pending retries/);
+    if (accept) await prompt.accept();
+    else await prompt.dismiss();
+    await click;
+  };
+  await signOut(false);
+  assert.equal(await page.evaluate(id => sessionStorage.getItem("witchup-draft::" + id + ":project:edit:1"),id),"pending");
+  assert.ok(await page.evaluate(id => localStorage.getItem("witchup-calendar:" + id),id));
+  await signOut(true);
   await page.getByLabel("Owner password").waitFor();
+  await sibling.getByLabel("Owner password").waitFor();
+  assert.equal(await sibling.evaluate(id => sessionStorage.getItem("witchup-draft::" + id + ":project:quick:"),id),null);
+  await sibling.close();
+  assert.deepEqual(await page.evaluate(id => [
+    sessionStorage.getItem("witchup-draft::" + id + ":project:edit:1"),
+    sessionStorage.getItem("wu-recent:" + id),
+    localStorage.getItem("witchup-calendar:" + id),
+    sessionStorage.getItem("witchup-draft::other:project:create:2"),
+    localStorage.getItem("witchup-calendar:other"),
+    sessionStorage.getItem("unrelated"),
+  ],id), [null,null,null,"keep","keep","keep"]);
   assert.equal(
     await page.evaluate(async () => (await fetch("/app/board")).status),
     401,
@@ -713,7 +755,7 @@ export async function testApp(browser, origin, password) {
     await page.evaluate(() => caches.has("witchup-shell-v1")),
     false,
   );
-  await page.close();
+  await context.close();
 }
 
 async function responsiveBoard(page, app) {
