@@ -102,6 +102,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		case err != nil:
 			w.WriteHeader(503)
 		default:
+			boardCommitted()
 			w.WriteHeader(204)
 		}
 		return
@@ -149,6 +150,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		} else if !accepted {
 			w.WriteHeader(409)
 		} else {
+			boardCommitted()
 			w.WriteHeader(204)
 		}
 		return

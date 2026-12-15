@@ -138,6 +138,7 @@ func run(ctx context.Context, addr string) error {
 			messengerCtx, cancelMessenger := context.WithCancel(ctx)
 			defer cancelMessenger()
 			go owner.runMessenger(messengerCtx)
+			go forwardBoards(messengerCtx)
 		}
 		if v := os.Getenv("WITCHUP_SYNC_PROJECT"); v != "" {
 			id, err := uuid.Parse(v)

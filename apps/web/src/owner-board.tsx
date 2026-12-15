@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {followChanges,type Cursors} from "./live";
 import { HubIcon } from "./hub-icon";
 import "./owner-board.css";
 import { ResultReviews } from "./result-reviews";
@@ -177,6 +178,7 @@ export function OwnerBoard({
   const [notice, notify] = useState("");
   const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
+  const cursor = useRef<Cursors | undefined>(undefined);
   const [revision, reload] = useState(0);
   const pending = useRef<{
     ID: string;
@@ -565,10 +567,13 @@ export function OwnerBoard({
       readError
     )
       return;
+    const stop=followChanges(cursor,(old,next)=>{
+      if(old.board!==next.board && !dragging.current)reload(v=>v+1);
+    });
     const id = setInterval(() => {
       if (!document.hidden) reload((v) => v + 1);
     }, 60000);
-    return () => clearInterval(id);
+    return () => {stop();clearInterval(id)};
   }, [
     project,
     offline,
