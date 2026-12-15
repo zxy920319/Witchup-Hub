@@ -130,7 +130,8 @@ func single(r *http.Request, name, want string) bool {
 }
 
 func (s *ownerServer) trusted(r *http.Request) bool {
-	if r.Host != s.host || r.URL.IsAbs() || r.URL.RawQuery != "" {
+	allowQuery := r.Method == "GET" && (strings.HasPrefix(r.URL.Path, memoryPrefix+"documents/") || strings.HasPrefix(r.URL.Path, memoryPrefix+"chunks/"))
+	if r.Host != s.host || r.URL.IsAbs() || (r.URL.RawQuery != "" && !allowQuery) {
 		return false
 	}
 	if len(r.Header.Values("Origin")) != 0 || (r.Method != "GET" && r.URL.Path != "/hooks/github" && !vaultNative(r.URL.Path)) {
@@ -241,6 +242,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.tailnet != nil && !s.tailnet.allows(r) {
 		w.WriteHeader(403)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, memoryPrefix) {
+		s.memoryAPI(w, r)
 		return
 	}
 	if r.URL.Path == "/hooks/github" {

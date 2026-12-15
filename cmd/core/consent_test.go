@@ -137,6 +137,7 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 		return id
 	}
 	verifyMemory(p1, true)
+	testMemoryAPI(t, h, p1, p2, b.Memory[p1])
 	grant2 := verifyMemory(p2, true)
 	if _, err := h.store.Pool.Exec(ctx, "UPDATE projects SET archived=true WHERE workspace_id=$1 AND id=$2", w, p2); err != nil {
 		t.Fatal(err)
