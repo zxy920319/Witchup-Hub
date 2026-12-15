@@ -379,8 +379,8 @@ export function OwnerBoard({
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
         body: JSON.stringify(data),
       });
-      if (res.status === 401) return logout();
-      if (res.status === 403) {
+      if (res.status === 401) logout();
+      if (res.status === 401 || res.status === 403) {
         if (!retry) pending.current = null;
         warn(
           t(

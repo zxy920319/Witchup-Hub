@@ -58,6 +58,12 @@ if (typeof window !== "undefined") window.witchupDrafts = (() => {
   };
   return {
     calendar, clear,
+    async expired() {
+      try {
+        const res = await fetch("/owner/sessions", {cache: "no-store", redirect: "error"});
+        return res.status === 401;
+      } catch { return false; }
+    },
     expire(id) {
       const current = active === id;
       clear(id);

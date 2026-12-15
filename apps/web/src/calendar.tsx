@@ -5,6 +5,7 @@ declare global {
     witchupDrafts: {
       current(): string;
       expire(id: string): void;
+      expired(): Promise<boolean>;
       track(id: string, callback: () => void): void;
       clear(id?: string): void;
       calendar(id: string): string;
@@ -455,7 +456,11 @@ function Calendar() {
     try { localStorage.removeItem(draftKey); } catch {}
     keep(null);
   }
-  async function endSession() {
+  async function endSession(confirmed = false) {
+    if (!confirmed && !(await drafts.expired())) {
+      warn(t("Access denied. Drafts kept.", "访问受限，草稿已保留。"));
+      return;
+    }
     drafts.clear(session?.current || drafts.current());
     try { await caches.delete("witchup-shell-v1"); } catch {}
     location.replace("/owner/");
@@ -477,7 +482,7 @@ function Calendar() {
     async function connect() {
       try {
         const res = await fetch("/owner/sessions");
-        if (res.status === 401) return void endSession();
+        if (res.status === 401) return void endSession(true);
         if (!res.ok) throw Error();
         const active: Session = await res.json();
         if (lastSession && lastSession !== active.current)

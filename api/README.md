@@ -165,7 +165,7 @@ persistent storage or production writes are included.
 
 ## Browser session drafts
 
-Signing out from Account prompts only when the current session has a detected draft or pending retry. Cancel keeps the session and drafts. Account checks this tab and shared calendar storage, and waits up to 250 ms for other live Witchup tabs via BroadcastChannel. Sleeping or disconnected tabs may miss this check. Expiry and revocation clear matching drafts and recent visits without prompting when detected. Browser storage restrictions can prevent detection and removal. Session keys isolate other sessions. The PWA migrates the former shared calendar draft only when its session matches.
+Signing out from Account prompts only when the current session has a detected draft or pending retry. Cancel keeps the session and drafts. Account checks this tab and shared calendar storage, and waits up to 250 ms for other live Witchup tabs via BroadcastChannel. Sleeping or disconnected tabs may miss this check. A denied save alone does not prove expiry. Confirmed expiry and revocation clear matching drafts and recent visits without prompting when detected. Browser storage restrictions can prevent detection and removal. Session keys isolate other sessions. The PWA migrates the former shared calendar draft only when its session matches.
 
 ## Attachments, drafts and recovery (WU-015, CORE-05)
 
