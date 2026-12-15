@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -44,13 +46,71 @@ func memoryPassage(v *db.MemoryView, c knowledge.Chunk) memoryResult {
 
 type memoryRequest struct {
 	kind, id, snapshot string
+	query              string
+	types              []string
+	limit              int
 	project            uuid.UUID
 	shared             bool
+}
+
+func parseMemoryPost(r *http.Request, kind string) (memoryRequest, bool) {
+	req := memoryRequest{kind: kind, shared: true, limit: 10}
+	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
+		return req, false
+	}
+	var project string
+	fields := map[string]any{"project_id": &project, "include_shared": &req.shared, "query": &req.query, "types": &req.types, "limit": &req.limit}
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return req, false
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		name, ok := key.(string)
+		var raw json.RawMessage
+		if err != nil || !ok || fields[name] == nil || dec.Decode(&raw) != nil || string(raw) == "null" || json.Unmarshal(raw, fields[name]) != nil {
+			return req, false
+		}
+		delete(fields, name)
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') || dec.Decode(new(any)) != io.EOF {
+		return req, false
+	}
+	seen := map[string]bool{}
+	if req.types != nil && len(req.types) == 0 {
+		return req, false
+	}
+	for _, typ := range req.types {
+		if typ == "" || seen[typ] {
+			return req, false
+		}
+		seen[typ] = true
+	}
+	id, err := uuid.Parse(project)
+	req.project = id
+	return req, err == nil && id != uuid.Nil && strings.EqualFold(id.String(), project) && req.query != "" && !strings.ContainsRune(req.query, 0) && req.limit >= 1 && req.limit <= 50
+}
+
+func (req memoryRequest) allowed(v *db.MemoryView) []string {
+	types := map[string]bool{}
+	for _, typ := range req.types {
+		types[typ] = true
+	}
+	var ids []string
+	for id, d := range v.Documents {
+		if len(types) == 0 || types[d.Type] {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 func parseMemory(r *http.Request) (memoryRequest, bool) {
 	var req memoryRequest
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, memoryPrefix), "/")
+	if r.Method == "POST" && len(parts) == 1 && parts[0] == "search" && r.URL.RawQuery == "" {
+		return parseMemoryPost(r, parts[0])
+	}
 	if r.Method != "GET" || len(parts) < 2 || parts[1] == "" {
 		return req, false
 	}
@@ -145,6 +205,18 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out = memoryResult{"project_id": v.Project.ID, "spaces": append([]string{}, v.Project.Spaces...), "includes": includes}
+	case "search":
+		var chunks []knowledge.Chunk
+		chunks, err = q.SearchMemory(ctx, v.Workspace, v.Snapshot, req.allowed(v), req.query, req.limit)
+		hits := make([]memoryResult, 0, len(chunks))
+		for _, c := range chunks {
+			hit := memoryPassage(v, c)
+			delete(hit, "text")
+			excerpt := []rune(c.Text)
+			hit["excerpt"] = string(excerpt[:min(240, len(excerpt))])
+			hits = append(hits, hit)
+		}
+		out = memoryResult{"hits": hits, "mode": db.MemoryMode}
 	case "documents":
 		var d knowledge.Document
 		d, err = q.MemoryDocument(ctx, v, req.id)
@@ -169,7 +241,7 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.kind != "projects" {
-		if req.snapshot != v.Snapshot.String() {
+		if req.snapshot != "" && req.snapshot != v.Snapshot.String() {
 			memoryError(w, 409)
 			return
 		}

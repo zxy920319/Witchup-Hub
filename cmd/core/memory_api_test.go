@@ -37,6 +37,24 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		}
 		return out
 	}
+	post := func(route, body string, want int) memoryResult {
+		t.Helper()
+		req := httptest.NewRequest("POST", memoryPrefix+route, strings.NewReader(body))
+		req.Host = "core.test"
+		req.TLS = &tls.ConnectionState{}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Origin", h.origin)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var result memoryResult
+		if rec.Code != want || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
+			t.Fatalf("%s: %d want %d", route, rec.Code, want)
+		}
+		return result
+	}
+	search := "{\"project_id\":\"" + p.String() + "\",\"query\":\"Shared\""
+	post("search", search+"}", 503)
 	spaces := "projects/" + p.String() + "/spaces"
 	get(spaces, 503)
 	a := strings.Repeat("a", 40)
@@ -87,6 +105,19 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 	out := get(path+query+id.String(), 200)
 	if out["markdown"] != shared.Markdown || out["commit"] != a || out["origin"].(map[string]any)["space_id"] != "demo" {
 		t.Fatal(out)
+	}
+	for _, bad := range []string{`"limit":51`, `"limit":null`, `"types":[]`, `"types":["spec","spec"]`, `"spaces":[]`, `"query":"other"`} {
+		post("search", search+","+bad+"}", 400)
+	}
+	for _, filter := range []string{`"types":["project"]`, `"include_shared":false`} {
+		if len(post("search", search+","+filter+"}", 200)["hits"].([]any)) != 0 {
+			t.Fatal(filter)
+		}
+	}
+	res := post("search", search+`,"types":["spec"],"limit":1}`, 200)
+	hits := res["hits"].([]any)
+	if res["mode"] != "lexical" || res["snapshot"] != id.String() || len(hits) != 1 || hits[0].(map[string]any)["excerpt"] != shared.Body {
+		t.Fatal(res)
 	}
 	chunk := "chunks/" + knowledge.SplitDocument(shared)[0].ID
 	get(chunk+query+"old&include_shared=false", 404)
