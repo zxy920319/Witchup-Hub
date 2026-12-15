@@ -1,3 +1,4 @@
+import { HubIcon } from "./hub-icon";
 import {clearBoardDrafts} from "./board-drafts";
 import "../../../cmd/core/hub.css";
 import "./calendar.css";
@@ -127,7 +128,7 @@ function Editor({
             {r.Version ? t("Edit", "编辑") : t("New entry", "新建日程")}
           </h2>
           <button type="button" onClick={close} aria-label={t("Close", "关闭")}>
-            ×
+            <HubIcon name="X" />
           </button>
         </header>
         {!r.Version && (
@@ -746,7 +747,7 @@ function Calendar() {
           <h1>{t("Calendar", "日历")}</h1>
         </div>
         <button className="primary" onClick={() => editor(fresh(day))}>
-          ＋ {t("New entry", "新建日程")}
+          <HubIcon name="Plus" /> {t("New entry", "新建日程")}
         </button>
       </header>
       {installed && (
@@ -827,7 +828,7 @@ function Calendar() {
           aria-label={t("Previous", "上一页")}
           onClick={() => navigate(-1)}
         >
-          ‹
+          <HubIcon name="ChevronLeft" />
         </button>
         <h2>
           {label(day, {
@@ -837,7 +838,7 @@ function Calendar() {
           })}
         </h2>
         <button aria-label={t("Next", "下一页")} onClick={() => navigate(1)}>
-          ›
+          <HubIcon name="ChevronRight" />
         </button>
         <button
           aria-label={t("Refresh", "刷新")}
@@ -846,7 +847,7 @@ function Calendar() {
             refresh((n) => n + 1);
           }}
         >
-          ↻
+          <HubIcon name="RefreshCw" />
         </button>
       </header>
       {!edit && error && <p role="alert">{error}</p>}
@@ -893,7 +894,7 @@ function Calendar() {
                           day: "numeric",
                           month: "short",
                         })}{" "}
-                        ＋
+                        <HubIcon name="Plus" />
                       </button>
                     </h3>
                     {byDay[i].map(card)}

@@ -30,7 +30,7 @@ export async function testApp(browser, origin, password) {
   await page.getByText("Projects & documents").click();
   const panel = page.locator(".workspace-panel");
   await panel.getByText("Archive project").waitFor();
-  await panel.getByText("＋ New project").click();
+  await panel.getByRole("button", { name: "New project", exact: true }).click();
   await panel.getByLabel("Start with one sentence").fill("Sample project");
   assert.equal(await panel.getByLabel("Project key").inputValue(), "SP");
   assert.equal(
@@ -131,7 +131,7 @@ export async function testApp(browser, origin, password) {
       draftSource.includes("/pull/72") && draftSource.includes("&change="),
     );
     page.once("dialog", (d) => d.accept());
-    await panel.getByText("← Sample project").click();
+    await panel.getByRole("button", { name: "Sample project", exact: true }).click();
   }
   page.once("dialog", (d) => d.accept());
   await panel.getByText("Archive project").click();
@@ -148,13 +148,13 @@ export async function testApp(browser, origin, password) {
   await panel.getByLabel("Markdown source").fill("Keep evidence");
   await panel.getByText("Record revision").click();
   await panel.getByText(/Retrospectives · 1/).waitFor();
-  await panel.getByText("＋ Instructions", { exact: true }).click();
+  await panel.getByRole("button", { name: "Instructions", exact: true }).click();
   await panel.getByLabel("Markdown source").fill("Read requirements");
   await panel.getByLabel("Change note").fill("Initial");
   await panel.getByText("Publish version").click();
   await panel.getByText("Published text").waitFor();
-  await panel.getByText("← Home").click();
-  await panel.getByText("＋ Spec", { exact: true }).click();
+  await panel.getByRole("button", { name: "Home", exact: true }).click();
+  await panel.getByRole("button", { name: "Spec", exact: true }).click();
   await panel.getByLabel("Spec title").fill("Decision record");
   await panel.getByLabel("Markdown source").fill("# First revision");
   await panel.getByLabel("Change note").fill("Initial");

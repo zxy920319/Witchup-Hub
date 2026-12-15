@@ -1,3 +1,4 @@
+import { HubIcon } from "./hub-icon";
 import { ProjectRecords } from "./project-records";
 import { ProjectCharter } from "./project-charter";
 import { suggestProject } from "./project-setup";
@@ -299,7 +300,7 @@ export function WorkspacePanel({
           )}
           {projects.map((x) => (
             <option key={x.id} value={x.id}>
-              {x.archived ? "◌ " : ""}
+              {x.archived ? t("Archived · ", "已归档 · ") : ""}
               {x.category ? x.category + " · " : ""}
               {x.project_key} · {x.name}
             </option>
@@ -328,7 +329,7 @@ export function WorkspacePanel({
             mark(false);
           }}
         >
-          ＋ {t("New project", "新建项目")}
+          <HubIcon name="Plus" /> {t("New project", "新建项目")}
         </button>
         {p &&
           (!d ? (
@@ -867,7 +868,7 @@ export function WorkspacePanel({
                         }
                       }}
                     >
-                      {doc.archived ? "◌ " : ""}
+                      {doc.archived ? t("Archived · ", "已归档 · ") : ""}
                       {doc.title || "Instructions"} ·{" "}
                       {doc.published ? "v" + doc.published : t("Draft", "草稿")}
                     </button>
@@ -894,7 +895,7 @@ export function WorkspacePanel({
                             })
                           }
                         >
-                          ＋ {k === "spec" ? "Spec" : "Instructions"}
+                          <HubIcon name="Plus" /> {k === "spec" ? "Spec" : "Instructions"}
                         </button>
                       ))}
                 </>
@@ -902,7 +903,7 @@ export function WorkspacePanel({
             </>
           ) : (
             <>
-              <button onClick={() => choose()}>← {p.name}</button>
+              <button onClick={() => choose()}><HubIcon name="ArrowLeft" /> {p.name}</button>
               {d.kind !== "instruction" ? (
                 <label>
                   {d.kind === "retro"

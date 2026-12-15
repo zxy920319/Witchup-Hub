@@ -110,6 +110,8 @@ async function load() {
     current.setAttribute('aria-current','page');
     current.textContent = t('Account','账户');
     links.className = 'hub-rail';
+    const icons = document.querySelector('#rail-icons').content.children;
+    [home, board, link, current].forEach((a, i) => a.prepend(icons[i].cloneNode(true)));
     links.append(brand, home, board, link);
     account.classList.add('hub-shell');
     if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) account.querySelector('.account-content').append(install);
