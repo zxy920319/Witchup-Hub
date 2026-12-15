@@ -1,3 +1,4 @@
+import { HubIcon } from "./hub-icon";
 import { t } from "./pwa-language";
 import logo from "./assets/witchup.svg";
 
@@ -15,19 +16,19 @@ export function HubRail({
         witchup
       </strong>
       <a href="#home" aria-current={page === "home" ? "page" : undefined}>
-        {t("Home", "首页")}
+        <HubIcon name="House" />{t("Home", "首页")}
       </a>
       <a href={project ? "#board?project=" + project : "#board"}>
-        {t("Board", "看板")}
+        <HubIcon name="Columns3" />{t("Board", "看板")}
       </a>
       <a
         href={project ? "#calendar?project=" + project : "#calendar"}
         aria-current={page === "calendar" ? "page" : undefined}
       >
-        {t("Calendar", "日历")}
+        <HubIcon name="CalendarDays" />{t("Calendar", "日历")}
       </a>
       <a className="hub-account" href="/owner/">
-        {t("Account & sign out", "账户")}
+        <HubIcon name="CircleUserRound" />{t("Account & sign out", "账户")}
       </a>
     </div>
   );

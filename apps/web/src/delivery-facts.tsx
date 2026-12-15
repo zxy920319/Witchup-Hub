@@ -1,3 +1,4 @@
+import { HubIcon } from "./hub-icon";
 import { useEffect, useState } from "react";
 import { t } from "./pwa-language";
 
@@ -150,7 +151,7 @@ export function DeliveryFacts({
             </p>
           )}
           {f.Kind === "rollback" && (
-            <p>↶ {rows.find((x) => x.ID === f.Reverts)?.URL}</p>
+            <p><HubIcon name="Undo2" /> {rows.find((x) => x.ID === f.Reverts)?.URL}</p>
           )}
           {f.SHA && (
             <p>

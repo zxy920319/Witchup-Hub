@@ -9,6 +9,20 @@ try {
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(4000);
+  async function checkRail(selector = ".hub-rail") {
+    const rail = page.locator(selector);
+    for (const [route, icon] of [
+      ["home", "house"],
+      ["board", "columns-3"],
+      ["calendar", "calendar-days"],
+    ]) {
+      const svg = rail.locator(`a[href*="#${route}"] svg.lucide-${icon}`);
+      await svg.waitFor();
+      assert.equal(await svg.getAttribute("stroke-width"), "1.75");
+      assert.equal(await svg.getAttribute("aria-hidden"), "true");
+      assert.equal((await svg.boundingBox()).width, 18);
+    }
+  }
   const projects = ["Witchup Hub", "Witchup Vault", "Home Assistant"].map(
     (Name, i) => ({ Name, ID: "11111111-1111-4111-8111-11111111111" + i }),
   );
@@ -113,6 +127,7 @@ try {
   await page.goto("https://fixture.invalid/app/");
   await page.getByText("检查日历同步").waitFor();
   await page.getByText("项目讨论").waitFor();
+  await checkRail();
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 840 });
     assert(
@@ -135,6 +150,7 @@ try {
   await page.waitForURL("**/#board?project=*&ticket=*");
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.locator(".project-board .rail").waitFor();
+  await checkRail(".project-board .rail");
   assert.equal(
     await page
       .locator(".project-board .rail")
@@ -191,6 +207,7 @@ try {
         document.documentElement.scrollWidth,
       ]);
       assert.equal(size[0], size[1], route + " " + size);
+      if (width === 1280) await checkRail();
       assert.equal(
         await page
           .locator(".hub-rail")
