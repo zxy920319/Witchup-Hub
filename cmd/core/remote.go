@@ -387,6 +387,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		body, err := json.Marshal(out)
 		return db.Reply{Status: 200, Body: body}, nil, err
 	})
+	var impact *db.ReopenRequired
+	if errors.As(err, &impact) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(impact)
+		return
+	}
 	switch {
 	case errors.Is(err, db.ErrInvalidCommand):
 		w.WriteHeader(400)

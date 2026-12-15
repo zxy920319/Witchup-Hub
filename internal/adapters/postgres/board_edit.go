@@ -56,7 +56,18 @@ type BoardPlan struct {
 	Specs, Dependencies               []uuid.UUID
 	Prepared                          bool
 }
+type ReopenImpact struct {
+	ID      uuid.UUID
+	Version int64
+	Title   string
+}
+type ReopenRequired struct{ Ancestors []ReopenImpact }
+
+func (*ReopenRequired) Error() string { return "owner confirmation required" }
+
 type BoardEdit struct {
+	Reopen map[uuid.UUID]int64 `json:",omitempty"`
+
 	Placement                    *Placement `json:",omitempty"`
 	Archived                     *bool      `json:",omitempty"`
 	Plan                         *BoardPlan `json:",omitempty"`
@@ -135,9 +146,45 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 			}
 		}
 		if e.Parent != nil {
-			if allowReopen && e.Create && e.State != "cancelled" && (e.Archived == nil || !*e.Archived) {
+			if e.Create && e.State != "cancelled" && (e.Archived == nil || !*e.Archived) {
+				// Lock the entire chain, including still-open ancestors, before comparing.
+				rows, err := q.db.Query(ctx, BoardView+`, chain AS (WITH RECURSIVE a(id) AS (
+ SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links JOIN a ON ticket_id=a.id)
+ SELECT id FROM a)
+ SELECT t.id,t.row_version,t.state,coalesce(ed.ticket->>'title',r.record->>'title',c.title,t.id::text)
+ FROM ticket_work t LEFT JOIN edits ed ON ed.ticket_id=t.id
+ LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(t.workspace_id,t.project_id,t.id)
+ LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id IN(SELECT id FROM chain)
+ ORDER BY t.id FOR UPDATE OF t`, w, e.Project, *e.Parent)
+				if err != nil {
+					return Reply{}, nil, err
+				}
+				var impact ReopenRequired
+				matched := true
+				for rows.Next() {
+					var item ReopenImpact
+					var state string
+					if err := rows.Scan(&item.ID, &item.Version, &state, &item.Title); err != nil {
+						rows.Close()
+						return Reply{}, nil, err
+					}
+					if state == "done" {
+						impact.Ancestors = append(impact.Ancestors, item)
+						matched = matched && e.Reopen[item.ID] == item.Version
+					}
+				}
+				if err := rows.Err(); err != nil {
+					return Reply{}, nil, err
+				}
+				if len(impact.Ancestors) > 0 && (!allowReopen || !matched || len(e.Reopen) != len(impact.Ancestors)) {
+					return Reply{}, nil, &impact
+				}
+				if len(impact.Ancestors) != len(e.Reopen) {
+					return Reply{}, nil, pgx.ErrNoRows
+				}
 				// All changes roll back if parent validation or creation fails.
-				_, err := q.db.Exec(ctx, BoardView+`, REOPEN AS (WITH RECURSIVE chain(id) AS (SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links JOIN chain ON ticket_id=chain.id) SELECT id FROM chain)
+				_, err = q.db.Exec(ctx, BoardView+`, REOPEN AS (WITH RECURSIVE chain(id) AS (SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links JOIN chain ON ticket_id=chain.id) SELECT id FROM chain)
  UPDATE ticket_work SET state='in_progress',row_version=row_version+1,session_id=NULL WHERE workspace_id=$1 AND project_id=$2 AND id IN(SELECT id FROM REOPEN) AND state='done'`, w, e.Project, *e.Parent)
 				if err != nil {
 					return Reply{}, nil, err

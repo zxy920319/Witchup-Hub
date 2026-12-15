@@ -84,6 +84,19 @@ func (p profile) callWithClient(client *http.Client, action string, in remote.Re
 	if res.Header.Get("Witchup-Version") != remote.Version {
 		return out, errors.New("incompatible Core version")
 	}
+	if res.StatusCode == 409 && action == "manage" && in.Kind == "task" {
+		var preview struct {
+			Ancestors []struct {
+				ID      uuid.UUID
+				Version int64
+				Title   string
+			}
+		}
+		if json.NewDecoder(io.LimitReader(res.Body, remote.ResponseLimit)).Decode(&preview) == nil && len(preview.Ancestors) > 0 {
+			raw, _ := json.Marshal(preview)
+			return out, fmt.Errorf("owner confirmation required before reopening, no task created: %s", raw)
+		}
+	}
 	if res.StatusCode != 200 {
 		return out, fmt.Errorf("Core returned HTTP %d", res.StatusCode)
 	}

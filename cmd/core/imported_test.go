@@ -71,14 +71,39 @@ func testImportedFlow(t *testing.T, ctx context.Context, h *ownerServer, owner u
 	var actor uuid.UUID
 	must(h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", w).Scan(&actor))
 	newID := uuid.New()
-	raw, _ := json.Marshal(db.BoardEdit{ID: newID, Request: uuid.New(), Project: p, Parent: &groups[0], Move: true, Version: 1, Create: true, Title: "Additional work", Tags: []string{}})
-	r := httptest.NewRequest("POST", boardPath+"/edit", bytes.NewReader(raw))
-	r.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-	h.board(rr, r, actor)
-	if rr.Code != 204 {
-		t.Fatal("reopen", rr.Code)
+	edit := db.BoardEdit{ID: newID, Request: uuid.New(), Project: p, Parent: &groups[0], Move: true, Version: 1, Create: true, Title: "Additional work", Tags: []string{}}
+	submit := func(want int) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, err := json.Marshal(edit)
+		must(err)
+		r := httptest.NewRequest("POST", boardPath+"/edit", bytes.NewReader(raw))
+		r.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		h.board(rr, r, actor)
+		if rr.Code != want {
+			t.Fatal("reopen", rr.Code, want)
+		}
+		return rr
 	}
+	preview := submit(409)
+	var impact db.ReopenRequired
+	must(json.Unmarshal(preview.Body.Bytes(), &impact))
+	if len(impact.Ancestors) != 3 {
+		t.Fatal("missing ancestors")
+	}
+	edit.Reopen = map[uuid.UUID]int64{}
+	for _, item := range impact.Ancestors {
+		edit.Reopen[item.ID] = item.Version
+	}
+	edit.Reopen[groups[0]]++
+	submit(409)
+	edit.Reopen[groups[0]]--
+	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE id=$1 OR (id=ANY($2) AND state<>'done')", newID, groups).Scan(&n))
+	if n != 0 {
+		t.Fatal("preview mutated board")
+	}
+	submit(204)
+	submit(204)
 	defer exec("DELETE FROM owner_captures WHERE id=$1", newID)
 	must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM ticket_work WHERE id=ANY($1) AND state='in_progress'", groups).Scan(&n))
 	if n != 3 {
@@ -579,6 +604,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			return r
 		}
 		old := check(true)
+		forged, err := json.Marshal(db.BoardEdit{Title: "No self approval", Tags: []string{}, Parent: &parent, Move: true, Reopen: map[uuid.UUID]int64{parent: 2}})
+		must(err)
+		send("manage", token, remote.Request{Kind: "task", Object: uuid.New(), Key: uuid.New(), Task: forged}, 409)
 		exec("UPDATE ticket_work SET state='in_progress',row_version=row_version+1 WHERE id=$1", parent)
 		check(false)
 		c := send("context", token, remote.Request{Ticket: parent}, 200)
