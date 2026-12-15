@@ -182,6 +182,14 @@ func TestPostgres(t *testing.T) {
 	current := CurrentRevisionParams{WorkspaceID: w, ProjectID: pid, ID: doc.ID}
 	got, err := q.CurrentRevision(ctx, current)
 	check(t, err)
+	published, err := q.PublishedInstructions(ctx, w, pid)
+	check(t, err)
+	if len(published) != 1 || published[0].Text != first.Body || published[0].Version != "1" || published[0].ProjectID != pid.String() {
+		t.Fatal("unpublished instructions")
+	}
+	if _, err := q.PublishedInstructions(ctx, other, pid); err == nil {
+		t.Fatal("foreign workspace")
+	}
 	if got.Body != first.Body {
 		t.Fatal("draft leaked")
 	}
