@@ -336,7 +336,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		err = q.db.QueryRow(ctx, BoardView+`
  SELECT (SELECT count(*) FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($3::uuid[]) AND kind='spec' AND published IS NOT NULL AND NOT archived)=cardinality($3)
  AND (SELECT count(*) FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($4::uuid[]) AND state<>'cancelled')=cardinality($4)
- AND NOT EXISTS(WITH RECURSIVE deps(id) AS (SELECT unnest($4::uuid[]) UNION SELECT json_array_elements_text(nullif(coalesce(e.ticket->'definition'->'depends_on_ids',r.record->'definition'->'depends_on_ids')::text,'null')::json)::uuid FROM deps d LEFT JOIN edits e ON e.ticket_id=d.id LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=d.id::text) SELECT FROM deps WHERE id=$5)
+ AND NOT ($5=ANY($4::uuid[]))
  AND (NOT $6 OR (EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='instruction' AND published IS NOT NULL AND NOT archived) AND ($7='general' OR EXISTS(SELECT FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2 AND binding_revision IS NOT NULL AND coalesce(nullif($9,''),integration_branch)<>$8))))`, w, e.Project, plan.Specs, plan.Dependencies, e.ID, plan.Prepared, kind, plan.WorkBranch, plan.TargetBranch).Scan(&valid)
 		if err != nil {
 			return Reply{}, nil, err
@@ -362,6 +362,29 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	}
 	if e.Move {
 		ticket["board_parent"], _ = json.Marshal(e.Parent)
+	}
+	// Every changed wait edge touches this ticket. Only reject cycles through
+	// it, so unrelated legacy cycles don't prevent repairs elsewhere.
+	if e.Move || e.Plan != nil {
+		var cycle bool
+		err = q.db.QueryRow(ctx, BoardView+`, edges(src,dst) AS (
+ SELECT parent_ticket_id,ticket_id FROM board_links WHERE NOT ($4 AND ticket_id=$3)
+ UNION ALL SELECT $5::uuid,$3::uuid WHERE $4 AND $5 IS NOT NULL
+ UNION ALL SELECT $3,json_array_elements_text(nullif(nullif($6::text,''),'null')::json)::uuid
+ UNION ALL SELECT t.id,json_array_elements_text(nullif(coalesce(ed.ticket->'definition'->'depends_on_ids',r.record->'definition'->'depends_on_ids')::text,'null')::json)::uuid
+ FROM ticket_work t LEFT JOIN edits ed ON ed.ticket_id=t.id
+ LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id<>$3
+ )
+ SELECT EXISTS(WITH RECURSIVE reachable(id) AS (
+ SELECT dst FROM edges WHERE src=$3 UNION SELECT dst FROM reachable JOIN edges ON src=id)
+ SELECT FROM reachable WHERE id=$3)`, w, e.Project, e.ID, e.Move, e.Parent, string(definition["depends_on_ids"])).Scan(&cycle)
+		if err != nil {
+			return Reply{}, nil, err
+		}
+		if cycle {
+			return Reply{}, nil, ErrInvalidCommand
+		}
 	}
 	if e.Rank != nil {
 		ticket["board_rank"], _ = json.Marshal(e.Rank)

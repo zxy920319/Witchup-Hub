@@ -491,6 +491,29 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				t.Fatalf("unexpected readback %+v", card)
 			}
 		}
+		t.Run("combined wait cycles", func(t *testing.T) {
+			x, y, i, j := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+			defer exec("DELETE FROM owner_captures WHERE id=ANY($1)", []uuid.UUID{x, y, i, j})
+			dep := func(id uuid.UUID) map[string]any {
+				return map[string]any{"Plan": map[string]any{"Type": "general", "Dependencies": []uuid.UUID{id}}}
+			}
+			write(x, 0, map[string]any{}, 200)
+			write(y, 0, map[string]any{}, 200)
+			bad := dep(x)
+			bad["Move"], bad["Parent"] = true, x
+			write(i, 0, bad, 400)
+			vi := write(i, 0, dep(y), 200)
+			write(i, vi, map[string]any{"Move": true, "Parent": y}, 400)
+			read(i, nil, vi, "todo", false)
+			vi = write(i, vi, map[string]any{"Move": true, "Parent": x}, 200)
+			vj := write(j, 0, map[string]any{"Move": true, "Parent": y}, 200)
+			write(j, vj, dep(x), 400)
+			read(j, &y, vj, "todo", false)
+			write(i, vi, dep(x), 400)
+			good := dep(i)
+			good["Move"], good["Parent"] = true, x
+			write(j, vj, good, 200)
+		})
 		vp := write(parent, 0, map[string]any{}, 200)
 		va := write(a, 0, map[string]any{"Move": true, "Parent": parent}, 200)
 		vb := write(b, 0, map[string]any{}, 200)
