@@ -45,12 +45,13 @@ func memoryPassage(v *db.MemoryView, c knowledge.Chunk) memoryResult {
 }
 
 type memoryRequest struct {
-	kind, id, snapshot string
-	query              string
-	types              []string
-	limit              int
-	project            uuid.UUID
-	shared             bool
+	kind, id, snapshot           string
+	query, repository, component string
+	budget                       int
+	types                        []string
+	limit                        int
+	project                      uuid.UUID
+	shared                       bool
 }
 
 func parseMemoryPost(r *http.Request, kind string) (memoryRequest, bool) {
@@ -60,6 +61,9 @@ func parseMemoryPost(r *http.Request, kind string) (memoryRequest, bool) {
 	}
 	var project string
 	fields := map[string]any{"project_id": &project, "include_shared": &req.shared, "query": &req.query, "types": &req.types, "limit": &req.limit}
+	if kind == "context" {
+		fields = map[string]any{"project_id": &project, "include_shared": &req.shared, "task": &req.query, "token_budget": &req.budget, "repository_id": &req.repository, "component_id": &req.component}
+	}
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return req, false
@@ -74,6 +78,9 @@ func parseMemoryPost(r *http.Request, kind string) (memoryRequest, bool) {
 		delete(fields, name)
 	}
 	if t, err := dec.Token(); err != nil || t != json.Delim('}') || dec.Decode(new(any)) != io.EOF {
+		return req, false
+	}
+	if kind == "context" && (req.budget < 1 || req.budget > 128000 || fields["repository_id"] == nil && req.repository == "" || fields["component_id"] == nil && req.component == "") {
 		return req, false
 	}
 	seen := map[string]bool{}
@@ -108,7 +115,7 @@ func (req memoryRequest) allowed(v *db.MemoryView) []string {
 func parseMemory(r *http.Request) (memoryRequest, bool) {
 	var req memoryRequest
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, memoryPrefix), "/")
-	if r.Method == "POST" && len(parts) == 1 && parts[0] == "search" && r.URL.RawQuery == "" {
+	if r.Method == "POST" && len(parts) == 1 && (parts[0] == "search" || parts[0] == "context") && r.URL.RawQuery == "" {
 		return parseMemoryPost(r, parts[0])
 	}
 	if r.Method != "GET" || len(parts) < 2 || parts[1] == "" {
@@ -205,6 +212,18 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out = memoryResult{"project_id": v.Project.ID, "spaces": append([]string{}, v.Project.Spaces...), "includes": includes}
+	case "context":
+		out, err = req.buildContext(ctx, q, v)
+		if errors.Is(err, knowledge.ErrInstructionConflict) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(409)
+			_ = json.NewEncoder(w).Encode(memoryResult{"code": "instruction_conflict", "message": "Conflicting published instructions"})
+			return
+		}
+		if errors.Is(err, errMemoryBudget) {
+			memoryError(w, 422)
+			return
+		}
 	case "search":
 		var chunks []knowledge.Chunk
 		chunks, err = q.SearchMemory(ctx, v.Workspace, v.Snapshot, req.allowed(v), req.query, req.limit)
