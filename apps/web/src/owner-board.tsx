@@ -757,6 +757,9 @@ export function OwnerBoard({
 
   const [destination, setDestination] = useState(0);
   const [anchor, setAnchor] = useState("");
+  const [defects, setDefects] = useState<Record<string, string[]>>({});
+  const [confirmed, setConfirmed] = useState(false);
+  const hasDefects = Object.keys(defects).length > 0;
   const [note, setNote] = useState("");
   const [requireNote, askNote] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -797,6 +800,8 @@ export function OwnerBoard({
   function openMove(c: Card, i: number, at: string, reason = "") {
     rejectMove(false);
     chooseMove(c);
+    setDefects({});
+    setConfirmed(false);
     setDestination(i);
     setAnchor(at);
     setNote("");
@@ -820,6 +825,7 @@ export function OwnerBoard({
       Anchor: id,
       After: where === "after",
       Note: message.trim(),
+      DefectOverrides: moving?.ID === source.ID && confirmed && hasDefects ? defects : undefined,
       Descendants: group?.versions,
     };
     lock(true);
@@ -841,6 +847,16 @@ export function OwnerBoard({
       });
       if (response.status === 401) return logout();
       if (response.status === 422) {
+        if (response.headers.get("content-type")?.includes("application/json")) {
+          const {Ticket, Reviews} = await response.json();
+          if (!dialog.current?.open) openMove(source, i, at);
+          setDefects(previous => ({...previous, [Ticket]: Reviews}));
+          setConfirmed(false);
+          askNote(true);
+          rejectMove(false);
+          explain(t("Unresolved defects block this move. An exception applies only to this move and leaves the defects open.", "前置成果仍有未复核的缺陷。本次例外仅对这次移动有效，缺陷将继续保留。"));
+          return;
+        }
         const code = (await response.text()).trim();
         const reasons: Record<string, string> = {
           archived: t(
@@ -872,8 +888,8 @@ export function OwnerBoard({
             "请先通过正式交付和合并检查，再完成该任务。",
           ),
           dependencies: t(
-            "Complete the prerequisites first.",
-            "仍有未完成的依赖，请先查看任务详情。",
+            "Check prerequisites for missing or outdated results.",
+            "依赖尚未完成或缺少有效成果，请先查看任务详情。",
           ),
           note: t(
             "Add the outcome or reason before continuing.",
@@ -1934,6 +1950,8 @@ export function OwnerBoard({
                 value={destination}
                 onChange={(e) => {
                   rejectMove(false);
+                  setDefects({});
+                  setConfirmed(false);
                   setDestination(Number(e.target.value));
                   setAnchor("");
                   askNote(false);
@@ -2000,11 +2018,29 @@ export function OwnerBoard({
             {destination === 2 &&
               laneOf(moving) !== 2 &&
               moving.Criteria?.map((v, n) => <p key={n}>· {v}</p>)}
+            {hasDefects && (
+              <fieldset>
+                <legend>{t("Affected dependencies", "受影响的依赖")}</legend>
+                {Object.entries(defects).map(([target, reviews]) => (
+                  <div key={target}>
+                    <strong>{byID.get(target)?.Title || target}</strong>
+                    {reviews.map(review => {
+                      const [id, seq] = review.split(":");
+                      return <p key={review}>{byID.get(id)?.Title || id} · {t("Review", "审查记录")} #{seq}</p>;
+                    })}
+                  </div>
+                ))}
+                <label>
+                  <input type="checkbox" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+                  {t("I confirm this one-time exception", "我确认本次例外推进")}
+                </label>
+              </fieldset>
+            )}
             {(requireNote ||
               (destination !== laneOf(moving) &&
                 (laneOf(moving) === 2 || destination === 2))) && (
               <label>
-                {destination === 2
+                {hasDefects ? t("Reason for this exception and outcome if closing", "例外理由（完成时请同时写明结果）") : destination === 2
                   ? t("Outcome / evidence", "完成结果或验收依据")
                   : t("Reason to reopen", "重开原因")}
                 <textarea
@@ -2029,7 +2065,7 @@ export function OwnerBoard({
               >
                 {moveRejected ? t("Close", "关闭") : t("Cancel", "取消")}
               </button>
-              <button className="primary" disabled={!movable || moveRejected}>
+              <button className="primary" disabled={!movable || moveRejected || (hasDefects && (!confirmed || !note.trim()))}>
                 {t("Confirm move", "确认移动")}
               </button>
             </footer>

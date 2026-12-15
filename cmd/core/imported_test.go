@@ -658,6 +658,50 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			t.Fatal("closure receipt version mismatch")
 		}
 	}
+	var reviewer uuid.UUID
+	must(h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", h.store.Workspace).Scan(&reviewer))
+	testMove := func(target uuid.UUID, defect bool) {
+		t.Helper()
+		tx, err := h.store.Pool.Begin(ctx)
+		must(err)
+		defer tx.Rollback(ctx)
+		place := &db.Placement{Lane: "in_progress", SourceLane: "todo"}
+		e := db.BoardEdit{ID: target, Project: p, Request: uuid.New(), Placement: place}
+		must(tx.QueryRow(ctx, "SELECT row_version FROM ticket_work WHERE id=$1", target).Scan(&e.Version))
+		must(tx.QueryRow(ctx, db.BoardView+`SELECT ARRAY(SELECT w.id FROM ticket_work w
+ LEFT JOIN edits ed ON ed.ticket_id=w.id
+ LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
+ LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)`+db.PositionJoin+`
+ WHERE w.workspace_id=$1 AND w.project_id=$2 AND `+db.BoardLane+`='in_progress' ORDER BY `+db.PositionOrder+`)`, h.store.Workspace, p).Scan(&place.Expected))
+		move := func() error {
+			_, _, err := db.New(tx).ArrangeOwnerCard(ctx, h.store.Workspace, reviewer, e)
+			return err
+		}
+		if !defect {
+			must(move())
+			return
+		}
+		conflict, ok := move().(*db.DefectConflict)
+		if !ok || conflict.Ticket != target || len(conflict.Reviews) != 1 {
+			t.Fatal("missing defect warning", conflict)
+		}
+		place.DefectOverrides = map[uuid.UUID][]string{target: conflict.Reviews}
+		if move() == nil {
+			t.Fatal("missing reason allowed")
+		}
+		place.Note = "Proceed with unaffected work"
+		place.DefectOverrides[target] = []string{"obsolete"}
+		if move() == nil {
+			t.Fatal("stale confirmation allowed")
+		}
+		place.DefectOverrides[target] = conflict.Reviews
+		must(move())
+		var note string
+		must(tx.QueryRow(ctx, "SELECT note FROM owner_board_moves WHERE ticket_id=$1 AND version=$2", target, e.Version+1).Scan(&note))
+		if !strings.Contains(note, place.Note) || !strings.Contains(note, conflict.Reviews[0]) {
+			t.Fatal("missing override audit")
+		}
+	}
 	t.Run("group dependency", func(t *testing.T) {
 		parent := groups[2]
 		id := uuid.New()
@@ -686,6 +730,13 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				t.Fatal("wrong decision", data)
 			}
 			return r
+		}
+		for i, k := range []string{"defect", "verified"} {
+			must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error {
+				return reviewResult(ctx, tx, h.store.Workspace, reviewer, panelCommand{ID: parent, Project: p, Key: uuid.NewString(), Kind: k, Note: "group " + k, Version: int64(i)})
+			}))
+			check(k == "verified")
+			testMove(id, k == "defect")
 		}
 		old := check(true)
 		forged, err := json.Marshal(db.BoardEdit{Title: "No self approval", Tags: []string{}, Parent: &parent, Move: true, Reopen: map[uuid.UUID]int64{parent: 2}})
@@ -758,10 +809,6 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			}
 		}
 	})
-	var reviewer uuid.UUID
-	if err := h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", h.store.Workspace).Scan(&reviewer); err != nil {
-		t.Fatal(err)
-	}
 	for i, k := range []string{"addition", "defect", "verified"} {
 		cmd := panelCommand{ID: ticket, Project: p, Key: uuid.NewString(), Kind: k, Note: "AC-1 " + k, Version: int64(i)}
 		for range 2 {
@@ -774,6 +821,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if json.Unmarshal(check.Context, &reqs) != nil || reqs.Ready == nil || *reqs.Ready != (k != "defect") {
 			t.Fatal("dependency review mismatch", k)
 		}
+		testMove(next, k == "defect")
 	}
 	tag, cleanErr := h.store.Pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='AC-1 addition'", p)
 	if cleanErr != nil || tag.RowsAffected() != 1 {

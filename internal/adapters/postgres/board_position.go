@@ -9,13 +9,14 @@ import (
 )
 
 type Placement struct {
-	Descendants map[uuid.UUID]int64 `json:",omitempty"`
-	Note        string              `json:",omitempty"`
-	Lane        string              `json:",omitempty"`
-	SourceLane  string              `json:",omitempty"`
-	Anchor      uuid.UUID
-	After       bool
-	Expected    []uuid.UUID
+	DefectOverrides map[uuid.UUID][]string `json:",omitempty"`
+	Descendants     map[uuid.UUID]int64    `json:",omitempty"`
+	Note            string                 `json:",omitempty"`
+	Lane            string                 `json:",omitempty"`
+	SourceLane      string                 `json:",omitempty"`
+	Anchor          uuid.UUID
+	After           bool
+	Expected        []uuid.UUID
 }
 
 const EffectiveRank = "coalesce(pos.position,(ed.ticket->>'board_rank')::bigint,0)"
@@ -154,6 +155,13 @@ func (q *Queries) ArrangeOwnerCard(ctx context.Context, w, actor uuid.UUID, e Bo
 	return Reply{Status: 204, ETag: e.Request.String()}, nil, err
 }
 
+type DefectConflict struct {
+	Ticket  uuid.UUID
+	Reviews []string
+}
+
+func (*DefectConflict) Error() string { return "unresolved dependency defects" }
+
 type MoveConflict string
 
 func (m MoveConflict) Error() string { return string(m) }
@@ -202,7 +210,7 @@ func (q *Queries) lockGroup(ctx context.Context, w uuid.UUID, e BoardEdit) ([]Bo
 func (q *Queries) ownerTransition(ctx context.Context, w, actor uuid.UUID, e BoardEdit, root uuid.UUID) error {
 	p := e.Placement
 	var state, kind, gate string
-	var assigned, group, archived, lockedParent, manual, missing, checks bool
+	var assigned, group, archived, lockedParent, manual, checks bool
 	err := q.db.QueryRow(ctx, BoardView+`
  SELECT w.state,coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),
  coalesce(ed.ticket->>'completion_gate',r.record->>'completion_gate',''),
@@ -216,14 +224,12 @@ func (q *Queries) ownerTransition(ctx context.Context, w, actor uuid.UUID, e Boa
  WHERE t.state IN ('done','cancelled') OR EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_archive'='true')
  OR EXISTS(SELECT FROM legacy_records WHERE workspace_id=$1 AND collection='tickets' AND source_id=t.id::text AND record->>'archived'='true')),
  EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+BoardStateVersion+`,w.state)),
- EXISTS(SELECT FROM json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json) d(id)
- WHERE NOT EXISTS(SELECT FROM ticket_work t WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id::text=d.id AND t.state='done')),
  EXISTS(SELECT FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json))
  OR EXISTS(SELECT FROM manual_reviews m WHERE m.workspace_id=$1 AND m.project_id=$2 AND m.ticket_id=w.id) OR coalesce(r.record->>'manual_acceptance'='true',false)
  FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id
  LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
- WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4`, w, e.Project, e.ID, e.Version).Scan(&state, &kind, &gate, &assigned, &group, &archived, &lockedParent, &manual, &missing, &checks)
+ WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4`, w, e.Project, e.ID, e.Version).Scan(&state, &kind, &gate, &assigned, &group, &archived, &lockedParent, &manual, &checks)
 	if err != nil {
 		return err
 	}
@@ -243,10 +249,23 @@ func (q *Queries) ownerTransition(ctx context.Context, w, actor uuid.UUID, e Boa
 		return MoveConflict("lifecycle")
 	case p.Lane == "done" && (gate == "merged" || kind != "general" && !(group && kind == "code" && gate == "work_completed")):
 		return MoveConflict("gate")
-	case missing && p.Lane != "todo":
-		return MoveConflict("dependencies")
 	case (state == "done" || p.Lane == "done" && checks) && note == "":
 		return MoveConflict("note")
+	}
+	if p.Lane != "todo" {
+		reviews, err := q.moveDependencies(ctx, w, e.Project, e.ID)
+		if err != nil {
+			return err
+		}
+		confirmed := p.DefectOverrides[e.ID]
+		if len(reviews) > 0 {
+			if note == "" || !slices.Equal(confirmed, reviews) {
+				return &DefectConflict{Ticket: e.ID, Reviews: reviews}
+			}
+			note = "Owner accepted unresolved dependency defects [" + strings.Join(reviews, ", ") + "] for this move only. " + note
+		} else if len(confirmed) > 0 {
+			return pgx.ErrNoRows
+		}
 	}
 	if root != uuid.Nil {
 		note = strings.TrimSpace("Owner closed via parent " + root.String() + "; no independent verification recorded. " + note)
@@ -260,4 +279,27 @@ func (q *Queries) ownerTransition(ctx context.Context, w, actor uuid.UUID, e Boa
 	}
 	_, err = q.db.Exec(ctx, "UPDATE ticket_work SET state=$4,row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, e.Project, e.ID, p.Lane)
 	return err
+}
+
+// Use the same evidence rows as LiveContext. Only an outstanding defect on
+// otherwise complete evidence can be acknowledged for an owner move.
+func (q *Queries) moveDependencies(ctx context.Context, w, p, id uuid.UUID) ([]string, error) {
+	var missing bool
+	var reviews []string
+	err := q.db.QueryRow(ctx, BoardView+`, cards AS (
+ SELECT 0 AS depth,coalesce(ed.ticket,r.record) AS t
+ FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id
+ LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
+ AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3
+ ), evidence_rows AS (`+dependencyEvidence+`)
+ SELECT EXISTS(SELECT FROM evidence_rows WHERE state IS DISTINCT FROM 'done' OR evidence IS NULL),
+ ARRAY(SELECT ticket_id||':'||defect::text FROM evidence_rows WHERE defect IS NOT NULL ORDER BY ticket_id)`, w, p, id).Scan(&missing, &reviews)
+	if err != nil {
+		return nil, err
+	}
+	if missing {
+		return nil, MoveConflict("dependencies")
+	}
+	return reviews, nil
 }

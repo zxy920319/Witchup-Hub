@@ -548,6 +548,21 @@ export async function testApp(browser, origin, password) {
     await page.reload();
     await destination(2).getByText(title, { exact:true }).waitFor();
   }
+  // Simulate the conflict response only. The real move follows cancellation.
+  await page.route("**/app/board/edit", route => route.fulfill({
+    status: 422, json: {Ticket:route.request().postDataJSON().ID,Reviews:["blocked:2"]},
+  }),{times:1});
+  await shipment.dragTo(destination(1),{targetPosition:{x:12,y:12}});
+  const exception = page.locator(".move-dialog");
+  await exception.getByText(/Review #2/).waitFor();
+  const confirmMove = exception.getByRole("button",{name:"Confirm move"});
+  assert.ok(await confirmMove.isDisabled());
+  await exception.getByRole("checkbox").check();
+  assert.ok(await confirmMove.isDisabled());
+  await exception.locator("textarea").fill("Independent work");
+  await exception.locator('button.primary:enabled').waitFor();
+  await exception.getByRole("button",{name:"Cancel"}).click();
+  await verifyLane(0);
   await shipment.dragTo(destination(1),{targetPosition:{x:12,y:12}});
   await verifyLane(1);
   await page.reload();

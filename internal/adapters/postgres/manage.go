@@ -104,7 +104,7 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 			return bad()
 		}
 		if e.Placement != nil {
-			if v == 0 || e.Archived != nil || e.State != "" || e.Plan != nil || e.Due != nil {
+			if len(e.Placement.DefectOverrides) > 0 || v == 0 || e.Archived != nil || e.State != "" || e.Plan != nil || e.Due != nil {
 				return bad()
 			}
 		}
