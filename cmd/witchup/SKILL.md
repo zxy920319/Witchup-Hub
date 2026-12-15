@@ -115,3 +115,22 @@ Concatenate body without separators and verify UTF-8 length and SHA-256
 against the original reference. Never substitute a newer publication.
 On 404 refresh context and compare versions. Do not silently skip missing
 requirements. The 512 KiB snapshot budget still applies to metadata.
+
+## Reopening completed ancestors through chat
+
+For a new child, send manage kind=task normally. On HTTP 409 with
+Ancestors and Preview, show the proposed child, parent and every affected
+title, ID and version. Explain that those tasks return to in progress
+and prior acceptance becomes historical. Wait for explicit owner consent
+for that exact change. Silence, standing instructions and consent for a
+different action do not count. Never approve your own request.
+
+Only after consent, reuse the same session, request_id, object_id and
+task. Add task.Reopen mapping ancestor IDs to versions, top-level source
+equal to Preview and summary containing a brief faithful confirmation
+(maximum 1024 UTF-8 bytes). Do not include private conversation or secrets.
+A conflict requires a new preview and confirmation. On uncertain delivery
+reconcile history by child object_id, then retry the identical payload
+and key if needed. Check reopen_confirmations for actor, session, server
+time, child and ancestor versions. This is a trusted plan:write agent's
+attestation, not independent identity proof. It grants no other authority.

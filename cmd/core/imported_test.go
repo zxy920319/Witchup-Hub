@@ -153,6 +153,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			t.Fatalf("%s got %d want %d", op, rr.Code, want)
 		}
 		var out remote.Response
+		if want == 409 && rr.Body.Len() > 0 {
+			out.Context = rr.Body.Bytes()
+		}
 		if want == 200 && json.Unmarshal(rr.Body.Bytes(), &out) != nil {
 			t.Fatal("response")
 		}
@@ -606,8 +609,28 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		old := check(true)
 		forged, err := json.Marshal(db.BoardEdit{Title: "No self approval", Tags: []string{}, Parent: &parent, Move: true, Reopen: map[uuid.UUID]int64{parent: 2}})
 		must(err)
-		send("manage", token, remote.Request{Kind: "task", Object: uuid.New(), Key: uuid.New(), Task: forged}, 409)
-		exec("UPDATE ticket_work SET state='in_progress',row_version=row_version+1 WHERE id=$1", parent)
+		child := uuid.New()
+		request := remote.Request{Kind: "task", Object: child, Key: uuid.New(), Task: forged}
+		var preview db.ReopenRequired
+		must(json.Unmarshal(send("manage", token, request, 409).Context, &preview))
+		if preview.Preview == "" || len(preview.Ancestors) != 1 {
+			t.Fatal("missing preview")
+		}
+		request.Source = preview.Preview
+		send("manage", token, request, 400)
+		request.Summary = "用户确认新增并重开所列父任务"
+		changed := request
+		changed.Object = uuid.New()
+		send("manage", token, changed, 409)
+		send("manage", reader, request, 403)
+		result := send("manage", token, request, 200)
+		send("manage", token, request, 200)
+		history := send("history", reader, remote.Request{Object: child}, 200)
+		if bytes.Count(history.Context, []byte(request.Summary)) != 1 {
+			t.Fatal("missing or duplicate confirmation")
+		}
+		defer exec("DELETE FROM owner_captures WHERE id=$1", child)
+		send("manage", token, remote.Request{Kind: "task", Object: child, Key: uuid.New(), Version: result.Version, Task: json.RawMessage(`{"Title":"No self approval","Tags":[],"State":"cancelled"}`)}, 200)
 		check(false)
 		c := send("context", token, remote.Request{Ticket: parent}, 200)
 		send("complete", token, remote.Request{Ticket: parent, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "renewed decision"}, 200)

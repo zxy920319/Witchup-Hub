@@ -86,6 +86,7 @@ func (p profile) callWithClient(client *http.Client, action string, in remote.Re
 	}
 	if res.StatusCode == 409 && action == "manage" && in.Kind == "task" {
 		var preview struct {
+			Preview   string
 			Ancestors []struct {
 				ID      uuid.UUID
 				Version int64

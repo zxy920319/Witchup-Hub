@@ -61,7 +61,10 @@ type ReopenImpact struct {
 	Version int64
 	Title   string
 }
-type ReopenRequired struct{ Ancestors []ReopenImpact }
+type ReopenRequired struct {
+	Ancestors []ReopenImpact
+	Preview   string `json:",omitempty"`
+}
 
 func (*ReopenRequired) Error() string { return "owner confirmation required" }
 

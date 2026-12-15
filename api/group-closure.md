@@ -20,6 +20,21 @@ versions. A changed set or stale version requires a fresh review. Keep the
 same Request and payload across ambiguous delivery retries. Successful replay
 returns 204. No confirmation is needed when no completed ancestor is affected.
 
-Remote manage task can discover this conflict but cannot self-approve it.
-A trusted conversation client must perform the confirmed owner operation
-under its own owner session. Do not send owner credentials to an agent.
+## Reopening completed ancestors through chat
+
+For a new child, send manage kind=task normally. On HTTP 409 with
+Ancestors and Preview, show the proposed child, parent and every affected
+title, ID and version. Explain that those tasks return to in progress
+and prior acceptance becomes historical. Wait for explicit owner consent
+for that exact change. Silence, standing instructions and consent for a
+different action do not count. Never approve your own request.
+
+Only after consent, reuse the same session, request_id, object_id and
+task. Add task.Reopen mapping ancestor IDs to versions, top-level source
+equal to Preview and summary containing a brief faithful confirmation
+(maximum 1024 UTF-8 bytes). Do not include private conversation or secrets.
+A conflict requires a new preview and confirmation. On uncertain delivery
+reconcile history by child object_id, then retry the identical payload
+and key if needed. Check reopen_confirmations for actor, session, server
+time, child and ancestor versions. This is a trusted plan:write agent's
+attestation, not independent identity proof. It grants no other authority.
