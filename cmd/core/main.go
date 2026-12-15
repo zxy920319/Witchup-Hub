@@ -23,6 +23,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if (len(os.Args) == 2 || len(os.Args) == 3) && os.Args[1] == "memory-budget" {
+		commit := ""
+		if len(os.Args) == 3 {
+			commit = os.Args[2]
+		}
+		if memoryBudget(ctx, commit) != nil {
+			slog.Error("Memory budget check failed")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
 		case "reconcile-parent-acceptances":

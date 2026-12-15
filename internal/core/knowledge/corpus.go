@@ -62,6 +62,10 @@ func changes(project Project, name, raw string) ([]Document, error) {
 	return out, nil
 }
 
+func corpusMarkdown(name string) bool {
+	return strings.HasPrefix(name, "data/") && strings.HasSuffix(name, ".md") && path.Base(name) != "index.md"
+}
+
 // LoadCorpus returns no candidate unless the entire manifest validates.
 // A shared byte budget bounds raw input; the caller sets it for its host.
 func LoadCorpus(ctx context.Context, tree Manifest, known func(string) bool, budget int64) (*Corpus, error) {
@@ -94,7 +98,7 @@ func LoadCorpus(ctx context.Context, tree Manifest, known func(string) bool, bud
 	c := &Corpus{tree.Commit(), r, map[string]Document{}, map[string]string{}}
 	standard := map[string]bool{}
 	for _, name := range tree.Paths() {
-		if !strings.HasPrefix(name, "data/") || !strings.HasSuffix(name, ".md") || path.Base(name) == "index.md" {
+		if !corpusMarkdown(name) {
 			continue
 		}
 		raw, err := read(name)

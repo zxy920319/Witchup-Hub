@@ -40,6 +40,10 @@ func (s *MemoryTree) Paths() []string {
 	sort.Strings(paths)
 	return paths
 }
+func (s *MemoryTree) BlobSize(name string) (int64, bool) {
+	entry, ok := s.entries[name]
+	return entry.size, ok
+}
 func (s *MemoryTree) BlobID(name string) (string, bool) {
 	entry, ok := s.entries[name]
 	return entry.sha, ok

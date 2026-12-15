@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/sha1"
+	"errors"
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -18,6 +19,10 @@ type syncFiles struct {
 	reads int
 }
 
+func (t *syncFiles) BlobSize(name string) (int64, bool) {
+	v, ok := t.files[name]
+	return int64(len(v)), ok
+}
 func (t *syncFiles) Commit() string { return t.pin }
 func (t *syncFiles) Paths() []string {
 	var paths []string
@@ -72,6 +77,10 @@ source: {system: git, ref: demo}
 		return index.Sync(ctx, 42, "main", func(context.Context) (string, error) { return files.pin, nil }, func(context.Context, string) (knowledge.Manifest, error) { return files, nil }, full)
 	}
 	check(t, sync(false))
+	check(t, sync(false))
+	if files.reads != 2 {
+		t.Fatal("unchanged commit should only fetch registries", files.reads)
+	}
 	files.pin = strings.Repeat("b", 40)
 	files.files[root+"a.md"] = "updated"
 	files.files[root+"moved.md"] = files.files[root+"b.md"]
@@ -97,6 +106,37 @@ source: {system: git, ref: demo}
 	if result != inspect() || files.reads != len(files.files) {
 		t.Fatal("rebuild differs")
 	}
+	files.pin = strings.Repeat("e", 40)
+	files.files["data/projects/second/extra.md"] = strings.Repeat("x", 16<<20)
+	files.files["data/spaces/shared/index.md"] = "excluded"
+	before, e := knowledge.MeasureInput(files)
+	check(t, e)
+	name := root + "extra.md"
+	files.files[name] = strings.Repeat("y", int(knowledge.CorpusLimit-before.Total))
+	limit, e := knowledge.MeasureInput(files)
+	check(t, e)
+	if limit.Total != knowledge.CorpusLimit || limit.ByArea["spaces/shared"] != 0 {
+		t.Fatal(limit.Total)
+	}
+	files.files[name] += "z"
+	report, e := knowledge.MeasureInput(files)
+	if !errors.Is(e, knowledge.ErrCorpusBudget) || report.Total != knowledge.CorpusLimit+1 || !report.Files[len(report.Files)-1].OverLimit || report.ByArea["projects/demo"] >= knowledge.CorpusLimit || report.ByArea["projects/second"] >= knowledge.CorpusLimit {
+		t.Fatal("budget boundary")
+	}
+	if !errors.Is(sync(false), knowledge.ErrCorpusBudget) || files.reads != 0 {
+		t.Fatal("expected metadata-only rejection")
+	}
+	failed, e := index.Status(ctx)
+	check(t, e)
+	if failed.Reason != "input_budget" || failed.Active == failed.Target {
+		t.Fatal(failed)
+	}
+	if _, e = index.Active(ctx); e != ErrMemoryUnavailable {
+		t.Fatal("stale snapshot available")
+	}
+	delete(files.files, name)
+	delete(files.files, "data/projects/second/extra.md")
+	delete(files.files, "data/spaces/shared/index.md")
 	files.pin = strings.Repeat("c", 40)
 	files.files["registry/spaces.yaml"] = "invalid"
 	if sync(false) == nil {

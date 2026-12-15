@@ -129,6 +129,15 @@ func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip fu
 	if err != nil {
 		return err
 	}
+	if sized, ok := tree.(knowledge.SizedManifest); ok {
+		stage = "corpus"
+		if _, err = knowledge.MeasureInput(sized); err != nil {
+			if errors.Is(err, knowledge.ErrCorpusBudget) {
+				stage = "input_budget"
+			}
+			return err
+		}
+	}
 	stage = "baseline"
 	cached := incremental{Manifest: tree, db: m}
 	if !full {
@@ -151,7 +160,7 @@ func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip fu
 		known[p] = true
 	}
 	stage = "corpus"
-	corpus, err := knowledge.LoadCorpus(ctx, cached, func(p string) bool { return known[p] }, 32<<20)
+	corpus, err := knowledge.LoadCorpus(ctx, cached, func(p string) bool { return known[p] }, knowledge.CorpusLimit)
 	if err != nil {
 		return err
 	}
