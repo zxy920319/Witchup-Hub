@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-const browser = await chromium.launch({ channel: "msedge", headless: true });
+const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome", headless: true });
 try {
   const page = await browser.newPage({
     locale: "zh-CN",
@@ -54,6 +54,7 @@ try {
       Parent: null,
     },
   ]);
+  let captures = 0;
   await page.route("**/*", (r) => {
     const req = r.request(),
       path = new URL(req.url()).pathname;
@@ -70,7 +71,7 @@ try {
     if (path === "/owner/app.js")
       return r.fulfill({
         contentType: "text/javascript; charset=utf-8",
-        body: core("owner.js"),
+        body: core("session-drafts.js") + core("owner.js"),
       });
     if (path === "/owner/devices")
       return r.fulfill({ json: { projects: [], devices: [], grants: [] } });
@@ -115,6 +116,7 @@ try {
           State: "todo",
           Due: "",
         });
+        if (++captures === 1) return r.abort();
         return r.fulfill({ status: 204 });
       }
       return r.fulfill({ json: projects });
@@ -142,9 +144,12 @@ try {
       });
   }
   await page.locator(".wh select").selectOption(projects[1].ID);
-  await page.locator(".wh input").fill("整理资料");
-  await page.locator(".wh form button").click();
+  await page.getByRole("textbox", { name: "新待办" }).fill("整理资料");
+  await page.getByRole("button", {name:"添加", exact:true}).click();
+  await page.getByText(/保存结果未知/).waitFor();
+  await page.locator(".wh form").getByRole("button",{name:"重试"}).click();
   await page.getByText("已添加待办").waitFor();
+  assert.equal(captures, 1);
   assert.equal(rows[1][1].Title, "整理资料");
   await page.getByText("检查日历同步").click();
   await page.waitForURL("**/#board?project=*&ticket=*");

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:home": "node test/home.browser.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "build": "npm run typecheck && node scripts/build.mjs",
     "test": "node scripts/account-icons.mjs && node --test test/*.test.mjs"
