@@ -9,14 +9,14 @@ flock -n 9
 export DB_CONTAINER
 DB_CONTAINER=${DB_CONTAINER:-$(docker compose ps -q db)}
 test -n "$DB_CONTAINER"
-# Bound temporary memory use. Refuse an undersized staging area before dumping.
-available=$(df -Pk /dev/shm | awk 'END {print $4}')
-(( available >= 262144 )) || exit 2
-stage=$(mktemp -d /dev/shm/witchup-upload.XXXXXXXX)
-trap 'rm -rf -- "$stage"' EXIT
+source ./staging.sh
+stage="$volume/witchup-upload"
+scratch witchup-upload
+trap 'rm -rf --one-file-system -- "$stage"' EXIT
 name="core-$(date -u +%Y%m%dT%H%M%SZ)-$(cat /proc/sys/kernel/random/uuid).tar"
 date -u +%s > "$stage/point"
 bash recovery.sh pack "$stage/$name"
+echo "archive_KiB=$(size_kib "$stage/$name")"
 dav() {
   curl -q --config "$WEBDAV_CONFIG" --silent --show-error --fail --proto '=https' --max-time 1800 "$@" "$WEBDAV_DIR$name"
 }
