@@ -10,10 +10,12 @@ credentials, protected files or owner approval codes.
 
 ## Device and project
 
-Run `witchup projects` to discover local slots. Check live
-`witchup --project <uuid> status` and keep that prefix on commands.
-For a separate device use `witchup --device <device-uuid> projects` and
-`witchup --device <device-uuid> --project <uuid> status`. Keep both flags.
+Run `witchup projects --access` first. Match origin and project_id.
+Prefer unified_device for new work within scope. When use_device_flag is
+true, keep `witchup --device <device_id> --project <project_id>` on every
+command, otherwise use `witchup --project <project_id>`. Check status.
+A missing default slot, unavailable Hub or old CLI does not imply missing
+consent. Check connectivity and the CLI version before onboarding.
 For an existing default profile use `witchup status`. Verify project_id,
 device_id, unified_device, expiry, project_scopes and workspace_scopes.
 Resolve ambiguous targets before writes. Do not silently switch profiles.
@@ -24,6 +26,18 @@ run `witchup connect https://<hub-host> <branch>` in the checkout. The owner
 verifies the local fingerprint and selects projects and scopes in Hub.
 Vault and Memory are opt-in. Never self-approve or re-pair on reuse.
 If redemption was interrupted, check for orphan devices with the owner first.
+
+## Creating a project
+
+When asked to create a project, find a project_create=true entry in the
+intended workspace before selecting a profile. Prefer the authorized Hub
+project for workspace creation when several routes qualify. Resolve a
+slug-only checkout against the Witchup Memory project registry. Confirm status.context.workspace_scopes["project:create"]
+on that prefix. Send manage JSON with kind=create_project, fresh object_id
+and request_id UUIDs, row_version=0, title, source (unique key matching
+^[A-Z][A-Z0-9]{1,15}$) and summary. Keep the IDs for reconciliation.
+Report the returned result. Creation grants no access to the new project.
+Never retry a denied operation under a different identity.
 
 ## Hub
 
@@ -69,7 +83,7 @@ Installing or updating this Skill grants no access.
 
 ## Memory in a fresh session
 
-Run witchup projects and select the authorized project UUID. Keep any
+Run witchup projects --access and select the authorized project UUID. Keep any
 --device UUID before --project UUID when switching. Run
 witchup --project UUID memory status to verify live access, then
 witchup --project UUID memory spaces. For the other commands pipe one

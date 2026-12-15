@@ -15,12 +15,13 @@ import (
 )
 
 type Consent struct {
-	Challenge  string
-	Label      string
-	Projects   []uuid.UUID
-	Scopes     []authority.Scope
-	MemoryRead bool
-	Expires    time.Time
+	Challenge      string
+	Label          string
+	Projects       []uuid.UUID
+	Scopes         []authority.Scope
+	MemoryRead     bool
+	CreateProjects bool
+	Expires        time.Time
 }
 type DeviceBundle struct {
 	Device uuid.UUID
@@ -123,6 +124,9 @@ func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, 
 			return err
 		}
 		scopes := []string{}
+		if c.CreateProjects {
+			scopes = append(scopes, string(authority.ProjectCreate))
+		}
 		vault := false
 		for _, s := range c.Scopes {
 			scopes = append(scopes, string(s))

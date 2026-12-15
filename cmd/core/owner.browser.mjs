@@ -26,7 +26,11 @@ try {
   const permissions = consent.getByLabel('Select all permissions');
   await projects.check();
   await permissions.check();
-  assert.equal(await consent.locator('input[type=checkbox]:not(:checked)').count(),0);
+  const create=consent.getByLabel('Create projects across workspace');
+  assert.equal(await create.isChecked(),false);
+  assert.equal(await consent.locator('input[type=checkbox]:not(:checked)').count(),1);
+  await create.check();
+  await create.uncheck();
   await consent.getByLabel('Memory · read').uncheck();
   assert.ok(await permissions.evaluate(box => box.indeterminate));
   await permissions.check();
@@ -71,6 +75,7 @@ try {
   }
   const originalCount = await a.locator('.device').count();
   const device = page => page.locator('.device').filter({hasText:'Studio PC'});
+  await a.locator('#manual-device summary').click();
   await a.locator('#add').click();
   await a.locator('[name=label]').fill('Studio PC');
   await a.locator('[name=native_id]').fill('b121d1a7-6c77-4ab8-a617-360a6f34ba55');

@@ -39,7 +39,11 @@ chat, logs, project data, or model context.
    Product clients use only their own credential. Do not return this object
    through the Agent interface. Switch project via `witchup --project <id> status`.
    Inspect unified_device, memory_read, project_scopes and expires_at.
-   Use `witchup projects` for authorized local projects. If use_device_flag
+   Use `witchup projects` for deduplicated live project IDs across profiles.
+   `witchup projects --access` lists origin, project_id, device_id,
+   use_device_flag, unified_device and project_create for each live route.
+   Discovery never changes the default. Unreachable profiles are omitted.
+   If use_device_flag
    is true, prefix both commands with `witchup --device <device_id>` instead
    of `witchup`. Existing project slots remain intact. The default thread
    and older single-project profiles are never rewritten.
@@ -85,3 +89,11 @@ Enable WITCHUP_TEST_OWNER_BROWSER=1 for the consent form. TestBundleStorage
 checks DPAPI and conflicts on Windows. Set WITCHUP_TEST_REMOTE=1 for the
 separate Windows CLI TLS journey. These tests do not attest production rollout,
 real product integration, or a full interactive Windows connect on a user's device.
+
+## Workspace creation
+
+Owner consent accepts optional `CreateProjects` (default false). It is
+independent of project selection and the project permissions toggle.
+Each selected grant then carries workspace `project:create`. Revoke every
+such grant or the device to remove that capability. Existing grants are
+unchanged. Creation does not authorize access to the newly created project.
