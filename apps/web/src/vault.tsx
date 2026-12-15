@@ -25,7 +25,6 @@ export async function vaultAPI(path: string, csrf: string, data?: unknown) {
 export function Devices({ csrf, project }: { csrf: string; project: string }) {
   const [open, toggle] = useState(false),
     [devices, set] = useState<Device[]>([]),
-    [code, show] = useState(""),
     [error, fail] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -45,18 +44,10 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
       clearInterval(timer);
     };
   }, [open, csrf]);
-  useEffect(() => {
-    if (code) {
-      const timer = setTimeout(() => show(""), 300000);
-      return () => clearTimeout(timer);
-    }
-  }, [code]);
-  async function change(action: string, device: string) {
+  async function revoke(device: string) {
     fail(false);
-    show("");
     try {
-      const r = await vaultAPI("", csrf, { action, device });
-      if (r.code) show(r.code);
+      await vaultAPI("", csrf, { action: "revoke", device });
       set(await vaultAPI("", csrf));
     } catch {
       fail(true);
@@ -66,7 +57,7 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
     <details className="vault-panel"
       onToggle={(e) => {
         toggle(e.currentTarget.open);
-        show("");
+        fail(false);
       }}
     >
       <summary>{t("Local devices", "本地设备")} · Witchup Vault</summary>
@@ -74,57 +65,16 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
         <section>
           <p>
             {t(
-              "The board works without Vault. For local Codex, pair this device and choose a trusted repository in Vault. Each file read requires approval there. Disconnect or quit from the tray.",
-              "使用看板无需安装。要在本机运行 Codex，请在 Vault 配对并选择可信仓库。每次读取文件均需本机批准，可从托盘断开或退出。",
+              "Vault uses your authorized Codex device. Manage file access in Vault.",
+              "Vault 复用已授权的 Codex 设备。请在 Vault 中管理文件访问范围。",
             )}
           </p>
-          <a
-            href="https://github.com/zxy920319/Witchup-Vault/releases/download/v0.0.7/Witchup-Vault-v0.0.7-Windows-x64.zip"
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t(
-              "Download Vault for Windows x64 · v0.0.7",
-              "下载 Windows x64 版 Vault · v0.0.7",
-            )}
-          </a>
-          <p>
-            {t(
-              "In Vault open AI → Pair. Enter Hub address",
-              "在 Vault 打开 AI → 配对，填写 Hub 地址",
-            )}{" "}
-            <code>{location.origin}</code> ·{" "}
-            {t("Repository project ID", "仓库项目编号")} <code>{project}</code>
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void change(
-                "pair",
-                String(new FormData(e.currentTarget).get("device")).trim(),
-              );
-            }}
-          >
-            <label>
-              {t("Device ID shown in Vault", "Vault 显示的设备编号")}{" "}
-              <input name="device" required autoComplete="off" />
-            </label>
-            <button>{t("Create pairing code", "生成配对码")}</button>
-          </form>
-          {code && (
-            <p role="status">
-              {t(
-                "Enter once in Vault within 5 minutes",
-                "请在 5 分钟内输入 Vault，仅限一次",
-              )}{" "}
-              <code>{code}</code>
-            </p>
-          )}
+          <p>{t("Project ID", "项目编号")} <code>{project}</code></p>
           {error && (
             <p role="alert">
               {t(
-                "Check the device ID and connection. Paired IDs cannot be reused.",
-                "请检查设备编号和连接，已配对编号不能复用。",
+                "Could not confirm revocation. Check device status.",
+                "未能确认撤销结果，请核对设备状态。",
               )}
             </p>
           )}
@@ -149,12 +99,12 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
                     confirm(
                       t(
                         "Revoke access? Local tasks may continue until Vault reconnects.",
-                        "解除配对？Vault 重新连接前，本地任务可能继续运行。",
+                        "撤销 Vault 访问权限？Vault 重新连接前，本地任务可能继续运行。",
                       ),
-                    ) && change("revoke", d.Device)
+                    ) && revoke(d.Device)
                   }
                 >
-                  {t("Disconnect", "解除配对")}
+                  {t("Revoke Vault access", "撤销 Vault 访问权限")}
                 </button>
               )}
             </p>

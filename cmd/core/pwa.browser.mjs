@@ -163,6 +163,9 @@ export async function testApp(browser, origin, password) {
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Parent item", { exact: true }).click();
   await page.getByText("Add subtask").click();
+  const prepare = page.getByLabel(/Prepare task for agents/);
+  assert.equal((await prepare.boundingBox()).width, 18);
+  assert.equal((await prepare.boundingBox()).height, 18);
   await page.getByLabel("Task title").fill("Nested capture");
   await page.getByLabel(/Requirements \(one/).fill("Check visible output");
   await page
@@ -486,6 +489,29 @@ export async function testApp(browser, origin, password) {
   const shipment=page.locator(".cards .card").filter({hasText:"Confirm shipment"});
   const destination=i=>page.locator(".column").nth(i);
   const verifyLane=async i=>destination(i).getByText("Confirm shipment",{exact:true}).waitFor();
+  for (const alreadyDone of [true, false]) {
+    const title = alreadyDone ? "Finished group" : "Open group";
+    const subtask = title + " member";
+    await page.getByLabel("New ticket").fill(title);
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await destination(0).getByText(title, { exact: true }).click();
+    await page.getByText("Add subtask").click();
+    await page.getByLabel("Task title").fill(subtask);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await destination(0).getByText(subtask, { exact: true }).waitFor();
+    if (alreadyDone) {
+      await page.locator(".cards .card").filter({hasText:subtask}).dragTo(destination(2), {targetPosition:{x:12,y:12}});
+      await page.getByRole("button", { name: "Confirm move" }).click();
+      await destination(2).getByText(subtask, { exact:true }).waitFor();
+    }
+    await page.getByRole("button", { name: /Up one level/ }).click();
+    await page.locator(".cards .card").filter({hasText:title}).dragTo(destination(2), {targetPosition:{x:12,y:12}});
+    await page.locator(".move-dialog").getByText(alreadyDone ? /keep all subtask records/ : /close 1 open subtask/).waitFor();
+    await page.getByRole("button", { name:"Confirm move" }).click();
+    await destination(2).getByText(title, { exact:true }).waitFor();
+    await page.reload();
+    await destination(2).getByText(title, { exact:true }).waitFor();
+  }
   await shipment.dragTo(destination(1),{targetPosition:{x:12,y:12}});
   await verifyLane(1);
   await page.reload();

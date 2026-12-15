@@ -94,6 +94,9 @@ func TestVaultPostgres(t *testing.T) {
 	call("dispatch", "", order, 200)
 	call("dispatch", "", order, 200)
 	request := call(vaultPath+"sync", token, sync, 200)["request"].(map[string]any)
+	if _, present := request["session"]; present {
+		t.Fatal("owner dispatch must not invent a session")
+	}
 	if request["id"] != order.ID.String() {
 		t.Fatal("request mismatch")
 	}

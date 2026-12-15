@@ -215,6 +215,14 @@ func TestOwnerSessions(t *testing.T) {
 	must(err)
 	_, err = provider.Up(ctx)
 	must(err)
+	t.Run("unified device consent", func(t *testing.T) { testUnified(t, h, a, first.CSRF, call) })
+	if _, err = provider.DownTo(ctx, 43); err == nil {
+		t.Fatal("lost device consent")
+	}
+	// Release only disposable fixture grants before older downgrade tests.
+	_, err = pool.Exec(ctx, `UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE id IN (SELECT grant_id FROM consent_projects) AND revoked_at IS NULL;
+	TRUNCATE consent_projects,device_consents`)
+	must(err)
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
 	other := db.Owners{Pool: pool, Workspace: uuid.New()}
@@ -305,6 +313,15 @@ func TestOwnerSessions(t *testing.T) {
 			if err := cmd.Run(); err != nil {
 				t.Fatal("browser verification failed", err)
 			}
+			// The browser now redeems a real consent in this disposable schema.
+			// Verify both revocations before removing its fixture for downgrade tests.
+			var browserDevice uuid.UUID
+			must(pool.QueryRow(ctx, `DELETE FROM consent_projects c USING execution_devices d, agent_grants g
+ WHERE c.workspace_id=$1 AND c.project_id=$2 AND (d.workspace_id,d.id)=(c.workspace_id,c.device)
+ AND (g.workspace_id,g.id)=(c.workspace_id,c.grant_id) AND d.revoked_at IS NOT NULL AND g.revoked_at IS NOT NULL
+ RETURNING c.device`, store.Workspace, projectID).Scan(&browserDevice))
+			_, err = pool.Exec(ctx, "DELETE FROM device_consents WHERE workspace_id=$1 AND device=$2", store.Workspace, browserDevice)
+			must(err)
 			if handler.app != nil {
 				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})
 				must(err)
@@ -327,6 +344,18 @@ func TestOwnerSessions(t *testing.T) {
 					t.Fatal("prepared capture missing live requirements")
 				}
 				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID)
+				must(err)
+				// Check the browser moves before removing only these disposable captures.
+				var closed, cascaded int
+				groups := []string{"Finished group", "Finished group member", "Open group", "Open group member"}
+				must(pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE c.title='Open group member' AND m.note LIKE 'Owner closed via parent %')
+ FROM owner_captures c JOIN ticket_work w USING(workspace_id,project_id,id)
+ JOIN owner_board_moves m ON (m.workspace_id,m.project_id,m.ticket_id,m.version)=(w.workspace_id,w.project_id,w.id,w.row_version)
+ WHERE c.project_id=$1 AND c.title=ANY($2) AND w.state='done' AND m.state='done' AND m.actor_id=c.owner_id`, projectID, groups).Scan(&closed, &cascaded))
+				if closed != len(groups) || cascaded != 1 {
+					t.Fatal("group completion or owner audit missing", closed, cascaded)
+				}
+				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title=ANY($2)", projectID, groups)
 				must(err)
 				if _, err = provider.DownTo(ctx, 33); err == nil {
 					t.Fatal("lost appearance")

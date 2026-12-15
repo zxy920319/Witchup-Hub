@@ -523,7 +523,7 @@ export function EditTicket({
                 ))}
             </select>
           </label>
-          <label>
+          <label className="ticket-choice">
             <input
               type="checkbox"
               disabled={locked}
@@ -570,7 +570,7 @@ export function EditTicket({
         />
       </label>
       {!creating && (
-        <label>
+        <label className="ticket-choice">
           <input
             type="checkbox"
             checked={archived}

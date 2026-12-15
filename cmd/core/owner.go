@@ -46,6 +46,7 @@ var ownerJS []byte
 
 type ownerServer struct {
 	github       *githubapp.App
+	memorySource *githubapp.MemorySource
 	hookKey      []byte
 	tailnet      *tailnetOwner
 	app          *installedCalendar
@@ -129,7 +130,8 @@ func single(r *http.Request, name, want string) bool {
 }
 
 func (s *ownerServer) trusted(r *http.Request) bool {
-	if r.Host != s.host || r.URL.IsAbs() || r.URL.RawQuery != "" {
+	allowQuery := r.Method == "GET" && (strings.HasPrefix(r.URL.Path, memoryPrefix+"documents/") || strings.HasPrefix(r.URL.Path, memoryPrefix+"chunks/"))
+	if r.Host != s.host || r.URL.IsAbs() || (r.URL.RawQuery != "" && !allowQuery) {
 		return false
 	}
 	if len(r.Header.Values("Origin")) != 0 || (r.Method != "GET" && r.URL.Path != "/hooks/github" && !vaultNative(r.URL.Path)) {
@@ -242,6 +244,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, memoryPrefix) {
+		s.memoryAPI(w, r)
+		return
+	}
 	if r.URL.Path == "/hooks/github" {
 		s.githubEvent(w, r)
 		return
@@ -281,6 +287,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.login(w, r)
 		return
+	case "POST /owner/consent":
 	case "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		if !appRead && !appWrite && !boardRead && !boardWrite {
@@ -404,7 +411,14 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *ownerServer) changeGrant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	var err error
-	if r.URL.Path == "/owner/access" {
+	if r.URL.Path == "/owner/consent" {
+		var input db.Consent
+		if !readBody(w, r, &input) {
+			w.WriteHeader(400)
+			return
+		}
+		err = g.ApproveDevice(r.Context(), owner, input)
+	} else if r.URL.Path == "/owner/access" {
 		var input struct {
 			ID       uuid.UUID
 			Decision string

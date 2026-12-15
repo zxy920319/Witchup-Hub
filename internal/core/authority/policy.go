@@ -26,6 +26,7 @@ const (
 	ProjectCreate      Scope = "project:create"
 	InstructionPublish Scope = "instruction:publish"
 	SpecPublish        Scope = "spec:publish"
+	VaultManage        Scope = "vault:manage"
 	CalendarRead       Scope = "calendar:read"
 	CalendarWrite      Scope = "calendar:write"
 	ProjectManage      Scope = "project:manage"
@@ -150,7 +151,7 @@ func Decide(identity Identity, operation Operation, now time.Time) Decision {
 			return Allowed
 		}
 		return Forbidden
-	case Read, PlanWrite, Claim, ExecutionStart, ExecutionReport, ExecutionComplete, InstructionPublish, SpecPublish, CalendarRead, CalendarWrite, ProjectManage, ReviewWrite:
+	case Read, PlanWrite, Claim, ExecutionStart, ExecutionReport, ExecutionComplete, InstructionPublish, SpecPublish, VaultManage, CalendarRead, CalendarWrite, ProjectManage, ReviewWrite:
 		// Project operations are handled below.
 	default:
 		return Forbidden

@@ -88,6 +88,7 @@ async function load() {
   renderDevices(await settings.json(),data.csrf);
   if (login) login.hidden = true;
   account.hidden = false;
+  devices.querySelector('[data-consent]')?.scrollIntoView();
   if (data.calendar && !account.querySelector('a[href="/app/#calendar"]')) {
     const link = document.createElement('a');
     link.href = '/app/#calendar';
@@ -152,12 +153,7 @@ const devices = document.querySelector('#devices');
 const modal = document.querySelector('#settings-modal');
 const form = document.querySelector('#settings-form');
 const submit = document.querySelector('#confirm');
-const secret = document.querySelector('#issued');
-const reveal = document.querySelector('#reveal');
 const cancel = document.querySelector('#cancel');
-const add = document.querySelector('#add');
-const permissions = document.querySelector('#permissions');
-const enroll = document.querySelector('#enroll');
 const problem = document.querySelector('#settings-error');
 const title = document.querySelector('#dialog-title');
 const detail = document.querySelector('#detail');
@@ -178,38 +174,36 @@ const scopeLabels = {
   'plan:write': t('Edit plans','编辑计划'),
   'instruction:publish': t('Publish instructions','发布指令'),
   'spec:publish': t('Publish specifications','发布规格'),
+  'vault:manage': t('Manage project Vault requests','管理项目 Vault 请求'),
   'calendar:read': t('Read project calendar','读取项目日历'),
   'calendar:write': t('Edit project calendar','编辑项目日历'),
   'project:manage': t('Edit and archive this project','编辑与归档本项目'),
   'review:write': t('Write reviews','提交评审'),
   'project:create': t('Create projects across workspace','在工作区创建项目')
 };
-for (const [scope, label] of Object.entries(scopeLabels)) {
-  const row = element('label', '', 'choice');
-  const box = element('input');
-  box.type = 'checkbox';
-  box.name = 'scope';
-  box.value = scope;
-  box.defaultChecked = box.disabled = scope === 'read';
-  row.append(box, element('span',label), element('small',scope));
-  document.querySelector('#scope-options').append(row);
+function selectAll(boxes, text) {
+  const options = boxes.filter(box => !box.disabled);
+  const row = element('label', '', 'choice bulk');
+  const all = element('input');
+  all.type = 'checkbox';
+  all.disabled = !options.length;
+  const sync = () => {
+    const count = options.filter(box => box.checked).length;
+    all.checked = count > 0 && count === options.length;
+    all.indeterminate = count > 0 && !all.checked;
+  };
+  all.onchange = () => {
+    for (const box of options) box.checked = all.checked;
+    sync();
+  };
+  for (const box of options) box.addEventListener('change', sync);
+  row.append(all, element('span', text));
+  sync();
+  return row;
 }
-
-function clearSecret() {
-  secret.value = '';
-  secret.type = 'password';
-  reveal.textContent = t('Show token','显示令牌');
-  document.querySelector('#secret').hidden = true;
-}
-reveal.onclick = () => {
-  const show = secret.type === 'password';
-  secret.type = show ? 'text' : 'password';
-  reveal.textContent = show ? t('Hide token','隐藏令牌') : t('Show token','显示令牌');
-  if (show) secret.select();
-};
+const allPermissions = t('Select all permissions', '全选权限');
 let saving = false;
 function dismiss() {
-  clearSecret();
   modal.close();
   form.reset();
 }
@@ -220,21 +214,8 @@ modal.oncancel = event => {
 };
 window.addEventListener('pagehide', dismiss);
 window.addEventListener('pageshow', event => { if (event.persisted) run(load); });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && secret.value) dismiss();
-});
-
 function openSettings(action, heading, description, button, csrf, target) {
   if (busy || saving) return;
-  clearSecret();
-  form.reset();
-  for (const [group, active] of [[enroll,action==='devices'],[permissions,action==='grants']]) {
-    group.hidden = group.disabled = !active;
-  }
-  const shared=form.elements.namedItem('codex_device');
-  const hours=form.elements.namedItem('hours');
-  shared.onchange=()=>{hours.disabled=shared.checked;hours.closest('label').hidden=shared.checked};
-  shared.onchange();
   title.textContent = heading;
   detail.textContent = description;
   problem.textContent = '';
@@ -246,34 +227,14 @@ function openSettings(action, heading, description, button, csrf, target) {
     event.preventDefault();
     if (saving || submit.hidden) return;
     problem.textContent = '';
-    const values = new FormData(form);
-    let body;
-    if (action === 'devices') {
-      body = Object.fromEntries(values);
-      body.worktree = values.has('worktree');
-    } else if (action === 'grants') {
-      body = {project_id:target.project_id, session_id:target.session_id,
-        scopes:['read',...values.getAll('scope')],
-        ...(values.has('codex_device')?{codex_device:true}:{expires_at:new Date(Date.now()+Number(values.get('hours'))*3600000).toISOString()})};
-    } else body = {id:target.id};
+    const body = {id:target.id};
     saving = submit.disabled = cancel.disabled = true;
     try {
       const result = await request(action,body,csrf);
       if (result.status === 401) return signedOut();
-      if (result.status === 400) {
-        problem.textContent = t('Check the session ID and required fields.','请检查会话 ID 和必填项。');
-        return;
-      }
       if (!result.ok) throw Error();
-      const issued = action==='grants' ? await result.json() : null;
       await load();
-      if (!issued || !modal.open || document.hidden) return dismiss();
-      permissions.disabled = permissions.hidden = submit.hidden = true;
-      cancel.textContent = t('Done','完成');
-      title.textContent = t('Access granted','授权成功');
-      detail.textContent = t('Pass this token to witchup login through protected input. Closing or leaving this tab hides it permanently.','请通过安全输入将令牌交给 witchup login。关闭或切换标签页后无法再次查看。');
-      secret.value = issued.token;
-      document.querySelector('#secret').hidden = false;
+      dismiss();
     } catch {
       submit.hidden = true;
       problem.textContent = t('Could not confirm the change. Refresh and check access before retrying.','无法确认更改。请刷新并检查授权后再试。');
@@ -287,14 +248,8 @@ function openSettings(action, heading, description, button, csrf, target) {
 function renderDevices(data,csrf) {
   const projects = new Map(data.projects.map(p => [p.id,p.key + ' · ' + p.name]));
   bindTrace(projects,csrf);
-  form.elements.project_id.replaceChildren(...Array.from(projects,([id,name])=>new Option(name,id)));
-  add.hidden = !projects.size;
-  add.onclick = () => openSettings('devices', t('Add a Codex device','添加 Codex 设备'),
-    t('Register a separate device for this project. Grant access after registration.','为项目登记独立设备。登记后再授予权限。'),t('Register','登记'),csrf);
   devices.replaceChildren();
-  if (!projects.size && data.can_issue) devices.append(element('p',t('Create a project before registering devices.','请先创建项目，再登记设备。')));
-  else if (!data.devices.length) devices.append(element('small',t('No active devices.','暂无有效设备。')));
-  if (!data.can_issue) devices.append(element('small',t('Token issuance is disabled on this server.','此服务器尚未启用令牌签发。')));
+  if (!data.devices.length) devices.append(element('small',t('No active devices.','暂无有效设备。')));
   const shown=new Set();
   for (const d of data.devices) {
     if(shown.has(d.id)) continue;
@@ -311,34 +266,77 @@ function renderDevices(data,csrf) {
       return btn;
     };
     head.append(revoke('devices/revoke',t('Revoke device','撤销设备'),
-      name + t(' · All tokens for this device will stop working.',' · 此设备的所有令牌都将失效。'),d));
+      name + t(' · All grants for this device will stop working.',' · 此设备的所有授权都将失效。'),d));
     const details = element('details');
     details.append(element('summary',d.provider+' / '+d.profile+' · '+project),
       element('small',d.local_path+' · '+d.branch),element('small',t('Session · ','会话 · ')+d.native_id),
       element('small',t('Project · ','项目 · ')+d.project_id));
     for(const thread of threads.slice(1)) details.append(element('small',t('Session · ','会话 · ')+thread.native_id));
     card.append(head,details);
-    for (const g of data.grants.filter(g=>threads.some(x=>x.session_id===g.session_id))) {
+    const grants=data.grants.filter(g=>threads.some(x=>x.session_id===g.session_id));
+    const unified=grants.some(g=>g.unified_device);
+    if(unified) card.append(element('small',t('Unified device · reuse approved access across chats.','统一设备 · 已批准的权限可跨对话复用。')));
+    for (const g of grants) {
       const row = element('div','','grant');
-      const info = element('div',g.scopes.map(s=>scopeLabels[s]||s).join(' · '));
+      const gid=threads.find(x=>x.session_id===g.session_id).project_id;
+      const info = element('div',[projects.get(gid)||gid,...g.scopes.map(s=>scopeLabels[s]||s),...(g.memory_read?['Memory · read']:[])].join(' · '));
       const expiry=new Date(g.expires_at);
       const audience=g.codex_device?t('All Codex chats','全部 Codex 对话'):t('Session','会话')+' '+threads.find(x=>x.session_id===g.session_id).native_id;
       info.append(element('small',audience+' · '+g.id.slice(0,8)+(expiry.getUTCFullYear()===9999?t(' · Until revoked',' · 直到撤销'):t(' · Expires ',' · 到期时间 ')+expiry.toLocaleString())));
-      row.append(info,revoke('grants/revoke',t('Revoke token','撤销令牌'),name+' / '+g.id.slice(0,8),g));
+      row.append(info,revoke('grants/revoke',t('Revoke grant','撤销授权'),name+' / '+g.id.slice(0,8),g));
       card.append(row);
-    }
-    const active=threads.filter(x=>!x.ended);
-    if (active.length && data.can_issue && projects.has(d.project_id)) {
-      const session=element('select');
-      session.setAttribute('aria-label',t('Codex session for grant','授权所用的 Codex 会话'));
-      for(const thread of active) session.add(new Option(thread.native_id,thread.session_id));
-      if(active.length>1) card.append(session);
-      const issue = element('button',t('Grant access','授予权限'));
-      issue.onclick = () => openSettings('grants',t('Grant access','授予权限'),name+' · '+project,t('Issue token','签发令牌'),csrf,active.find(x=>x.session_id===session.value));
-      card.append(issue);
     }
     devices.append(card);
   }
+  const challenge=/^#connect=([a-f0-9]{64})$/.exec(location.hash)?.[1];
+  if(challenge&&data.can_issue) showConsent(challenge,projects,csrf);
+  if(challenge&&!data.can_issue) devices.prepend(element('p',t('Device authorization unavailable.','设备授权暂不可用。')));
+}
+function showConsent(challenge,projects,csrf){
+  const panel=element('article','','device');
+  panel.dataset.consent='true';
+  panel.append(element('h2',t('Connect Codex on this device','在此设备连接 Codex')),
+    element('p',t('Only continue if you started this locally and the fingerprint matches. All Codex chats on this device share the selected permissions.','请确认由你在本机发起，且指纹一致。此设备上所有 Codex 对话共享所选权限。')),
+    element('strong',challenge.slice(0,12)));
+  const label=element('input');label.placeholder=t('Device name','设备名称');label.maxLength=80;
+  panel.append(label,element('h3',t('Projects','项目')));
+  const choice=(name,checked=false)=>{
+    const row=element('label','','choice'),box=element('input');
+    box.type='checkbox';box.checked=checked;row.append(box,element('span',name));panel.append(row);return box;
+  };
+  const projectHeading = panel.lastElementChild;
+  const targets=Array.from(projects,([id,name])=>[id,choice(name)]);
+  projectHeading.after(selectAll(targets.map(([,box]) => box), t('Select all projects','全选项目')));
+  panel.append(element('h3',t('Permissions for every selected project','为每个选中项目授予以下权限')));
+  const permissionHeading = panel.lastElementChild;
+  const scopes=Object.entries(scopeLabels).filter(([id])=>id!=='project:create').map(([id,name])=>{
+    const box=choice(name,id==='read');
+    box.disabled=id==='read';return [id,box];
+  });
+  const memory=choice(t('Memory · read','Memory · 读取'));
+  permissionHeading.after(selectAll([...scopes.map(([,box]) => box), memory], allPermissions));
+  panel.append(element('h3',t('Workspace permissions','工作区权限')));
+  const create=choice(scopeLabels['project:create']);
+  panel.append(element('small',t('Each selected grant can create projects. Access to new projects is separate.','每份选中的授权都能创建项目。访问新项目需另有权限。')));
+  const duration=element('select');
+  duration.add(new Option(t('Until revoked','直到撤销'),'0'));
+  duration.add(new Option(t('15 minutes','15 分钟'),'15'));
+  const approve=element('button',t('Allow selected access','允许所选权限'));
+  const cancel=element('button',t('Cancel','取消'));
+  const feedback=element('p');
+  const selected=items=>items.filter(([,box])=>box.checked).map(([id])=>id);
+  cancel.onclick=()=>{history.replaceState(null,'',location.pathname);panel.remove()};
+  approve.onclick=()=>run(async()=>{
+    const Projects=selected(targets);
+    if(!Projects.length||!label.value.trim()){feedback.textContent=t('Name this device and select projects.','请填写设备名称并选择项目。');return}
+    approve.disabled=true;
+    const result=await request('consent',{Challenge:challenge,Label:label.value.trim(),Projects,Scopes:selected(scopes),CreateProjects:create.checked,MemoryRead:memory.checked,
+      Expires:duration.value==='0'?undefined:new Date(Date.now()+900000).toISOString()},csrf);
+    if(!result.ok){feedback.textContent=t('Approval failed or already recorded.','授权失败或已处理。');return}
+    history.replaceState(null,'',location.pathname);
+    panel.replaceChildren(element('p',t('Approved. Return to the initiating app to verify connection.','已批准，请返回发起应用核对连接。')));
+  });
+  panel.append(duration,approve,cancel,feedback);devices.prepend(panel);
 }
 run(load);
 

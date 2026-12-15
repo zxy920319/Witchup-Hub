@@ -1,5 +1,30 @@
 # Core HTTP contract
 
+See [P13 device consent](device-consent.md) for the Windows connect flow,
+cross-project grants, Vault sync trust and Memory read validation.
+
+## Project Vault via witchup manage
+
+Device sync includes request.session (Hub collaboration session UUID)
+for agent orders, taken from the authenticated dispatch record even on
+redelivery. Owner orders omit this field. Never infer a reusable session
+from the actor, device or run ID. A session identifier grants no authority.
+
+The explicit vault:manage grant enables vault_status for project devices
+and the calling session's proposals, runs and events. Use a request_id for
+each command and preserve it on retry. vault_pair takes a fresh object_id
+and task.Device. Only the authenticated owner can POST approve_request or
+deny_request to /app/board/vault with Request, Project and Device within
+five minutes. The pairing code stays with the owner. Native approval
+remains mandatory under the device policy.
+
+vault_dispatch uses a fresh run object_id, ticket_id and task with Device,
+File and Prompt. Only the existing Codex read action is offered. vault_control
+takes that run ID and source pause, resume or stop. A control receipt records
+intent. Read vault_status for device events. Offline, stopped, finished
+and ticket acceptance are independent. No file contents are returned.
+Migration 42 refuses rollback with agent runs to preserve session ownership.
+
 ## Project calendar over witchup manage
 
 Use kind `calendar` with optional item `object_id` and a fresh request_id
@@ -393,13 +418,14 @@ The Witchup grant is independently checked with remote status when a profile
 exists. An unverified response can indicate either lost access or connectivity.
 No Core-side Codex executable, background task or model credential is needed.
 
-Use `witchup skill install` for a new client and `witchup skill update` for a
-known prior revision. Only the local user's .agents/skills/witchup-remote/SKILL.md
-is managed. Existing witchup-codex installations remain separate. Modified
-or unfamiliar files are preserved. Compare and merge them manually before
-requesting another update. A successful replacement leaves a previous-*.bak
-copy beside the Skill. Restore that copy after checking local edits if rolling
-back. No Skill is installed by login, diagnostics, server startup or tests.
+Vault runs `witchup skill sync` using the installed Windows CLI. The CLI
+embeds cmd/witchup/SKILL.md and installs or updates ~/.agents/skills/witchup/SKILL.md.
+Sync then moves recognized witchup-remote and witchup-codex originals to
+previous-*.bak beside each original. Review unknown variants manually.
+Restore a backup as SKILL.md only after checking edits and disabling duplicate
+entries. The standalone install and update commands target only witchup.
+No connection, grant, owner consent or project selection is required for
+local installation. Login and diagnostics do not install skills.
 
 ## Same-device Windows resume (WU-034 · ID-05)
 
@@ -621,3 +647,27 @@ Document publication returns HTTP 409 with affected ticket IDs for a material ac
 ### Project repository settings (migration 00023)
 
 GET /app/board/workspace includes repository {URL, Branch, Version}. Send it as Repository on the owner project command together with the project Version. Omission preserves settings. An empty URL detaches the current provider. Branch defaults to main. Store an HTTPS or SSH clone address without credentials. A manual address does not verify GitHub access. Saving a different address suspends imports until an explicit matching bind. Changing only the branch keeps the verified repository and appends a binding revision. Reload after a conflict. Existing legacy addresses and binding history remain readable. Roll back application code with ingestion paused and retain the settings table, since dropping it can reactivate an older binding.
+
+## Cross-project ticket transfer (migration 43)
+
+Use two authorized CLI profiles with plan:write in one workspace. Read source
+contexts first. Supply JSON on stdin, retry uncertain delivery with identical
+input and session. Replace placeholders with UUIDs.
+
+1. Run `witchup --project SOURCE_UUID manage` with
+   `{"kind":"offer_tickets","object_id":"OFFER_UUID","source":"DESTINATION_UUID","task":{"TICKET_UUID":5},"request_id":"FIRST_UUID"}`.
+   Use a new offer ID and map 1–50 ticket IDs to current row versions.
+   The source field names the destination. Offers expire after 30 minutes.
+2. Run `witchup --project DESTINATION_UUID manage` with
+   `{"kind":"accept_tickets","object_id":"OFFER_UUID","request_id":"SECOND_UUID"}`.
+   Acceptance rechecks the source grant and moves the batch atomically.
+3. Read destination contexts by original ID. Verify transfer_origin, scope,
+   acceptance and dependencies. Reattach local specs, parent and branches
+   before preparing against the new project repository.
+
+Only edited native, unclaimed todo/backlog leaves on open boards qualify.
+Include all dependents and unfinished prerequisites. Completed external
+dependencies, source parent and spec IDs become provenance. Historical
+snapshots and receipts stay in the source. Conflicts roll back the batch.
+Existing bound history can prevent movement. Back up before upgrading.
+Downgrade refuses to discard accepted transfers.

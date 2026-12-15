@@ -20,6 +20,42 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
+	if action == "connect" || action == "memory-check" {
+		var input struct {
+			Native, Device, Project uuid.UUID
+			Path, Branch            string
+		}
+		raw := r.Header.Get("Authorization")
+		if r.Method != "POST" || len(r.Header.Values("Cookie")) != 0 || !single(r, "Authorization", raw) || !strings.HasPrefix(raw, "Bearer ") || !readBody(w, r, &input) {
+			w.WriteHeader(400)
+			return
+		}
+		g := db.Grants{Owners: s.store, Keys: s.keys}
+		token := strings.TrimPrefix(raw, "Bearer ")
+		if action == "memory-check" {
+			if err := g.CheckMemory(r.Context(), input.Device, input.Project, token); err != nil {
+				w.WriteHeader(403)
+				return
+			}
+			vaultJSON(w, map[string]string{"scope": "memory:read"})
+			return
+		}
+		bundle, err := g.Connect(r.Context(), token, input.Native, input.Path, input.Branch)
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		if errors.Is(err, db.ErrGrant) {
+			w.WriteHeader(400)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		vaultJSON(w, bundle)
+		return
+	}
 	scope, ok := map[string]authority.Scope{"manage": authority.PlanWrite, "history": authority.Read, "resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart, "handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete}[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
@@ -42,6 +78,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
+		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
+			scope = authority.VaultManage
 		case "calendar":
 			scope = authority.CalendarRead
 		case "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
@@ -103,6 +141,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "manage" && in.Kind == "vault_status" {
+		out.Context, err = q.VaultStatus(ctx, workspace, in.Project, sid)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if action == "manage" && scope == authority.CalendarRead {
 		out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object)
 		if err != nil {
@@ -153,7 +200,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "status" {
-		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes})
+		var unified, memory bool
+		err = s.store.Pool.QueryRow(ctx, `SELECT count(*)>0,count(memory_hash)>0 FROM consent_projects WHERE workspace_id=$1 AND project_id=$2 AND grant_id=$3`, workspace, in.Project, id.Grant).Scan(&unified, &memory)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory})
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
@@ -215,6 +268,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		if action == "manage" {
+			if in.Kind == "offer_tickets" || in.Kind == "accept_tickets" {
+				return q.TransferTickets(ctx, cmd, in, id.Grant)
+			}
+			if scope == authority.VaultManage {
+				return q.ManageVault(ctx, cmd, in, id.Grant)
+			}
 			if scope == authority.CalendarWrite {
 				return q.ManageCalendar(ctx, cmd, in)
 			}

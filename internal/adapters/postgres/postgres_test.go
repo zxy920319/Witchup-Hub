@@ -21,13 +21,14 @@ import (
 	"github.com/zxy920319/witchup/migrations"
 )
 
-func TestPostgres(t *testing.T) {
+func isolatedPool(t *testing.T) (context.Context, *pgxpool.Pool) {
+	t.Helper()
 	url := os.Getenv("WITCHUP_TEST_POSTGRES")
 	if url == "" {
 		t.Skip("set WITCHUP_TEST_POSTGRES to a disposable PostgreSQL database")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		t.Fatal("invalid PostgreSQL test configuration")
@@ -37,15 +38,36 @@ func TestPostgres(t *testing.T) {
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	check(t, err)
-	defer db.Close()
+	t.Cleanup(db.Close)
 	_, err = db.Exec(ctx, "CREATE SCHEMA "+schema)
 	check(t, err)
-	defer func() {
+	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		_, err := db.Exec(cleanup, "DROP SCHEMA "+schema+" CASCADE")
 		check(t, err)
-	}()
+	})
+	return ctx, db
+}
+
+func TestTransfers(t *testing.T) {
+	ctx, db := isolatedPool(t)
+	sqlDB := stdlib.OpenDBFromPool(db)
+	defer sqlDB.Close()
+	provider, err := migrations.Provider(sqlDB)
+	check(t, err)
+	_, err = provider.Up(ctx)
+	check(t, err)
+	q := New(db)
+	w, owner := uuid.New(), uuid.New()
+	check(t, q.CreateWorkspace(ctx, w))
+	_, err = q.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: owner, Role: "owner"})
+	check(t, err)
+	testTransfers(t, ctx, db, w, owner)
+}
+
+func TestPostgres(t *testing.T) {
+	ctx, db := isolatedPool(t)
 	sqlDB := stdlib.OpenDBFromPool(db)
 	defer sqlDB.Close()
 	provider, err := migrations.Provider(sqlDB)
@@ -60,7 +82,7 @@ func TestPostgres(t *testing.T) {
 		_, err := provider.DownTo(ctx, 0)
 		check(t, err)
 		var count int
-		check(t, sqlDB.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=$1 AND table_name='actors'", schema).Scan(&count))
+		check(t, sqlDB.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='actors'").Scan(&count))
 		if count != 0 {
 			t.Fatal("down migration left actors")
 		}
@@ -88,6 +110,7 @@ func TestPostgres(t *testing.T) {
 	_, err = q.CreateProject(ctx, project)
 	check(t, err)
 	testOwnerMoves(t, ctx, db, w, pid, owner)
+	testGroupMoves(t, ctx, db, w, pid, owner)
 	project.ID = uuid.New()
 	_, err = q.CreateProject(ctx, project)
 	expectState(t, err, "23505")
@@ -159,6 +182,14 @@ func TestPostgres(t *testing.T) {
 	current := CurrentRevisionParams{WorkspaceID: w, ProjectID: pid, ID: doc.ID}
 	got, err := q.CurrentRevision(ctx, current)
 	check(t, err)
+	published, err := q.PublishedInstructions(ctx, w, pid)
+	check(t, err)
+	if len(published) != 1 || published[0].Text != first.Body || published[0].Version != "1" || published[0].ProjectID != pid.String() {
+		t.Fatal("unpublished instructions")
+	}
+	if _, err := q.PublishedInstructions(ctx, other, pid); err == nil {
+		t.Fatal("foreign workspace")
+	}
 	if got.Body != first.Body {
 		t.Fatal("draft leaked")
 	}
@@ -272,5 +303,57 @@ func testOwnerMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p,
 	check(t, err)
 	if !errors.Is(move(4, "todo", "done", ""), MoveConflict("gate")) {
 		t.Fatal("code gate bypassed")
+	}
+}
+
+func testGroupMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner uuid.UUID) {
+	t.Helper()
+	for _, closed := range []bool{true, false} {
+		tx, err := pool.Begin(ctx)
+		check(t, err)
+		q := New(tx)
+		root, child := uuid.New(), uuid.New()
+		for _, id := range []uuid.UUID{root, child} {
+			check(t, q.CaptureBoardTask(ctx, w, owner, BoardEdit{Project: p, ID: id, Title: "Group"}))
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, root)
+		check(t, err)
+		// Imported grouping cards can be code/work_completed even without a PR gate.
+		_, err = tx.Exec(ctx, "INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}')", w)
+		check(t, err)
+		_, err = tx.Exec(ctx, `INSERT INTO legacy_records SELECT $1,'tickets',0,$2,raw::json,encode(sha256(convert_to(raw,'UTF8')),'hex') FROM (VALUES ('{"type":"code","completion_gate":"work_completed"}')) AS v(raw)`, w, root.String())
+		check(t, err)
+		placement := &Placement{Lane: "done", SourceLane: "todo"}
+		e := BoardEdit{Project: p, ID: root, Request: uuid.New(), Version: 1, Placement: placement}
+		if closed {
+			_, err = tx.Exec(ctx, "UPDATE ticket_work SET state='done',row_version=2 WHERE id=$1", child)
+			check(t, err)
+			placement.Expected = []uuid.UUID{child}
+		}
+		placement.Descendants = map[uuid.UUID]int64{child: 99}
+		if _, _, err = q.ArrangeOwnerCard(ctx, w, owner, e); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("stale subtree", err)
+		}
+		placement.Descendants[child] = 1
+		if closed {
+			placement.Descendants[child] = 2
+		} else {
+			_, err = tx.Exec(ctx, "UPDATE owner_captures SET task_type='code' WHERE id=$1", child)
+			check(t, err)
+			if _, _, err = q.ArrangeOwnerCard(ctx, w, owner, e); !errors.Is(err, MoveConflict("gate")) {
+				t.Fatal("child gate", err)
+			}
+			_, err = tx.Exec(ctx, "UPDATE owner_captures SET task_type='general' WHERE id=$1", child)
+			check(t, err)
+		}
+		_, _, err = q.ArrangeOwnerCard(ctx, w, owner, e)
+		check(t, err)
+		var done, audited int
+		check(t, tx.QueryRow(ctx, `SELECT count(*) FROM ticket_work WHERE id IN ($1,$2) AND state='done' AND row_version=2`, root, child).Scan(&done))
+		check(t, tx.QueryRow(ctx, `SELECT count(*) FROM owner_board_moves WHERE ticket_id=$1 AND actor_id=$2 AND note LIKE $3`, child, owner, "%"+root.String()+"%").Scan(&audited))
+		if done != 2 || (closed && audited != 0) || (!closed && audited != 1) {
+			t.Fatal(closed, done, audited)
+		}
+		check(t, tx.Rollback(ctx))
 	}
 }

@@ -2,7 +2,9 @@
 
 ## Windows Go CLI
 
-使用 `witchup projects` 列出本机当前会话可验证的项目 UUID。逐条命令使用 `witchup --project <UUID> history` 等形式切换，未指定时仍使用原连接。新项目可用 `witchup --project <UUID> config <HTTPS来源> <同一UUID>` 和 `witchup --project <UUID> login` 独立配置，登录仅通过受保护的标准输入。一个项目的授权不会继承到新项目。离线或权限已撤销的项目不会出现在列表。
+先运行 `witchup projects --access`，按来源和项目 UUID 选择有效授权。`use_device_flag` 为真时，所有命令均使用 `witchup --device <设备 UUID> --project <项目 UUID>` 前缀，否则使用 `witchup --project <项目 UUID>`。运行 `status` 核对权限。`witchup projects` 只返回去重的 UUID。离线时列表可能不完整，不能据此要求重新授权。
+
+创建项目时选择目标工作区内 `project_create` 为真的连接，核对 `workspace_scopes` 中的 `project:create`。统一授权页可单独勾选此项，默认关闭。创建项目不会自动获得新项目的访问权。
 
 代码卡准备时须先验证 GitHub 绑定。仅保存仓库地址不能用于交付验证。仓库改名时核对 GitHub 数字 ID，更新项目地址后在变更日志中重新连接。启动时 `workspace_report` 包含 `github_id`（数字）、`branch`、`target_branch`、`base_commit`、`checkout` 和 `dirty`（布尔值），并如实报告工作区状态。
 
@@ -10,17 +12,13 @@
 
 从仓库根目录执行 `go build -o witchup.exe ./cmd/witchup`。在当前 Codex 会话中运行 `.\witchup.exe doctor` 核对授权。CLI 使用当前 CODEX_THREAD_ID 和 Windows DPAPI，不能借用另一会话的配置。
 
-新连接由 Owner 通过 Hub 授权。用 `witchup config <HTTPS来源> <项目UUID> [CA证书路径]` 配置新会话。已有配置时先核对状态，重新配置会替换当前连接。通过受保护的标准输入向 `witchup login` 提供该会话的授权，禁止把凭据写进参数、仓库或聊天。运行 `witchup status` 和 `witchup overview` 核对连接。未授权时保留现有安装，不能复用桌面令牌。
-
-`npm run agent:install` 安装独立的 witchup-remote 技能。需要更新已托管的版本时运行 `witchup skill update`。
+安装或更新官方技能时运行 `witchup skill sync`。只有首次接入且本人要求时，在真实 Codex 会话运行 `witchup connect <HTTPS来源> <分支>`。核对指纹后，在 Hub 选择项目、产品、权限与期限。无需手动登记、签发令牌或传递配对码。
 
 ## 同一设备上的多个 Codex 对话
 
-Hub 升级到迁移 00035 后，在设备页为当前项目登记 Codex，选择“授予权限”，勾选“此设备上的所有 Codex 对话”，按需选择权限。只需运行一次上述配置和登录流程。用新对话执行 `witchup status`，应看到相同的 device_id 和不同的 session_id。
-
 首次访问会自动登记会话。切换对话不会转移现有任务的执行权。关闭某个对话不影响其他对话。撤销设备或这份授权后，后续请求都会重新核验并被拒绝。
 
-同一 Windows 用户有一个默认设备连接，后续设备登录会替换该默认值。显式的单会话配置优先。此前签发的单会话授权不会自动扩大。令牌由 DPAPI 加密保存，用户仍须防止令牌外泄。
+已有旧授权可继续使用或由本人撤销。撤销前检查当前执行和工作区创建项目权限。统一授权不会自动继承旧权限。
 
 ## 任务与资料
 

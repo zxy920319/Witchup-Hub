@@ -31,6 +31,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "memory-status", "memory-sync", "memory-rebuild":
+			if err := memoryAdmin(ctx, os.Args[1]); err != nil {
+				slog.Error("Memory operation failed; check memory-status")
+				os.Exit(1)
+			}
+			return
 		case "migrate":
 			if migrateOwner(ctx) != nil {
 				slog.Error("owner migration failed")
@@ -106,6 +112,10 @@ func run(ctx context.Context, addr string) error {
 		owner.github, err = configuredApp(os.Getenv("WITCHUP_GITHUB_APP_FILE"))
 		if err != nil {
 			return errors.New("invalid GitHub App configuration")
+		}
+		owner.memorySource, err = configuredMemory(owner.github, os.Getenv("WITCHUP_MEMORY_REPOSITORY_ID"), os.Getenv("WITCHUP_MEMORY_BRANCH"))
+		if err != nil {
+			return errors.New("invalid Memory source or repository not selected")
 		}
 		if path := os.Getenv("WITCHUP_GITHUB_WEBHOOK_SECRET_FILE"); path != "" {
 			raw, err := os.ReadFile(path)

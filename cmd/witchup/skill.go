@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -81,7 +83,7 @@ new request_id. Progress does not close work. Retry uncertain writes with the
 original ID and payload. On conflict reread context. On revoked access stop.
 `
 
-const skillCurrent = skillV2 + `
+const skillV3 = skillV2 + `
 For project planning use overview and history. Use manage only with plan:write.
 Read context again after claim and after a handoff or retarget. Use block for
 an actual blocker and ack after reviewing changed requirements. Submit complete
@@ -91,12 +93,83 @@ result and contribution. Read context again to verify completion. Keep local
 desktop tickets in their original system until the owner migrates them.
 `
 
+//go:embed SKILL.md
+var skillCurrent string
+
 var modified = errors.New("unmanaged or modified Skill preserved")
 
 const skillFile = "SKILL.md"
 
 func manageSkill(home, action string, w io.Writer) error {
-	if !filepath.IsAbs(home) || (action != "install" && action != "update") {
+	if action != "sync" {
+		return writeSkill(home, action, w)
+	}
+	if err := writeSkill(home, action, w); err != nil {
+		return err
+	}
+	for _, name := range []string{"witchup-remote", "witchup-codex"} {
+		if err := retireSkill(home, name); err != nil {
+			return fmt.Errorf("witchup installed; review preserved %s: %w", name, err)
+		}
+	}
+	_, err := fmt.Fprintln(w, "witchup sync complete")
+	return err
+}
+
+// Retire known originals only after the new entry point is in place.
+func retireSkill(home, name string) error {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, part := range []string{".agents", "skills", name} {
+		info, err := root.Lstat(part)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return modified
+		}
+		child, err := root.OpenRoot(part)
+		if err != nil {
+			return err
+		}
+		defer child.Close()
+		root = child
+	}
+	info, err := root.Lstat(skillFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 {
+		return modified
+	}
+	data, err := root.ReadFile(skillFile)
+	if err != nil {
+		return err
+	}
+	if name == "witchup-codex" {
+		// Exact desktop build. Locally generated variants require review.
+		if fmt.Sprintf("%x", sha256.Sum256(data)) != "8ed4872a1d7c83fb5cae5a19b9e6e7fca07a5ee9bbbbb765cede2b929f7435d0" {
+			return modified
+		}
+	} else if string(data) != skillV1 && string(data) != skillV2 && string(data) != skillV3 {
+		return modified
+	}
+	backup := "previous-" + uuid.NewString() + ".bak"
+	if err = root.Rename(skillFile, backup); err != nil {
+		return err
+	}
+	saved, err := root.ReadFile(backup)
+	if err != nil || !bytes.Equal(saved, data) {
+		return modified
+	}
+	return nil
+}
+
+func writeSkill(home, action string, w io.Writer) error {
+	if !filepath.IsAbs(home) || (action != "install" && action != "update" && action != "sync") {
 		return invalid
 	}
 	root, err := os.OpenRoot(home)
@@ -104,8 +177,8 @@ func manageSkill(home, action string, w io.Writer) error {
 		return err
 	}
 	defer root.Close()
-	for _, component := range []string{".agents", "skills", "witchup-remote"} {
-		if action == "install" {
+	for _, component := range []string{".agents", "skills", "witchup"} {
+		if action != "update" {
 			if err := root.Mkdir(component, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 				return err
 			}
@@ -134,7 +207,9 @@ func manageSkill(home, action string, w io.Writer) error {
 			_, err = fmt.Fprintln(w, "already current")
 			return err
 		}
-		if action != "update" || (!bytes.Equal(data, []byte(skillV1)) && !bytes.Equal(data, []byte(skillV2))) {
+		// Recognize the unmodified pre-discovery skill on LF and CRLF installations.
+		previous := fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))))
+		if action == "install" || (!bytes.Equal(data, []byte(skillV1)) && !bytes.Equal(data, []byte(skillV2)) && !bytes.Equal(data, []byte(skillV3)) && previous != "93d2699fcb8a787ec08ca96b377f8a3996c9ad15e2a026f183fda6feca704a8a") {
 			return modified
 		}
 		// Move aside before exclusive creation. A concurrent editor's changes
@@ -148,7 +223,7 @@ func manageSkill(home, action string, w io.Writer) error {
 			return fmt.Errorf("changed during update, preserved in %s", backup)
 		}
 		fmt.Fprintln(w, "previous revision saved in", backup)
-	} else if !errors.Is(err, os.ErrNotExist) || action != "install" {
+	} else if !errors.Is(err, os.ErrNotExist) || action == "update" {
 		return modified
 	}
 	f, err := root.OpenFile(skillFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -162,6 +237,6 @@ func manageSkill(home, action string, w io.Writer) error {
 	if writeErr != nil {
 		return writeErr
 	}
-	_, err = fmt.Fprintln(w, "installed witchup-remote")
+	_, err = fmt.Fprintln(w, "installed witchup")
 	return err
 }

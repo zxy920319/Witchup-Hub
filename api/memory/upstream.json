@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/zxy920319/Witchup-Memory",
+  "commit": "1d4665e9a9c7a93c87a54bfe35ebc7e13f8b1ffc",
+  "version": "1.1.0",
+  "openapi_sha256": "526867e7ab1184f50d7309cb8d4ba17237daffbfd4a968a3ae68e6a4737e7044",
+  "p13_sha256": "ce57ce4f8db1570e70051177d172a4135af921ceb6ab74a32e11f17fd9a8e121",
+  "trees": {
+    "standard": "ce04d1ae4c2f415b18d7fece6bbda5c6c8d26621",
+    "registry": "27c27d7b97d65d78be6ca6967dc00086834127c8",
+    "data": "e621897eae3c5a7034f8da0a45bc2058b2dea884"
+  }
+}
