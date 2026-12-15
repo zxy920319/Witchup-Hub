@@ -1,6 +1,6 @@
 import { History } from "./vault-history";
-import { useEffect, useState, useRef } from "react";
-import { Device, vaultAPI } from "./vault";
+import { useState, useRef } from "react";
+import { Device, DeviceRead, useVaultRows, vaultAPI } from "./vault";
 import { t } from "./pwa-language";
 export type TaskProps = {
   csrf: string;
@@ -9,33 +9,18 @@ export type TaskProps = {
   title: string;
 };
 export function VaultTask({ csrf, project, task, title }: TaskProps) {
-  const [devices, set] = useState<Device[]>([]),
+  const [open,toggle] = useState(false),
     [device, select] = useState(""),
     [busy, lock] = useState(false),
     [message, say] = useState("");
   const key = useRef("");
-  useEffect(() => {
-    let active = true;
-    const load = () =>
-      vaultAPI("", csrf)
-        .then((list) => {
-          if (active) set(list);
-        })
-        .catch(() => {
-          if (active) set([]);
-        });
-    load();
-    const timer = setInterval(load, 4000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [csrf]);
+  const list = useVaultRows<Device>("", csrf, open, 4000);
+  const devices = list.rows;
   const eligible = devices.filter(
     (d) => d.Project === project && !d.Revoked && d.Online && d.Codex,
   );
   async function send(form: HTMLFormElement) {
-    if (busy) return;
+    if (busy || list.lost || !eligible.some(d=>d.Device===device)) return;
     const data = new FormData(form),
       file = String(data.get("file")),
       prompt = String(data.get("prompt"));
@@ -81,7 +66,7 @@ export function VaultTask({ csrf, project, task, title }: TaskProps) {
     }
   }
   return (
-    <details className="vault-task">
+    <details className="vault-task" onToggle={e=>{if(e.target===e.currentTarget) toggle(e.currentTarget.open)}}>
       <summary>{t("Run with local Codex", "使用本机 Codex")} · Vault</summary>
       <p>
         {t(
@@ -89,7 +74,8 @@ export function VaultTask({ csrf, project, task, title }: TaskProps) {
           "只读单个 UTF-8 文件，最大 64 KiB。本机批准后将文件与提示发给 Codex，禁止写入和执行命令。",
         )}
       </p>
-      {!eligible.length ? (
+      <DeviceRead {...list} />
+      {!eligible.length ? list.loaded && !list.lost && (
         <p>
           {t(
             "Open Local devices, connect Vault, select this project’s repository and enable Codex.",
@@ -141,13 +127,13 @@ export function VaultTask({ csrf, project, task, title }: TaskProps) {
               maxLength={500}
             />
           </label>
-          <button disabled={busy || !eligible.some((d) => d.Device === device)}>
+          <button disabled={busy || list.lost || !eligible.some((d) => d.Device === device)}>
             {t("Review and send", "核对并发送")}
           </button>
         </form>
       )}
       <p role="status">{message}</p>
-      <History task={task} csrf={csrf} />
+      {open && <History task={task} csrf={csrf} />}
     </details>
   );
 }
