@@ -54,6 +54,7 @@ try {
       Parent: null,
     },
   ]);
+  let visibleProjects = projects;
   let captures = 0;
   await page.route("**/*", (r) => {
     const req = r.request(),
@@ -119,7 +120,7 @@ try {
         if (++captures === 1) return r.abort();
         return r.fulfill({ status: 204 });
       }
-      return r.fulfill({ json: projects });
+      return r.fulfill({ json: visibleProjects });
     }
     return r.fulfill({
       json:
@@ -143,14 +144,55 @@ try {
         fullPage: true,
       });
   }
-  await page.locator(".wh select").selectOption(projects[1].ID);
+  const picker = page.locator(".wh select");
+  const title = page.getByRole("textbox", { name: "新待办" });
+  const add = page.getByRole("button", {name:"添加", exact:true});
+  await picker.selectOption(projects[2].ID);
+  await title.fill("保留标题");
+  visibleProjects = projects.slice(0,1);
+  await add.click();
+  await page.getByText(/标题已保留/).waitFor();
+  assert.equal(await title.inputValue(),"保留标题");
+  assert.equal(await picker.inputValue(),"");
+  assert.ok(await add.isDisabled());
+  assert.equal(captures,0);
+  await picker.selectOption(projects[0].ID);
+  assert.ok(await add.isEnabled());
+  await title.fill("");
+  visibleProjects = projects;
+  await page.reload();
+  await picker.selectOption(projects[1].ID);
   await page.getByRole("textbox", { name: "新待办" }).fill("整理资料");
   await page.getByRole("button", {name:"添加", exact:true}).click();
   await page.getByText(/保存结果未知/).waitFor();
+  visibleProjects = projects.slice(0,1);
+  await page.reload();
+  await page.getByText(/原项目不可用/).waitFor();
+  assert.equal(await title.inputValue(),"整理资料");
+  assert.ok(await picker.isDisabled());
+  await page.getByRole("button",{name:"仅核对"}).click();
+  await page.getByText(/原项目已不可用/).waitFor();
+  assert.equal(captures,1);
+  visibleProjects = projects;
+  await page.reload();
   await page.locator(".wh form").getByRole("button",{name:"重试"}).click();
   await page.getByText("已添加待办").waitFor();
   assert.equal(captures, 1);
   assert.equal(rows[1][1].Title, "整理资料");
+  await picker.selectOption(projects[2].ID);
+  await title.fill("断线时输入");
+  await page.context().setOffline(true);
+  await page.getByText(/离线 · 内容可能已过期/).waitFor();
+  visibleProjects = projects.slice(0,1);
+  await page.context().setOffline(false);
+  await page.getByText(/标题已保留/).waitFor();
+  assert.equal(await title.inputValue(),"断线时输入");
+  assert.ok(await add.isDisabled());
+  assert.equal(captures,1);
+  await title.fill("");
+  await page.waitForFunction(() => document.querySelector(".wh select").value.endsWith("0"));
+  visibleProjects = projects;
+  await page.reload();
   await page.getByText("检查日历同步").click();
   await page.waitForURL("**/#board?project=*&ticket=*");
   await page.setViewportSize({ width: 1280, height: 840 });
