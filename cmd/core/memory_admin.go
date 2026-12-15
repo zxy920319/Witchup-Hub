@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"time"
 
@@ -45,4 +46,35 @@ func memoryAdmin(parent context.Context, action string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(status)
+}
+
+func memoryBudget(parent context.Context, commit string) error {
+	ctx, cancel := context.WithTimeout(parent, time.Minute)
+	defer cancel()
+	app, err := configuredApp(os.Getenv("WITCHUP_GITHUB_APP_FILE"))
+	if err != nil {
+		return err
+	}
+	cfg, err := configuredMemory(app, os.Getenv("WITCHUP_MEMORY_REPOSITORY_ID"), os.Getenv("WITCHUP_MEMORY_BRANCH"))
+	if err != nil || cfg == nil {
+		return githubapp.ErrInvalid
+	}
+	if commit == "" {
+		commit, err = app.MemoryTip(ctx, *cfg)
+		if err != nil {
+			return err
+		}
+	}
+	tree, err := app.OpenMemoryTree(ctx, cfg.RepositoryID, commit)
+	if err != nil {
+		return err
+	}
+	report, err := knowledge.MeasureInput(tree)
+	if err != nil && !errors.Is(err, knowledge.ErrCorpusBudget) {
+		return err
+	}
+	if e := json.NewEncoder(os.Stdout).Encode(report); e != nil {
+		return e
+	}
+	return err
 }
