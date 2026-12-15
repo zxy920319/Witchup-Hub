@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "build": "npm run typecheck && node scripts/build.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node scripts/account-icons.mjs && node --test test/*.test.mjs"
   },
   "devDependencies": {
     "@types/react": "19.3.3",
@@ -17,6 +17,7 @@
     "workbox-strategies": "7.4.1"
   },
   "dependencies": {
+    "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

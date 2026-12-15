@@ -1,3 +1,4 @@
+import { HubIcon } from "./hub-icon";
 import { useEffect, useState, useRef } from "react";
 import { t } from "./pwa-language";
 import "./project-changes.css";
@@ -259,7 +260,7 @@ export function ProjectChanges({
               {t("Copy link", "复制链接")}
             </button>
             <a href={x.URL} target="_blank" rel="noreferrer">
-              GitHub ↗
+              GitHub <HubIcon name="ArrowUpRight" />
             </a>
             {!archived && (
               <button

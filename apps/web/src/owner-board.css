@@ -39,7 +39,7 @@
   color: inherit;
   text-underline-offset: 0.22em;
 }
-.board-page svg {
+.board-page svg:not(.lucide) {
   inline-size: 19px;
   block-size: 19px;
   flex: none;
@@ -351,10 +351,6 @@
   color: var(--accent-dark);
   font-size: 13px;
   font-weight: 680;
-}
-.board-page .queue-action svg {
-  width: 16px;
-  height: 16px;
 }
 .board-page .queue-empty {
   padding: 4px 5px 8px;
@@ -1143,6 +1139,7 @@
     padding-inline: 5px;
   }
 }
+.board-page .mobile-hub .lucide,
 .board-page .mobile-hub,
 .board-page .other-lane {
   display: none;
@@ -1161,9 +1158,6 @@
 }
 .board-page .scope-up {
   margin: 0 6px 10px 0;
-}
-.board-page .rail .calendar-link::before {
-  content: "□";
 }
 .board-page .pop small {
   color: var(--muted);

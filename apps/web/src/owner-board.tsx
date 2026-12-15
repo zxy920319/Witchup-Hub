@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { HubIcon } from "./hub-icon";
 import "./owner-board.css";
 import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
@@ -994,7 +995,7 @@ export function OwnerBoard({
             e.preventDefault();
         }}
       >
-        {t("Calendar", "日历")}
+        <HubIcon name="CalendarDays" />{t("Calendar", "日历")}
       </a>
     ),
     account = <a href="/owner/">{t("Account & sign out", "账户")}</a>;
@@ -1100,14 +1101,14 @@ export function OwnerBoard({
         <div className="brand">{logo("rail")}witchup</div>
         <div className="rail-content">
           <div className="workspace">
-            <span className="workspace-icon">◇</span>
+            <span className="workspace-icon"><HubIcon name="Layers" /></span>
             <div>
               {t("Personal workspace", "个人工作区")}
               <small>Witchup Hub</small>
             </div>
           </div>
           <nav>
-            <a href="#home">⌂　{t("Home", "首页")}</a>
+            <a href="#home"><HubIcon name="House" />{t("Home", "首页")}</a>
             <p>{t("Project", "项目")}</p>
             <a
               className="selected"
@@ -1118,7 +1119,7 @@ export function OwnerBoard({
                 jump("work");
               }}
             >
-              ◫　{board}
+              <HubIcon name="Columns3" />{board}
             </a>
             <a
               href="#board"
@@ -1128,7 +1129,7 @@ export function OwnerBoard({
                 jump("queue");
               }}
             >
-              ▱　{needs}
+              <HubIcon name="Inbox" />{needs}
               <span className="rail-count">{count}</span>
             </a>
             {calendar}
@@ -1160,7 +1161,7 @@ export function OwnerBoard({
         <div className="topbar">
           <strong className="mobile-brand">{logo("mob")}Witchup</strong>
           <div className="crumb">
-            <span>{t("Personal workspace", "个人工作区")}　›</span>
+            <span>{t("Personal workspace", "个人工作区")} <HubIcon name="ChevronRight" /></span>
             <select
               aria-label={t("Project", "项目")}
               value={project}
@@ -1204,15 +1205,7 @@ export function OwnerBoard({
               aria-expanded={menu}
               onClick={() => toggle(!menu)}
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              >
-                <path d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
+              <HubIcon name="Menu" />
             </button>
             {menu && (
               <div className="pop">
@@ -1366,7 +1359,7 @@ export function OwnerBoard({
               disabled={!ready}
               onClick={() => capture()}
             >
-              ＋ {t("Add task", "添加任务")}
+              <HubIcon name="Plus" /> {t("Add task", "添加任务")}
             </button>
           </div>
           {project && !offline && (
@@ -1393,15 +1386,7 @@ export function OwnerBoard({
               <section className="attention" id="queue">
                 <div className="attention-heading">
                   <span className="attention-icon">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M2 12l3-8h14l3 8v7H2zM2 12h6l2 3h4l2-3h6" />
-                    </svg>
+                    <HubIcon name="Inbox" />
                   </span>
                   <h2
                     title={t(
@@ -1428,14 +1413,14 @@ export function OwnerBoard({
                     aria-expanded={expanded}
                     onClick={() => expand(!expanded)}
                   >
-                    {expanded ? "⌄" : "›"}
+                    <HubIcon name="ChevronDown" />
                   </button>
                 </div>
                 {ready && expanded && (
                   <div className={fullQueue ? "queue full" : "queue"}>
                     {retry && (
                       <button className="queue-row" onClick={() => capture()}>
-                        ⚠<strong>{t("Save unconfirmed", "保存待核对")}</strong>
+                        <HubIcon name="TriangleAlert" /><strong>{t("Save unconfirmed", "保存待核对")}</strong>
                         {t("Retry", "重试")}
                       </button>
                     )}
@@ -1451,7 +1436,7 @@ export function OwnerBoard({
                             (c.State === "blocked" ? "blocked" : "")
                           }
                         >
-                          {c.State === "blocked" ? "⚠" : "✓"}
+                          {c.State === "blocked" ? <HubIcon name="TriangleAlert" /> : <HubIcon name="Check" />}
                         </span>
                         <span className="queue-text">
                           <strong>{c.Title}</strong>
@@ -1463,7 +1448,7 @@ export function OwnerBoard({
                           {c.State === "blocked"
                             ? t("Review blocker", "查看阻塞")
                             : t("Review evidence", "查看依据")}{" "}
-                          ›
+                          <HubIcon name="ChevronRight" />
                         </span>
                       </button>
                     ))}
@@ -1476,7 +1461,7 @@ export function OwnerBoard({
                     className="scope-up"
                     onClick={() => setScope(byID.get(scope)?.Parent || "")}
                   >
-                    ↑ {t("Up one level", "返回上一级")} ·{" "}
+                    <HubIcon name="ArrowUp" /> {t("Up one level", "返回上一级")} ·{" "}
                     {byID.get(scope)?.Title}
                   </button>
                 )}
@@ -1494,7 +1479,7 @@ export function OwnerBoard({
                     ]
                       .filter(Boolean)
                       .join(" / ")}{" "}
-                    ×
+                    <HubIcon name="X" />
                   </button>
                 )}
                 <div className="board-toolbar">
@@ -1506,15 +1491,7 @@ export function OwnerBoard({
                   </div>
                   <div className="tools">
                     <label className="search">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.7"
-                      >
-                        <circle cx="10" cy="10" r="7" />
-                        <path d="M15 15L21 21" />
-                      </svg>
+                      <HubIcon name="Search" />
                       <input
                         type="search"
                         ref={finder}
@@ -1527,14 +1504,7 @@ export function OwnerBoard({
                     </label>
                     <div className="filter">
                       <span>
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                        >
-                          <path d="M3 7h18M3 17h18M8 4v6M16 14v6" />
-                        </svg>
+                        <HubIcon name="SlidersHorizontal" />
                       </span>
                       {filter(
                         t("All owners", "全部负责人"),
@@ -1569,6 +1539,7 @@ export function OwnerBoard({
                         >
                           {children(c.ID).length > 0 && (
                             <button
+                              aria-label={t("Toggle subtasks", "展开或折叠子任务") + " " + c.Title}
                               aria-expanded={!fold.includes(c.ID)}
                               onClick={() =>
                                 collapse(
@@ -1578,7 +1549,7 @@ export function OwnerBoard({
                                 )
                               }
                             >
-                              {fold.includes(c.ID) ? "＋" : "−"}
+                              {fold.includes(c.ID) ? <HubIcon name="Plus" /> : <HubIcon name="Minus" />}
                             </button>
                           )}
                           <button onClick={() => show(c)}>
@@ -1678,7 +1649,7 @@ export function OwnerBoard({
                               void save();
                             }}
                           >
-                            ＋
+                            <HubIcon name="Plus" />
                             <input
                               ref={input}
                               aria-label={t("New ticket", "新建票据")}
@@ -1702,7 +1673,7 @@ export function OwnerBoard({
                               }
                               disabled={!ready || busy || !title.trim()}
                             >
-                              {retry ? t("Retry", "重试") : "↵"}
+                              {retry ? t("Retry", "重试") : <HubIcon name="CornerDownLeft" />}
                             </button>
                           </form>
                           {capturing && (
@@ -1858,7 +1829,7 @@ export function OwnerBoard({
                                     openMove(c, i, "");
                                 }}
                               >
-                                ⠿
+                                <HubIcon name="GripVertical" />
                               </span>
                               <span className="task-key">{c.Key}</span>
                               {c.Due && (
@@ -1896,7 +1867,7 @@ export function OwnerBoard({
                                     stages[lanes.findIndex((l) => l.length > 0)]
                                   ]
                                 }{" "}
-                                →
+                                <HubIcon name="ArrowRight" />
                               </button>
                             )}
                           </p>
@@ -2071,7 +2042,7 @@ export function OwnerBoard({
             {!editing &&
               chain.map((c) => (
                 <button key={c.ID} onClick={() => show(c)}>
-                  ↑ {c.Title}
+                  <HubIcon name="ArrowUp" /> {c.Title}
                 </button>
               ))}
             <h1 id="board-detail-title">
@@ -2468,12 +2439,12 @@ export function OwnerBoard({
                   jump("work");
                 }}
               >
-                {t("Browse subtasks", "浏览子任务")} ›
+                {t("Browse subtasks", "浏览子任务")} <HubIcon name="ChevronRight" />
               </button>
             )}
             {children(current.ID).map((c) => (
               <button key={c.ID} className="card" onClick={() => show(c)}>
-                ↳ {c.Title} · {labels[c.State]}
+                <HubIcon name="CornerDownRight" /> {c.Title} · {labels[c.State]}
               </button>
             ))}
           </>

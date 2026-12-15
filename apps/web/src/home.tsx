@@ -1,3 +1,4 @@
+import { HubIcon } from "./hub-icon";
 import { useEffect, useState } from "react";
 import { type Card, type Project, readBoard, url } from "./board-client";
 import { t, language } from "./pwa-language";
@@ -209,7 +210,7 @@ export function Home({
             ? t("Overdue", "逾期") + " · " + c.Due
             : c.Due === today
               ? t("Today", "今天到期")
-              : "↗"}
+              : <HubIcon name="ArrowUpRight" />}
       </em>
     </a>
   );
@@ -227,7 +228,7 @@ export function Home({
               {item?.c.Title || p.Name}
               {item && <small>{p.Name}</small>}
             </span>
-            ↗
+            <HubIcon name="ArrowUpRight" />
           </a>,
         ]
       : [];
@@ -319,12 +320,12 @@ export function Home({
                 <h2>{t("Projects", "项目")}</h2>
                 {projects.map((p) => (
                   <a className="wh-row" key={p.ID} href={link(p.ID)}>
-                    <b>{p.Name}</b>↗
+                    <b>{p.Name}</b><HubIcon name="ArrowUpRight" />
                   </a>
                 ))}
                 {!projects.length && !loading && !failed && (
                   <a href="#board">
-                    {t("Open board to get started", "打开看板开始使用")} →
+                    {t("Open board to get started", "打开看板开始使用")} <HubIcon name="ArrowRight" />
                   </a>
                 )}
               </section>
@@ -348,7 +349,7 @@ export function Home({
             <div>
               <section>
                 <h2>
-                  <a href="#calendar">{t("Today", "今日日程")} ↗</a>
+                  <a href="#calendar">{t("Today", "今日日程")} <HubIcon name="ArrowUpRight" /></a>
                 </h2>
                 {events.map((e, i) => (
                   <a key={i} href="#calendar" className="wh-row">

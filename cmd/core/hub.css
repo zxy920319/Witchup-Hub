@@ -81,23 +81,10 @@
 .hub-rail .hub-account {
   margin-top: auto;
 }
-.hub-rail a::before {
-  width: 18px;
-  text-align: center;
-  color: var(--rail-muted);
-  font-size: 18px;
-}
-.hub-rail a[href$="#home"]::before {
-  content: "⌂";
-}
-.hub-rail a[href*="#board"]::before {
-  content: "◫";
-}
-.hub-rail a[href*="#calendar"]::before {
-  content: "□";
-}
-.hub-rail .hub-account::before {
-  content: "◎";
+.lucide {
+  flex: none;
+  vertical-align: middle;
+  pointer-events: none;
 }
 @media (max-width: 1060px) {
   .hub-shell {
@@ -126,7 +113,7 @@
     padding: 0 8px;
     font-size: 13px;
   }
-  .hub-rail a::before {
+  .hub-rail .lucide {
     display: none;
   }
   .hub-rail .hub-account {
