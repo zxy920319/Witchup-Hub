@@ -12,13 +12,20 @@ type TraceTicket struct {
 	Label string
 }
 type TraceStep struct{ Snapshot, Execution, Digest string }
+type TraceDelivery struct {
+	Completion, Execution, Digest, Binding string
+	Current                                bool
+	Git                                    VerifiedDelivery
+}
 type Trace struct {
-	Missing      []string
-	LegacyStatus string
-	Ticket       uuid.UUID
-	Steps        []TraceStep
-	Observations []evidence.Entry
-	Legacy       []evidence.Legacy
+	Deliveries            []TraceDelivery
+	CurrentObservationIDs []string
+	Missing               []string
+	LegacyStatus          string
+	Ticket                uuid.UUID
+	Steps                 []TraceStep
+	Observations          []evidence.Entry
+	Legacy                []evidence.Legacy
 }
 
 func (q *Queries) TraceTickets(ctx context.Context, w, p uuid.UUID) ([]TraceTicket, error) {
@@ -51,6 +58,9 @@ func (q *Queries) Trace(ctx context.Context, w, p, t uuid.UUID) (Trace, error) {
 	if err != nil {
 		return Trace{}, err
 	}
+	if err = q.traceDeliveries(ctx, w, p, t, &trace); err != nil {
+		return Trace{}, err
+	}
 	// Project only hashes and references, never raw imported records.
 	rows, err = q.db.Query(ctx, `SELECT collection,ordinal,coalesce(source_id,''),sha256 FROM legacy_records
  WHERE workspace_id=$1 AND record->>'project_id'=$2 AND record->>'ticket_id'=$3
@@ -58,21 +68,70 @@ func (q *Queries) Trace(ctx context.Context, w, p, t uuid.UUID) (Trace, error) {
 	if err != nil {
 		return Trace{}, err
 	}
-	for _, d := range []evidence.Dimension{evidence.Integration, evidence.Checks, evidence.Acceptance, evidence.Deployment, evidence.Runtime} {
-		found := false
-		for _, entry := range trace.Observations {
-			if entry.Observation.Dimension == d {
-				found = true
-				break
-			}
-		}
-		if !found {
-			trace.Missing = append(trace.Missing, string(d))
-		}
-	}
 	trace.Legacy, err = pgx.CollectRows(rows, pgx.RowToStructByPos[evidence.Legacy])
 	if len(trace.Legacy) > 0 {
 		trace.LegacyStatus = "legacy_unverified"
 	}
 	return trace, err
+}
+
+// Keep completion proofs separate from the append-only observation ledger.
+func (q *Queries) traceDeliveries(ctx context.Context, w, p, t uuid.UUID, trace *Trace) error {
+	rows, err := q.db.Query(ctx, `WITH ticket AS (
+ SELECT tw.*, (SELECT c.id::text FROM context_snapshots c WHERE c.workspace_id=$1 AND c.project_id=$2 AND c.ticket_id=$3 ORDER BY created_at DESC,id DESC LIMIT 1) snap
+ FROM ticket_work tw WHERE workspace_id=$1 AND project_id=$2 AND id=$3
+ ), proofs AS (
+ SELECT r.id completion,e.id::text execution,r.payload::jsonb->'git' git,
+ e.assignment_epoch=t.assignment_epoch AND e.state='completed' AND r.payload::jsonb->>'snapshot_id'=t.snap eligible
+ FROM ticket t JOIN executions e ON (e.workspace_id,e.project_id,e.ticket_id)=(t.workspace_id,t.project_id,t.id)
+ JOIN execution_results r ON (r.workspace_id,r.project_id,r.execution_id)=(e.workspace_id,e.project_id,e.id)
+ UNION ALL
+ SELECT g.id,'',g.git::jsonb,g.version=t.row_version FROM ticket t JOIN group_decisions g
+ ON (g.workspace_id,g.project_id,g.ticket_id)=(t.workspace_id,t.project_id,t.id)
+ )
+ SELECT d.completion::text,d.execution,coalesce(c.digest,''),coalesce(b.binding_id::text,''),
+ coalesce(t.state='done' AND d.eligible AND d.git->>'Snapshot'=t.snap AND b.binding_id IS NOT NULL,false),d.git
+ FROM proofs d CROSS JOIN ticket t
+ LEFT JOIN context_snapshots c ON c.workspace_id=$1 AND c.project_id=$2 AND c.ticket_id=$3 AND c.id::text=d.git->>'Snapshot'
+ LEFT JOIN repository_bindings b ON b.workspace_id=$1 AND b.project_id=$2 AND b.github_id::text=d.git->>'Repository' AND b.revision::text=d.git->>'BindingRevision'
+ WHERE jsonb_typeof(d.git)='object' ORDER BY 5 DESC,1`, w, p, t)
+	if err != nil {
+		return err
+	}
+	trace.Deliveries, err = pgx.CollectRows(rows, pgx.RowToStructByPos[TraceDelivery])
+	if err != nil {
+		return err
+	}
+	trace.classify(p)
+	return nil
+}
+func (trace *Trace) classify(p uuid.UUID) {
+	seen := map[evidence.Dimension]bool{}
+	var current *evidence.Subject
+	for _, d := range trace.Deliveries {
+		if !d.Current {
+			continue
+		}
+		g := d.Git
+		current = &evidence.Subject{ProjectID: p.String(), TicketID: trace.Ticket.String(), ExecutionID: d.Execution, SnapshotID: g.Snapshot, SnapshotSHA256: d.Digest, RepositoryID: d.Binding, ConfigurationRevision: g.BindingRevision, Ref: "refs/heads/" + g.Target, Commit: g.Result}
+		seen[evidence.Integration] = true
+		break
+	}
+	for _, e := range trace.Observations {
+		s := e.Observation.Subject
+		if current != nil {
+			if s != *current {
+				continue
+			}
+		} else if s.Commit != "" || len(trace.Deliveries) > 0 || len(trace.Steps) == 0 || s.SnapshotID != trace.Steps[0].Snapshot || s.ExecutionID != trace.Steps[0].Execution || s.SnapshotSHA256 != trace.Steps[0].Digest {
+			continue
+		}
+		trace.CurrentObservationIDs = append(trace.CurrentObservationIDs, e.ID)
+		seen[e.Observation.Dimension] = true
+	}
+	for _, d := range []evidence.Dimension{evidence.Integration, evidence.Checks, evidence.Acceptance, evidence.Deployment, evidence.Runtime} {
+		if !seen[d] {
+			trace.Missing = append(trace.Missing, string(d))
+		}
+	}
 }

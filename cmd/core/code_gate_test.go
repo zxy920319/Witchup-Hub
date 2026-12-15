@@ -219,6 +219,15 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	if calls != 4 {
 		t.Fatalf("expected two PR and two ref lookups including replay, got %d", calls)
 	}
+	checkTrace := func(ticket uuid.UUID, result string, group bool) {
+		t.Helper()
+		var trace db.Trace
+		raw := send("evidence", token, remote.Request{Ticket: ticket}, 200).Evidence
+		if json.Unmarshal(raw, &trace) != nil || len(trace.Deliveries) != 1 || !trace.Deliveries[0].Current || trace.Deliveries[0].Git.Result != result || (trace.Deliveries[0].Execution == "") != group || strings.Join(trace.Missing, ",") != "checks,acceptance,deployment,runtime" {
+			t.Fatalf("unexpected delivery %+v missing %v", trace.Deliveries, trace.Missing)
+		}
+	}
+	checkTrace(id, req.Merges[len(req.Merges)-1].Result, false)
 	proof := send("history", token, remote.Request{Object: id}, 200)
 	for _, value := range []string{"Implement delivery", "release", req.Merges[0].Result, id.String()} {
 		if !bytes.Contains(proof.Context, []byte(value)) {
@@ -323,6 +332,7 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 				t.Fatal("group not closed")
 			}
 		}
+		checkTrace(parent, parentMerge[0].Result, true)
 		history := send("history", planner, remote.Request{Object: parent}, 200)
 		if bytes.Count(history.Context, []byte(parentMerge[0].Result)) != 2 || !bytes.Contains(history.Context, []byte(childIDs[1].String())) {
 			t.Fatal("missing parent delivery or duplicate decision")

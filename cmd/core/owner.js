@@ -401,6 +401,21 @@ function renderTrace(rows,data) {
   const missing=t('Missing','缺少记录');
   rows.replaceChildren(element('small',t('Ticket ','任务 ')+data.Ticket));
   const observations=data.Observations||[];
+  const current=new Set(data.CurrentObservationIDs||[]);
+  for (const delivery of data.Deliveries||[]) {
+    const panel=element('section',null,'trace-panel');
+    const git=delivery.Git;
+    panel.append(element('strong',delivery.Current?t('Current merge','当前合并'):t('Historical merge','历史合并')),
+      element('code',delivery.Completion),element('code',git.Target+' · '+git.Result),
+      element('code',git.Snapshot||missing),element('code',delivery.Execution||t('Group decision','分组决议')));
+    for (const pr of git.Merges||[]) panel.append(element('small','#'+pr.pr+' · '+pr.result+' · '+(pr.contribution||'')));
+    rows.append(panel);
+  }
+  for (const [key,label] of [['checks','CI'],['deployment',t('Deployment','部署')]]) {
+    const matches=observations.filter(e=>current.has(e.ID)&&e.Observation.Dimension===key);
+    rows.append(element('small',t('Current ','当前 ')+label+' · '+(matches.map(e=>e.Observation.Outcome).join(', ')||t('Not collected','未采集'))));
+  }
+  rows.append(element('strong',t('Observation ledger (all executions)','观察记录（含历史执行）')));
   const steps=[...(data.Steps||[])];
   for (const entry of observations) {
     const s=entry.Observation.Subject;
@@ -429,7 +444,7 @@ function renderTrace(rows,data) {
           const o=entry.Observation;
           const detail=element('details');
           const labels={unknown:t('Unknown','未知'),pass:t('Passed','通过'),fail:t('Failed','失败')};
-          detail.append(element('summary',(labels[o.Outcome]||labels.unknown)+' · '+entry.Source,'trace-'+o.Outcome));
+          detail.append(element('summary',(current.has(entry.ID)?t('Current','当前'):t('Historical or unmatched','历史或未匹配'))+' · '+(labels[o.Outcome]||labels.unknown)+' · '+entry.Source,'trace-'+o.Outcome));
           detail.append(element('small',entry.ActorID+' · '+new Date(o.ObservedAt).toLocaleString()),
             element('code',entry.ID+' · '+o.Digest));
           if (o.PolicyRevision) detail.append(element('small',t('Policy revision ','规则版本 ')+o.PolicyRevision));
