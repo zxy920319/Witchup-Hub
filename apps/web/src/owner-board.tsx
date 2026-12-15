@@ -168,6 +168,7 @@ export function OwnerBoard({
   }
   const [cards, display] = useState<Card[]>([]);
   const [query, search] = useState("");
+  const [laterEdit, setLaterEdit] = useState("");
   const [editing, setEditing] = useState(false);
   const [moving, chooseMove] = useState<Card | null>(null);
   const [focus, inspect] = useState("");
@@ -2041,6 +2042,7 @@ export function OwnerBoard({
         }}
         onClose={() => {
           if (window.history.state?.boardDetail) window.history.back();
+          setLaterEdit("");
           setEditing(false);
           inspect("");
           newDraft(null);
@@ -2091,7 +2093,10 @@ export function OwnerBoard({
                 cancel={() =>
                   draft ? detail.current?.close() : setEditing(false)
                 }
-                saved={(next) => {
+                saved={(next, changedAgain) => {
+                  const update = changedAgain
+                    ? t("Saved, then changed again. Showing the latest version.", "已保存，随后又有变更。当前显示最新版。")
+                    : "";
                   if (
                     draft ||
                     next.Parent !== current.Parent ||
@@ -2101,6 +2106,7 @@ export function OwnerBoard({
                   ) {
                     detail.current?.close();
                     reset();
+                    if (update) notify(update);
                     setScope(next.Parent || "");
                     setHistory(next.Archived || next.State === "cancelled");
                     setStage(next.State === "cancelled" ? 2 : 0);
@@ -2110,12 +2116,14 @@ export function OwnerBoard({
                   display((rows) =>
                     rows.map((c) => (c.ID === next.ID ? next : c)),
                   );
+                  setLaterEdit(update);
                   setRecord(next);
                   setEditing(false);
                 }}
               />
             ) : (
               <>
+                {laterEdit && <p role="status">{laterEdit}</p>}
                 <p>{current.Description}</p>
                 {current.CanStop && !current.Archived && !offline && (
                   <button
