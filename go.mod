@@ -16,7 +16,7 @@ require (
 
 require (
 	github.com/google/go-querystring v1.2.0 // indirect
-	github.com/yuin/goldmark v1.7.13 // indirect
+	github.com/yuin/goldmark v1.7.13
 )
 
 require (
