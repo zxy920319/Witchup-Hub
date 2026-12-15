@@ -100,4 +100,13 @@ func TestFullArchive(t *testing.T) {
 	if err != nil || len(c.Documents) != 27 {
 		t.Fatal(err)
 	}
+	for _, doc := range c.Documents {
+		var b strings.Builder
+		for _, chunk := range SplitDocument(doc) {
+			b.WriteString(chunk.Text)
+		}
+		if b.String() != doc.Body {
+			t.Fatal(doc.ID)
+		}
+	}
 }
