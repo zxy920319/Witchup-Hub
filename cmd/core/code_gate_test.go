@@ -16,13 +16,19 @@ import (
 	"time"
 )
 
-type mergeFixture struct{}
+type mergeFixture struct{ before func() }
 
-func (mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
+func (f mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
+	if f.before != nil {
+		f.before()
+	}
 	var body string
 	switch r.URL.Path {
-	case "/repos/team/demo/pulls/7":
+	case "/repos/team/demo/pulls/7", "/repos/team/demo/pulls/8":
 		body = `{"number":7,"html_url":"https://github.com/team/demo/pull/7","state":"closed","merged":true,"merged_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","merge_commit_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","base":{"ref":"release","repo":{"id":42,"full_name":"team/demo"}},"head":{"ref":"feature/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repo":{"id":42}}}`
+		if strings.HasSuffix(r.URL.Path, "/8") {
+			body = strings.ReplaceAll(strings.ReplaceAll(body, `"number":7`, `"number":8`), "/pull/7", "/pull/8")
+		}
 	case "/repos/team/demo/git/ref/heads/release":
 		body = `{"ref":"refs/heads/release","object":{"type":"commit","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}`
 	default:
@@ -129,10 +135,56 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	req.Key = uuid.New()
 	req.Merges[0].Contribution = "Implement delivery"
 	req.Merges[0].Head = strings.Repeat("a", 40)
+	shortGrant, shortToken, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.ExecutionComplete}, Expires: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked := false
+	http.DefaultTransport = mergeFixture{before: func() {
+		if !revoked {
+			if err := grants.RevokeGrant(ctx, owner, shortGrant); err != nil {
+				t.Fatal(err)
+			}
+			revoked = true
+		}
+	}}
+	send("complete", shortToken, req, 409)
+	if !revoked {
+		t.Fatal("did not exercise revocation during verification")
+	}
+	req.Key = uuid.New()
+	calls := 0
+	http.DefaultTransport = mergeFixture{before: func() {
+		calls++
+		if calls != 1 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+		if n := h.store.Pool.Stat().AcquiredConns(); n != 0 {
+			t.Errorf("provider holds %d connections", n)
+		}
+		exec("INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,2,42,'team/demo','main','merge')", w, p, uuid.New())
+	}}
+	send("complete", token, req, 409)
+	fresh = send("context", token, remote.Request{Ticket: id}, 200)
+	if *fresh.Snapshot != req.Snapshot {
+		req.Snapshot = *fresh.Snapshot
+		req.Key = uuid.New()
+		req.Version = send("ack", token, req, 200).Version
+	}
+	req.Key = uuid.New()
+	second := req.Merges[0]
+	second.PR = 8
+	req.Merges = append(req.Merges, second)
+	calls = 0
+	http.DefaultTransport = mergeFixture{before: func() { calls++ }}
 	if send("complete", token, req, 200).State != "done" {
 		t.Fatal("not done")
 	}
 	send("complete", token, req, 200)
+	if calls != 4 {
+		t.Fatalf("expected two PR and two ref lookups including replay, got %d", calls)
+	}
 	proof := send("history", token, remote.Request{Object: id}, 200)
 	for _, value := range []string{"Implement delivery", "release", req.Merges[0].Result, id.String()} {
 		if !bytes.Contains(proof.Context, []byte(value)) {

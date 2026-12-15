@@ -285,7 +285,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	if action == "manage" && in.Kind == "task" {
 		cmd.Operation += "/task/" + in.Object.String()
 	}
-	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+	var check deliveryCheck
+	apply := func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+		if check.verified {
+			if err := g.RecheckDelivery(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project); err != nil {
+				return db.Reply{}, nil, err
+			}
+		}
 		if action == "manage" {
 			if in.Kind == "offer_tickets" || in.Kind == "accept_tickets" {
 				return q.TransferTickets(ctx, cmd, in, id.Grant)
@@ -330,7 +336,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		var delivery *db.VerifiedDelivery
 		if requirements.Ticket.Type == "code" && requirements.Leaf && action != "report" {
-			delivery, err = s.codeGate(ctx, q, target, requirements, action, in, sid)
+			delivery, err = s.codeGate(&check, ctx, q, target, requirements, action, in, sid)
 			if err != nil {
 				return db.Reply{}, nil, err
 			}
@@ -386,7 +392,18 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		body, err := json.Marshal(out)
 		return db.Reply{Status: 200, Body: body}, nil, err
-	})
+	}
+	// A receipt hit skips both the preflight and the network. A miss for a
+	// code completion rolls back preflight, then repeats the guarded mutation.
+	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, apply)
+	if errors.Is(err, errVerifyDelivery) {
+		err = s.verifyDelivery(ctx, &check, in.Merges)
+		if err == nil {
+			commitCtx, cancel := context.WithDeadline(ctx, check.deadline)
+			defer cancel()
+			reply, _, err = db.ExecuteOnce(commitCtx, s.store.Pool, cmd, apply)
+		}
+	}
 	var impact *db.ReopenRequired
 	if errors.As(err, &impact) {
 		w.Header().Set("Content-Type", "application/json")
