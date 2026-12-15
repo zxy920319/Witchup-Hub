@@ -285,6 +285,35 @@ func testOwnerMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p,
 		return err
 	}
 	check(t, move(1, "todo", "in_progress", ""))
+	t.Run("owner holds work until returned to todo", func(t *testing.T) {
+		sp, err := tx.Begin(ctx)
+		check(t, err)
+		defer sp.Rollback(ctx)
+		sq := New(sp)
+		actor := uuid.New()
+		_, err = sq.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"})
+		check(t, err)
+		session := deviceFixture(t, ctx, sq, w, p, actor, uuid.New(), uuid.New(), "opaque")
+		_, err = sq.RegisterSession(ctx, session)
+		check(t, err)
+		claim := ClaimTicketParams{WorkspaceID: w, ProjectID: p, TicketID: id, SessionID: session.ID}
+		for _, version := range []int64{1, 2} {
+			claim.ExpectedVersion = version
+			if _, err = sq.ClaimTicket(ctx, claim); !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatalf("claim during manual work at %d: %v", version, err)
+			}
+		}
+		check(t, move(2, "in_progress", "todo", "", b))
+		claim.ExpectedVersion = 3
+		_, err = sq.ClaimTicket(ctx, claim)
+		check(t, err)
+		if !errors.Is(move(3, "todo", "in_progress", ""), pgx.ErrNoRows) {
+			t.Fatal("stale owner move after claim")
+		}
+		if !errors.Is(move(4, "todo", "in_progress", ""), MoveConflict("assigned")) {
+			t.Fatal("owner took assigned work")
+		}
+	})
 	if !errors.Is(move(1, "todo", "done", ""), pgx.ErrNoRows) {
 		t.Fatal("stale move allowed")
 	}
