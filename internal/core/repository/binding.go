@@ -41,9 +41,11 @@ type Target struct {
 var slug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9._-]{1,100}$`)
 
 func (r Remote) URL() string { return "https://github.com/" + r.FullName + ".git" }
-func (r Remote) Valid() bool {
-	_, name, _ := strings.Cut(r.FullName, "/")
-	return r.ID > 0 && slug.MatchString(r.FullName) && name != "." && name != ".."
+func (r Remote) Valid() bool { return r.ID > 0 && ValidFullName(r.FullName) }
+
+func ValidFullName(fullName string) bool {
+	_, name, _ := strings.Cut(fullName, "/")
+	return slug.MatchString(fullName) && name != "." && name != ".."
 }
 
 // CheckURL accepts only the observed GitHub HTTPS name. Never infer identity
