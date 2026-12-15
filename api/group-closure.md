@@ -38,3 +38,7 @@ reconcile history by child object_id, then retry the identical payload
 and key if needed. Check reopen_confirmations for actor, session, server
 time, child and ancestor versions. This is a trusted plan:write agent's
 attestation, not independent identity proof. It grants no other authority.
+
+## 等待环校验
+
+新建、移动或更新计划时，服务端按写入后的关系检查等待环。父卡等待子卡，任务等待显式依赖。若沿两类关系能回到本卡，整次写入回滚。兄弟任务之间的单向依赖仍然允许。
