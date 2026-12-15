@@ -6,6 +6,7 @@ const browser = await chromium.launch({ channel: process.platform === "win32" ? 
 try {
   const page = await browser.newPage({
     locale: "zh-CN",
+    timezoneId: "Asia/Shanghai",
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(4000);
@@ -26,6 +27,8 @@ try {
   const projects = ["Witchup Hub", "Witchup Vault", "Home Assistant"].map(
     (Name, i) => ({ Name, ID: "11111111-1111-4111-8111-11111111111" + i }),
   );
+  let emptyDay = false;
+  const eventID = "22222222-2222-4222-8222-222222222222";
   const errors = [];
   page.on(
     "pageerror",
@@ -96,10 +99,14 @@ try {
           sessions: [{ id: "fixture", created: new Date().toISOString() }],
         },
       });
-    if (path.startsWith("/app/data/"))
+    if (path.startsWith("/app/data/")) {
+      if (!path.includes("/agenda/") && req.headers()["x-witchup-project"] !== projects[1].ID)
+        return r.fulfill({json:[]});
       return r.fulfill({
-        json: [
+        json: emptyDay ? [] : [
           {
+            ID: eventID, Version:1, Status:"pending", Project:true,
+            ProjectID:projects[1].ID, ProjectName:projects[1].Name,
             Title: "项目讨论",
             Start: path.slice(-10) + "T14:00:00",
             Kind: "event",
@@ -107,6 +114,7 @@ try {
           },
         ],
       });
+    }
     if (path === "/app/board/" + projects[0].ID + "/" + rows[0][0].ID)
       return r.fulfill({ json: rows[0] });
     if (path === "/app/board") {
@@ -127,9 +135,26 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  await page.clock.install({time:new Date("2026-03-11T15:59:00Z")});
   await page.goto("https://fixture.invalid/app/");
   await page.getByText("检查日历同步").waitFor();
-  await page.getByText("项目讨论").waitFor();
+  const meeting = page.locator("a.wh-row").filter({hasText:"项目讨论"});
+  await meeting.getByText(projects[1].Name).waitFor();
+  assert.ok((await meeting.getAttribute("href")).includes("day=2026-03-11"));
+  const tomorrow = page.waitForRequest(r => r.url().endsWith("/app/data/agenda/2026-03-12"));
+  await page.clock.fastForward(61000);
+  await tomorrow;
+  await page.locator('a[href*="day=2026-03-12"]').waitFor();
+  await meeting.click();
+  await page.locator("dialog[open]").waitFor();
+  assert.ok(page.url().includes("project=" + projects[1].ID));
+  assert.equal(await page.locator("dialog input").first().inputValue(), "项目讨论");
+  emptyDay = true;
+  await page.goto("https://fixture.invalid/app/#home");
+  await page.getByText("今天暂无日程").waitFor();
+  emptyDay = false;
+  await page.reload();
+  await meeting.waitFor();
   await checkRail();
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 840 });

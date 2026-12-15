@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
 	"net/http"
@@ -68,6 +69,65 @@ func TestCalendarBrowser(t *testing.T) {
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: v.workspace, ID: v.project, ProjectKey: "DEMO", Name: "Calendar", DefaultTicketType: "general"})
 	must(err)
+	t.Run("owner day across projects", func(t *testing.T) {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		second := uuid.New()
+		_, err := q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: v.workspace, ID: second, ProjectKey: "SECOND", Name: "Second", DefaultTicketType: "general"})
+		must(err)
+		for _, project := range []any{nil, v.project, second} {
+			_, err = pool.Exec(ctx, `INSERT INTO calendar_items(workspace_id,owner_id,id,project_id,kind,title,time_zone,local_start,all_day)
+ VALUES($1,$2,gen_random_uuid(),$3,'event','meeting','UTC','2023-02-01 09:00',false)`, v.workspace, v.owner, project)
+			must(err)
+		}
+		read := func(day string) []agendaEntry {
+			t.Helper()
+			w := httptest.NewRecorder()
+			v.ownerDay(w, httptest.NewRequest("GET", "/app/data/agenda/"+day, nil), day)
+			if w.Code != 200 {
+				t.Fatal(w.Code)
+			}
+			var entries []agendaEntry
+			must(json.Unmarshal(w.Body.Bytes(), &entries))
+			return entries
+		}
+		got := read("2023-02-01")
+		names := map[string]int{}
+		for _, entry := range got {
+			names[entry.ProjectName]++
+			if entry.ProjectName == "Second" && (entry.ProjectID == nil || *entry.ProjectID != second) {
+				t.Fatal("wrong project")
+			}
+		}
+		if len(got) != 3 || names[""] != 1 || names["Second"] != 1 || names["Calendar"] != 1 || len(read("2023-02-02")) != 0 {
+			t.Fatal(names)
+		}
+		_, err = pool.Exec(ctx, "UPDATE projects SET archived=true WHERE id=$1", second)
+		must(err)
+		if len(read("2023-02-01")) != 2 {
+			t.Fatal("archived project exposed")
+		}
+		must(v.change(ctx, "create", calendarRow{Project: true, Kind: "recurring_task", Title: "Daily", Zone: "UTC", Start: "2023-02-03T10:00", Rule: "FREQ=DAILY;COUNT=2"}))
+		day := read("2023-02-04")
+		if len(day) != 1 || day[0].Occurrence == nil {
+			t.Fatal("missing recurring instance", day)
+		}
+		normal, err := v.list(ctx, time.Date(2023, 2, 4, 0, 0, 0, 0, time.UTC), 1)
+		must(err)
+		found := false
+		for _, entry := range normal {
+			if entry.Occurrence != nil && *entry.Occurrence == *day[0].Occurrence && entry.ID == day[0].ID {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("agenda and calendar identify different instances")
+		}
+	})
 	t.Run("calendar create receipts", func(t *testing.T) {
 		post := func(key, title string, want int) string {
 			body := `{"Action":"create","RequestID":"` + key + `","Row":{"Kind":"event","Title":"` + title + `","Start":"2024-05-04T09:00","Zone":"UTC"}}`
