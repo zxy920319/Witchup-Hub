@@ -226,9 +226,7 @@ export function OwnerBoard({
     if (offline) return;
     const controller = new AbortController();
     const read = (path: string) =>
-      readBoard(path, controller.signal, () => {
-        if (!input.current?.value) logout();
-      });
+      readBoard(path, controller.signal, logout);
     wait(true);
     readWarn("");
     (async () => {
@@ -356,8 +354,11 @@ export function OwnerBoard({
           cache: "no-store",
           redirect: "error",
         });
-        if (response.status === 401 || response.status === 403)
+        if (response.status === 401) {
+          logout();
           throw Error("denied");
+        }
+        if (response.status === 403) throw Error("denied");
         if (!response.ok) throw Error();
         const rows: Card[] = await response.json();
         if (!rows.some((c) => c.ID === data.ID && c.Title === data.Title))
@@ -378,7 +379,8 @@ export function OwnerBoard({
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
         body: JSON.stringify(data),
       });
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) return logout();
+      if (res.status === 403) {
         if (!retry) pending.current = null;
         warn(
           t(
@@ -837,6 +839,7 @@ export function OwnerBoard({
           Placement: placement,
         }),
       });
+      if (response.status === 401) return logout();
       if (response.status === 422) {
         const code = (await response.text()).trim();
         const reasons: Record<string, string> = {

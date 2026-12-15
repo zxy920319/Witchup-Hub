@@ -309,7 +309,8 @@ export function EditTicket({
         );
         return;
       }
-      if (response.status === 401 || response.status === 403) {
+      if (response.status === 401) return window.witchupDrafts.expire(sessionID);
+      if (response.status === 403) {
         if (!pending) keep("");
         notify(
           t(
@@ -324,6 +325,7 @@ export function EditTicket({
         cache: "no-store",
         redirect: "error",
       });
+      if (read.status === 401) return window.witchupDrafts.expire(sessionID);
       if (!read.ok) throw Error();
       const [next]: Card[] = await read.json();
       // Restoring a pending edit can reopen the already committed version.

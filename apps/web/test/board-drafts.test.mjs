@@ -1,10 +1,28 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+function sessionDrafts(storage) {
+  const window = {};
+  runInNewContext(readFileSync(new URL("../../../cmd/core/session-drafts.js", import.meta.url), "utf8"),
+    { window, sessionStorage: storage });
+  return window.witchupDrafts;
+}
+test("denied storage and missing channels do not prevent logout", async () => {
+  const drafts = sessionDrafts(new Proxy({}, {
+    get() { throw Error("blocked"); },
+    ownKeys() { throw Error("blocked"); },
+  }));
+  drafts.track("s", () => {});
+  assert.equal(await drafts.hasDraft("s"), false);
+  drafts.clear();
+  assert.equal(drafts.current(), "");
+});
 import assert from "node:assert/strict";
 import {
   draftKey,
   creations,
   readSession,
-  clearBoardDrafts,
 } from "../src/board-drafts.ts";
 import { suggestProject } from "../src/project-setup.ts";
 test("separate projects, edits and pending creates survive refresh and clear on logout", () => {
@@ -40,7 +58,16 @@ test("separate projects, edits and pending creates survive refresh and clear on 
       "original-b",
     );
     assert.equal(readSession(draftKey("s", "p", "edit", "b"), "x"), null);
-    clearBoardDrafts();
+    const drafts = sessionDrafts(storage);
+    storage["witchup-editor"] = JSON.stringify({ sessionID: "s" });
+    storage["witchup-board-draft"] = JSON.stringify({ sessionID: "second" });
+    storage[draftKey("second", "p", "quick")] = "keep";
+    storage["wu-recent:s"] = "clear";
+    drafts.clear("s");
+    assert.equal(storage["wu-recent:s"], undefined);
+    assert.equal(storage["witchup-editor"], undefined);
+    assert.ok(storage["witchup-board-draft"]);
+    assert.equal(storage[draftKey("second", "p", "quick")], "keep");
     assert.equal(creations("s", "p").length, 0);
     assert.equal(storage.other, "saved");
   } finally {
