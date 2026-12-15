@@ -137,7 +137,7 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 		return id
 	}
 	verifyMemory(p1, true)
-	testMemoryAPI(t, h, p1, p2, b.Memory[p1])
+	verifyRead := testMemoryAPI(t, h, p1, p2, b.Memory[p1])
 	grant2 := verifyMemory(p2, true)
 	if _, err := h.store.Pool.Exec(ctx, "UPDATE projects SET archived=true WHERE workspace_id=$1 AND id=$2", w, p2); err != nil {
 		t.Fatal(err)
@@ -167,6 +167,7 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	call("devices/revoke", cookie, `{"id":"`+b.Device.String()+`"}`, csrf, "", 204)
 	sync(p1, 403)
 	verifyMemory(p1, false)
+	verifyRead()
 	for p, token := range b.Hub {
 		status(p, token, native, 401)
 	}

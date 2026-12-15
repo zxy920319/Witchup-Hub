@@ -14,11 +14,11 @@ import (
 	"github.com/zxy920319/witchup/internal/core/knowledge"
 )
 
-func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token string) {
+func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token string) func() {
 	t.Helper()
 	ctx := t.Context()
 	old := h.memorySource
-	defer func() { h.memorySource = old }()
+	t.Cleanup(func() { h.memorySource = old })
 	h.memorySource = &githubapp.MemorySource{RepositoryID: 42, Branch: "main"}
 	index := h.store.MemoryIndex(42, "main")
 	_, err := h.store.Pool.Exec(ctx, "INSERT INTO memory_sources VALUES($1,$2,42,'main')", index.Workspace, index.Source)
@@ -37,6 +37,7 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		if rec.Code != want || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
 			t.Fatalf("GET %s: %d want %d", path, rec.Code, want)
 		}
+		t.Logf("MI_RESPONSE %s %d %s", strings.Split(path, "/")[0], want, rec.Body.String())
 		return out
 	}
 	post := func(route, body string, want int) memoryResult {
@@ -53,6 +54,7 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		if rec.Code != want || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
 			t.Fatalf("%s: %d want %d", route, rec.Code, want)
 		}
+		t.Logf("MI_RESPONSE %s %d %s", route, want, rec.Body.String())
 		return result
 	}
 	search := "{\"project_id\":\"" + p.String() + "\",\"query\":\"Shared\""
@@ -158,5 +160,31 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 	hit := get(chunk+query+id.String(), 200)
 	if hit["start_line"] != float64(1) || hit["text"] != shared.Body {
 		t.Fatal(hit)
+	}
+	project.Spaces = nil
+	project.Includes = nil
+	c.Registry.Projects[p.String()] = project
+	c.Commit = strings.Repeat("b", 40)
+	next, err := index.Target(ctx, c.Commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get(path+query+id.String(), 503)
+	newID, err := index.Publish(ctx, next, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get(path+query+id.String(), 404)
+	get(chunk+query+id.String(), 404)
+	get("documents/"+doc.ID+query+id.String(), 409)
+	if len(post("search", search+"}", 200)["hits"].([]any)) != 0 {
+		t.Fatal("removed membership leaked")
+	}
+	return func() {
+		get(spaces, 401)
+		get("documents/"+doc.ID+query+newID.String(), 401)
+		get(chunk+query+id.String(), 401)
+		post("search", search+"}", 401)
+		post("context", task+"128000}", 401)
 	}
 }
