@@ -10,7 +10,7 @@ import (
 
 func TestSkill(t *testing.T) {
 	home := t.TempDir()
-	dir := filepath.Join(home, ".agents", "skills", "witchup-remote")
+	dir := filepath.Join(home, ".agents", "skills", "witchup")
 	path := filepath.Join(dir, skillFile)
 	must := func(err error) {
 		t.Helper()
@@ -65,5 +65,47 @@ func TestSkillRejectsLink(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
 		t.Fatal("link target modified")
+	}
+}
+
+func TestSyncSkill(t *testing.T) {
+	home := t.TempDir()
+	base := filepath.Join(home, ".agents", "skills")
+	legacy := filepath.Join(base, "witchup-remote")
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(legacy, skillFile)
+	for _, data := range []string{"edited", skillV3} {
+		if err := os.WriteFile(old, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := manageSkill(home, "sync", io.Discard)
+		if data == "edited" {
+			b, _ := os.ReadFile(old)
+			if !errors.Is(err, modified) || string(b) != data {
+				t.Fatal("lost edits")
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := manageSkill(home, "sync", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("legacy active")
+	}
+	backups, _ := filepath.Glob(filepath.Join(legacy, "*.bak"))
+	if len(backups) != 1 {
+		t.Fatal("backup missing")
+	}
+	b, _ := os.ReadFile(backups[0])
+	if string(b) != skillV3 {
+		t.Fatal("backup changed")
+	}
+	b, _ = os.ReadFile(filepath.Join(base, "witchup", skillFile))
+	if string(b) != skillCurrent {
+		t.Fatal("missing unified skill")
 	}
 }

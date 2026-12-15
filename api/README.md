@@ -418,13 +418,14 @@ The Witchup grant is independently checked with remote status when a profile
 exists. An unverified response can indicate either lost access or connectivity.
 No Core-side Codex executable, background task or model credential is needed.
 
-Use `witchup skill install` for a new client and `witchup skill update` for a
-known prior revision. Only the local user's .agents/skills/witchup-remote/SKILL.md
-is managed. Existing witchup-codex installations remain separate. Modified
-or unfamiliar files are preserved. Compare and merge them manually before
-requesting another update. A successful replacement leaves a previous-*.bak
-copy beside the Skill. Restore that copy after checking local edits if rolling
-back. No Skill is installed by login, diagnostics, server startup or tests.
+Vault runs `witchup skill sync` using the installed Windows CLI. The CLI
+embeds cmd/witchup/SKILL.md and installs or updates ~/.agents/skills/witchup/SKILL.md.
+Sync then moves recognized witchup-remote and witchup-codex originals to
+previous-*.bak beside each original. Review unknown variants manually.
+Restore a backup as SKILL.md only after checking edits and disabling duplicate
+entries. The standalone install and update commands target only witchup.
+No connection, grant, owner consent or project selection is required for
+local installation. Login and diagnostics do not install skills.
 
 ## Same-device Windows resume (WU-034 · ID-05)
 
