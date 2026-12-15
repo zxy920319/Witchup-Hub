@@ -80,9 +80,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		switch in.Kind {
 		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
-		case "calendar":
+		case "calendar", "occurrences":
 			scope = authority.CalendarRead
-		case "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
+		case "move_occurrence", "complete_occurrence", "skip_occurrence", "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
 			scope = authority.CalendarWrite
 		case "request_access":
 			scope = authority.Read
@@ -151,7 +151,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "manage" && scope == authority.CalendarRead {
-		out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object)
+		if in.Kind == "occurrences" {
+			out.Context, err = db.ProjectOccurrences(ctx, s.store.Pool, workspace, in)
+			if errors.Is(err, db.ErrInvalidCommand) {
+				w.WriteHeader(400)
+				return
+			}
+			if errors.Is(err, pgx.ErrNoRows) {
+				w.WriteHeader(404)
+				return
+			}
+		} else {
+			out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object)
+		}
 		if err != nil {
 			w.WriteHeader(503)
 			return
