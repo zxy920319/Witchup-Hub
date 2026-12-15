@@ -2,6 +2,8 @@
 
 Current development starts with [Witchup Hub](../README.md), [Core and deployment contracts](../api/README.md), and [remote CLI access](external-agent-login.zh-CN.md). Current published requirements and task records live in Witchup.
 
+[Read-only receipt inventory](receipt-inventory.md) covers ticket definitions, replay and delivery references.
+
 ## Historical product records
 
 The sections below describe prior releases and decisions. Resolve archived code, prototype and evidence paths in the [pre-retirement tree](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final). Earlier execution boundaries apply to the historical rounds they describe.
