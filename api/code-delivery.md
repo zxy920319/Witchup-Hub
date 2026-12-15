@@ -1,5 +1,12 @@
 # Code ticket delivery
 
+## Reading delivery evidence
+
+Remote v1 `evidence` and the owner trace expose `Deliveries`. Match `Completion` to the execution result or group decision, then read `Git.Merges` for each PR, head, result and contribution. A group has an empty execution ID. `Current` requires a done ticket, latest snapshot and recorded repository binding revision. Ordinary results must match the assignment epoch and completion snapshot. Group decisions must match the ticket row version. Older proofs lacking these links remain historical.
+
+`Observations` keeps the full ledger. `CurrentObservationIDs` selects records for the exact project, ticket, execution, snapshot and digest, repository binding and revision, target ref and final result SHA. Without a delivery only commit-free observations for the latest snapshot and execution can count. `Missing` lists dimensions without current evidence. A current merge supplies integration alone. Check each observation’s source and outcome separately. Missing CI, acceptance, deployment or runtime data is unknown. Remote v1 does not impose the in-process board policy as an additional completion gate.
+
+
 Apply migration 30 before deploying both the PWA and Core. Existing captures retain their prior general type. New captures remember the default at creation. A downgrade refuses to drop code capture types. Restore a compatible backup when rolling back.
 
 Use the board editor to select Code, a work branch and an optional target (defaults to the project integration branch). A general task remains available even in a code project. Publish instructions and bind GitHub in Projects & documents before preparing a code task. The repository URL alone is insufficient for verification.
