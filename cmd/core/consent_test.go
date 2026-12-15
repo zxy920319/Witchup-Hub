@@ -53,7 +53,7 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	rand.Read(raw[:])
 	hash := sha256.Sum256(raw[:])
 	secret := hex.EncodeToString(raw[:])
-	consent := db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "test", Projects: []uuid.UUID{p1, p2}, Scopes: []authority.Scope{authority.Read, authority.VaultManage}, MemoryRead: true}
+	consent := db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "test", Projects: []uuid.UUID{p1, p2}, Scopes: []authority.Scope{authority.Read, authority.VaultManage}, MemoryRead: true, CreateProjects: true}
 	body, _ := json.Marshal(consent)
 	call("consent", nil, string(body), "", "Bearer fixture", 401)
 	call("consent", cookie, string(body), "", "", 403)
@@ -76,10 +76,25 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 		}
 		return r
 	}
+	// An ordinary unified device must not inherit workspace creation.
+	rand.Read(raw[:])
+	hash = sha256.Sum256(raw[:])
+	limited := consent
+	limited.Challenge = hex.EncodeToString(hash[:])
+	limited.CreateProjects = false
+	limited.Label = "limited"
+	payload, _ := json.Marshal(limited)
+	call("consent", cookie, string(payload), csrf, "", 204)
+	var restricted db.DeviceBundle
+	if err := json.Unmarshal(api("connect", hex.EncodeToString(raw[:]), in, 200), &restricted); err != nil {
+		t.Fatal(err)
+	}
+	api("manage", restricted.Hub[p1], remote.Request{Kind: "create_project", Title: "Denied", Source: "DENIED", Project: p1, Native: native, Key: uuid.New(), Object: uuid.New()}, 403)
 	a := status(p1, b.Hub[p1], native, 200)
 	if !bytes.Contains(a.Context, []byte(`"memory_read":true`)) || !bytes.Contains(a.Context, []byte(`"unified_device":true`)) {
 		t.Fatal("undiscoverable consent")
 	}
+	api("manage", b.Hub[p1], remote.Request{Kind: "create_project", Title: "Consent fixture", Source: "P13NEW", Project: p1, Native: native, Key: uuid.New(), Object: uuid.New()}, 200)
 	other := status(p1, b.Hub[p1], uuid.NewString(), 200)
 	if a.Device != b.Device || other.Device != b.Device || a.Session == other.Session || status(p2, b.Hub[p2], native, 200).Device != b.Device {
 		t.Fatal("wrong session boundary")

@@ -313,7 +313,7 @@ function renderDevices(data,csrf) {
   const projects = new Map(data.projects.map(p => [p.id,p.key + ' · ' + p.name]));
   bindTrace(projects,csrf);
   form.elements.project_id.replaceChildren(...Array.from(projects,([id,name])=>new Option(name,id)));
-  add.hidden = !projects.size;
+  document.querySelector('#manual-device').hidden = !projects.size;
   add.onclick = () => openSettings('devices', t('Add a Codex device','添加 Codex 设备'),
     t('Register a separate device for this project. Grant access after registration.','为项目登记独立设备。登记后再授予权限。'),t('Register','登记'),csrf);
   devices.replaceChildren();
@@ -343,7 +343,10 @@ function renderDevices(data,csrf) {
       element('small',t('Project · ','项目 · ')+d.project_id));
     for(const thread of threads.slice(1)) details.append(element('small',t('Session · ','会话 · ')+thread.native_id));
     card.append(head,details);
-    for (const g of data.grants.filter(g=>threads.some(x=>x.session_id===g.session_id))) {
+    const grants=data.grants.filter(g=>threads.some(x=>x.session_id===g.session_id));
+    const unified=grants.some(g=>g.unified_device);
+    if(unified) card.append(element('small',t('Unified device · reuse approved access across chats.','统一设备 · 已批准的权限可跨对话复用。')));
+    for (const g of grants) {
       const row = element('div','','grant');
       const gid=threads.find(x=>x.session_id===g.session_id).project_id;
       const info = element('div',[projects.get(gid)||gid,...g.scopes.map(s=>scopeLabels[s]||s),...(g.memory_read?['Memory · read']:[])].join(' · '));
@@ -354,7 +357,7 @@ function renderDevices(data,csrf) {
       card.append(row);
     }
     const active=threads.filter(x=>!x.ended);
-    if (active.length && data.can_issue && projects.has(d.project_id)) {
+    if (!unified && active.length && data.can_issue && projects.has(d.project_id)) {
       const session=element('select');
       session.setAttribute('aria-label',t('Codex session for grant','授权所用的 Codex 会话'));
       for(const thread of active) session.add(new Option((projects.get(thread.project_id)||thread.project_id)+' · '+thread.native_id,thread.session_id));
@@ -391,6 +394,9 @@ function showConsent(challenge,projects,csrf){
   });
   const memory=choice(t('Memory · read','Memory · 读取'));
   permissionHeading.after(selectAll([...scopes.map(([,box]) => box), memory], allPermissions));
+  panel.append(element('h3',t('Workspace permissions','工作区权限')));
+  const create=choice(scopeLabels['project:create']);
+  panel.append(element('small',t('Each selected grant can create projects. Access to new projects is separate.','每份选中的授权都能创建项目。访问新项目需另有权限。')));
   const duration=element('select');
   duration.add(new Option(t('Until revoked','直到撤销'),'0'));
   duration.add(new Option(t('15 minutes','15 分钟'),'15'));
@@ -403,7 +409,7 @@ function showConsent(challenge,projects,csrf){
     const Projects=selected(targets);
     if(!Projects.length||!label.value.trim()){feedback.textContent=t('Name this device and select projects.','请填写设备名称并选择项目。');return}
     approve.disabled=true;
-    const result=await request('consent',{Challenge:challenge,Label:label.value.trim(),Projects,Scopes:selected(scopes),MemoryRead:memory.checked,
+    const result=await request('consent',{Challenge:challenge,Label:label.value.trim(),Projects,Scopes:selected(scopes),CreateProjects:create.checked,MemoryRead:memory.checked,
       Expires:duration.value==='0'?undefined:new Date(Date.now()+900000).toISOString()},csrf);
     if(!result.ok){feedback.textContent=t('Approval failed or already recorded.','授权失败或已处理。');return}
     history.replaceState(null,'',location.pathname);

@@ -179,8 +179,8 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 	if len(args) == 3 && args[0] == "connect" {
 		return connect(dir, native, args[1], args[2], stdout)
 	}
-	if len(args) == 1 && args[0] == "projects" {
-		return projects(dir, native, stdout)
+	if len(args) > 0 && args[0] == "projects" && (len(args) == 1 || len(args) == 2 && args[1] == "--access") {
+		return projects(dir, native, stdout, device, len(args) == 2)
 	}
 	if len(args) >= 3 && args[0] == "--project" {
 		id, e := uuid.Parse(args[1])
