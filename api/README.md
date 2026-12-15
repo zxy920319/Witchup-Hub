@@ -2,6 +2,11 @@
 
 ## Project Vault via witchup manage
 
+Device sync includes request.session (Hub collaboration session UUID)
+for agent orders, taken from the authenticated dispatch record even on
+redelivery. Owner orders omit this field. Never infer a reusable session
+from the actor, device or run ID. A session identifier grants no authority.
+
 The explicit vault:manage grant enables vault_status for project devices
 and the calling session's proposals, runs and events. Use a request_id for
 each command and preserve it on retry. vault_pair takes a fresh object_id

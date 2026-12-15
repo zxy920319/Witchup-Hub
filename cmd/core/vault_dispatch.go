@@ -60,6 +60,7 @@ func vaultNext(ctx context.Context, tx pgx.Tx, ws, device uuid.UUID, reply map[s
 	var request map[string]any
 	err := tx.QueryRow(ctx, `SELECT jsonb_build_object('id',r.id,'device',r.device,'project',r.project_id,'task',r.task,'actor',r.actor,
  'agent','codex','action','read','file',r.file,'prompt',r.prompt,'expires',floor(extract(epoch from r.expires))::bigint)
+ || CASE WHEN r.agent_session IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('session',r.agent_session) END
  FROM vault_runs r JOIN vault_pairs d USING(workspace_id,device,project_id)
  JOIN projects p ON p.workspace_id=r.workspace_id AND p.id=r.project_id
  JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(r.workspace_id,r.project_id,r.task)
