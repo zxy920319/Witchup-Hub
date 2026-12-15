@@ -55,3 +55,14 @@ func (s *ownerServer) lookupRepository(ctx context.Context, name string) (github
 	}
 	return githubapp.LookupPublic(ctx, name)
 }
+
+func configuredMemory(app *githubapp.App, rawID, branch string) (*githubapp.MemorySource, error) {
+	if rawID == "" && branch == "" {
+		return nil, nil
+	}
+	id, err := strconv.ParseInt(rawID, 10, 64)
+	if err != nil || id <= 0 {
+		return nil, githubapp.ErrInvalid
+	}
+	return app.ConfigureMemory(id, branch)
+}
