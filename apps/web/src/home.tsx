@@ -1,3 +1,4 @@
+import { Inbox } from "./inbox";
 import { useEffect, useState } from "react";
 import { type Card, type Project, readBoard, url } from "./board-client";
 import { t, language } from "./pwa-language";
@@ -237,6 +238,7 @@ export function Home({
       <HubRail page="home" />
       <div className="wh">
         <div className="wh-body">
+          {!offline && <Inbox csrf={csrf} />}
           <time>
             {new Date(today + "T12:00").toLocaleDateString(language(), {
               month: "long",

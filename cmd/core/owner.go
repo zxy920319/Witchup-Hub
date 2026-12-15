@@ -290,7 +290,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /owner/consent":
 	case "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
-		if !appRead && !appWrite && !boardRead && !boardWrite {
+		if !(s.app != nil && messengerRoute(r)) && !appRead && !appWrite && !boardRead && !boardWrite {
 			w.WriteHeader(404)
 			return
 		}
@@ -329,6 +329,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
+		if messengerRoute(r) {
+			serveMessenger(w, r)
+			return
+		}
 		if boardRead {
 			s.board(w, r, uuid.MustParse(event.ActorID))
 			return
@@ -358,6 +362,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(r.Header.Values("X-CSRF-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(csrf(token))) != 1 {
 		w.WriteHeader(403)
+		return
+	}
+	if messengerRoute(r) {
+		serveMessenger(w, r)
 		return
 	}
 	if boardWrite {
