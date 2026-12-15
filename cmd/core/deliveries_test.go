@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/zxy920319/witchup/internal/adapters/githubapp"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core/repository"
 	"github.com/zxy920319/witchup/migrations"
 	"net/http/httptest"
 	"os"
@@ -353,6 +354,64 @@ func TestDeliveryPostgres(t *testing.T) {
 	out := get("md")
 	if len(matrix) < 3 || hits[a] != 2 || hits[b] != 2 || out != get("md") || !strings.Contains(out, "runtime observed") || !strings.Contains(out, "revert B") {
 		t.Fatal("invalid contribution or evidence history")
+	}
+	if os.Getenv("WITCHUP_LIVE_PR74") != "yes" {
+		_, err = pool.Exec(ctx, `INSERT INTO delivery_inbox(workspace_id,delivery_id,github_id,pr,full_name,received_at,outcome)
+ SELECT $1,gen_random_uuid(),$2,n,$3,now()-interval '1 hour'+n*interval '1 second','received' FROM generate_series(1,21)n`, ws, src.Remote.ID, src.Remote.FullName)
+		must(err)
+		failFirst := true
+		seen := map[int64]int{}
+		readFake := func(ctx context.Context, s githubapp.PRSource) (githubapp.Pull, error) {
+			seen[s.Number]++
+			if failFirst && s.Number == 1 {
+				return githubapp.Pull{}, githubapp.ErrDenied
+			}
+			item := pull
+			item.Number = s.Number
+			item.URL = s.URL()
+			item.SHA = fmt.Sprintf("%040x", s.Number)
+			return item, item.Validate(s)
+		}
+		scans := 0
+		recent := func(ctx context.Context, remote repository.Remote, since time.Time, visit func(githubapp.PRSource) error) error {
+			scans++
+			for _, number := range []int64{1, 22} {
+				if err := visit(githubapp.PRSource{Remote: remote, Number: number}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if server.syncWith(ctx, p, readFake, recent) == nil || scans != 1 || seen[2] != 1 || seen[22] != 1 || seen[21] != 0 {
+			t.Fatal("did not isolate failures", seen)
+		}
+		var deferred, cursors int
+		must(pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM delivery_inbox WHERE workspace_id=$1 AND pr=1 AND outcome='retry' AND next_attempt_at>now()),(SELECT count(*) FROM delivery_sync WHERE project_id=$2)`, ws, p).Scan(&deferred, &cursors))
+		if deferred != 1 || cursors != 0 {
+			t.Fatal("missing gap or advanced cursor", deferred, cursors)
+		}
+		empty := func(context.Context, repository.Remote, time.Time, func(githubapp.PRSource) error) error { return nil }
+		must(server.syncWith(ctx, p, readFake, empty))
+		if seen[21] != 1 || seen[1] != 2 {
+			t.Fatal("retry crowded out next event", seen)
+		}
+		failFirst = false
+		_, err = pool.Exec(ctx, "UPDATE delivery_inbox SET next_attempt_at=now() WHERE workspace_id=$1 AND pr=1", ws)
+		must(err)
+		must(server.syncWith(ctx, p, readFake, recent))
+		must(server.syncWith(ctx, p, readFake, recent))
+		var imported, finished int
+		must(pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM project_deliveries WHERE project_id=$1 AND pr BETWEEN 1 AND 22),
+ (SELECT count(*) FROM delivery_inbox WHERE project_id=$1 AND pr BETWEEN 1 AND 21 AND completed_at IS NOT NULL AND next_attempt_at IS NULL),
+ (SELECT count(*) FROM delivery_sync WHERE project_id=$1)`, p).Scan(&imported, &finished, &cursors))
+		var observations int
+		must(pool.QueryRow(ctx, `SELECT count(*) FROM delivery_history h JOIN project_deliveries d USING(workspace_id,project_id,id) WHERE h.project_id=$1 AND d.pr=22`, p).Scan(&observations))
+		if observations != 1 {
+			t.Fatal("duplicate observation", observations)
+		}
+		if imported != 22 || finished != 21 || cursors != 1 || seen[2] != 1 || seen[21] != 1 {
+			t.Fatal("lost or duplicated results", imported, finished, cursors, seen)
+		}
 	}
 	saveRepo := func(address, branch string, v int64) error {
 		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
