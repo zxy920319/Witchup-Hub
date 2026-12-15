@@ -19,7 +19,7 @@ export function EditTicket({
   project: string;
   csrf: string;
   cancel: () => void;
-  saved: (c: Card) => void;
+  saved: (c: Card, changedAgain: boolean) => void;
 }) {
   const [kind, setKind] = useState(card.Type || "general"),
     [branch, setBranch] = useState(card.WorkBranch || ""),
@@ -319,19 +319,14 @@ export function EditTicket({
       });
       if (!read.ok) throw Error();
       const [next]: Card[] = await read.json();
-      if (next?.ID !== card.ID || next.Version <= card.Version) throw Error();
-      if (next.Version !== card.Version + 1) {
-        keep("");
-        notify(
-          t(
-            "Saved, then changed again. Refresh to see the latest version.",
-            "已保存，随后又有变更。请刷新查看最新版。",
-          ),
-        );
-        return;
-      }
+      // Restoring a pending edit can reopen the already committed version.
+      const sent = JSON.parse(body);
+      if (sent.ID !== card.ID || sent.Project !== project ||
+          !Number.isSafeInteger(sent.Version) || next?.ID !== card.ID ||
+          !Number.isSafeInteger(next.Version) || next.Version <= sent.Version ||
+          next.Version < card.Version) throw Error();
       clearDraft();
-      saved(next);
+      saved(next, next.Version > sent.Version + 1);
     } catch {
       notify(
         t(

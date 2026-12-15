@@ -300,6 +300,10 @@ export async function testApp(browser, origin, password) {
     await page.getByLabel("Task title").inputValue(),
     "Revised ticket",
   );
+  // The first attempt never reaches the server.
+  await page.route("**/app/board/edit", r => r.abort(), {times: 1});
+  await saveEdit.click();
+  await page.getByText(/Retry uses the same request/).waitFor();
   let editBody;
   await page.route(
     "**/app/board/edit",
@@ -311,12 +315,35 @@ export async function testApp(browser, origin, password) {
     },
     { times: 1 },
   );
-  await saveEdit.click();
+  await page.getByRole("button", { name: "Retry save" }).click();
   await page.getByText(/Retry uses the same request/).waitFor();
+  await page.getByRole("button", { name: "Retry save", disabled: false }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Edit task" }).click();
   const replay = page.waitForRequest((r) => r.url().endsWith("/board/edit"));
   await page.getByRole("button", { name: "Retry save" }).click();
   assert.equal((await replay).postData(), editBody);
-  await page.getByRole("dialog").getByText("Retain evidence").waitFor();
+  await page.getByRole("button", { name: "Edit task" }).waitFor();
+  await page.getByRole("dialog").getByText("Retain evidence", {exact:true}).waitFor();
+  await page.getByRole("button", { name: "Edit task" }).click();
+  await page.getByLabel("Task title").fill("Intermediate edit");
+  await page.route("**/app/board/edit", async route => {
+    const edit = route.request().postDataJSON();
+    assert.equal((await route.fetch()).status(), 204);
+    const later = await route.fetch({ postData: {
+      ...edit, Request: crypto.randomUUID(), Version: edit.Version + 1,
+      Title: "Revised ticket", Description: "Later revision",
+    }});
+    assert.equal(later.status(), 204);
+    await route.abort();
+  }, { times: 1 });
+  await saveEdit.click();
+  await page.getByText(/Retry uses the same request/).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Edit task" }).click();
+  await page.getByRole("button", { name: "Retry save" }).click();
+  await page.getByText(/Saved, then changed again/).waitFor();
+  await page.getByRole("dialog").getByText("Later revision").waitFor();
   // Exercise the real optimistic version and replay checks, including attempts
   // to edit a group and its cancelled descendant.
   const refused = await page.evaluate(async (raw) => {
