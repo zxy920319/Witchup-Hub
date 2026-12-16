@@ -15,6 +15,8 @@ import (
 func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := q.db.QueryRow(ctx, BoardView+`SELECT json_build_object(
+ 'parent_backfills',(SELECT coalesce(json_agg(b ORDER BY ticket_id),'[]') FROM parent_backfills b
+ WHERE workspace_id=$1 AND project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR ticket_id=$4)),
  'group_deliveries',(SELECT coalesce(json_agg(json_build_object('ticket_id',ticket_id,'version',version,'git',git,'children',children,'summary',summary) ORDER BY version DESC),'[]') FROM group_decisions WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$4 AND git IS NOT NULL),
  'ticket_revision',(SELECT json_build_object('before',prev.canonical_json::json->'ticket','after',snap.canonical_json::json->'ticket','change',snap.canonical_json::json->'edit_record')
  FROM context_snapshots snap JOIN command_receipts cr ON snap.workspace_id=cr.workspace_id AND snap.project_id=cr.project_id AND snap.id::text=cr.etag

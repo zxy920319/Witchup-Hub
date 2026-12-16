@@ -219,8 +219,11 @@ func TestOwnerSessions(t *testing.T) {
 	}
 	_, err = pool.Exec(ctx, "TRUNCATE run_events")
 	must(err)
-	_, err = provider.Up(ctx)
+	_, err = provider.UpTo(ctx, 49)
 	must(err)
+	t.Run("parent backfill", func(t *testing.T) {
+		testParentBackfill(t, ctx, h, b, provider)
+	})
 	t.Run("unified device consent", func(t *testing.T) { testUnified(t, h, a, first.CSRF, call) })
 	if _, err = provider.DownTo(ctx, 43); err == nil {
 		t.Fatal("lost device consent")
@@ -261,8 +264,6 @@ func TestOwnerSessions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: uuid.New(), ProjectKey: "SECOND", Name: "Second", DefaultTicketType: "general"})
-			must(err)
 			ticketID, snapshotID := uuid.New(), uuid.New()
 			_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES ($1,$2,$3)", store.Workspace, projectID, ticketID)
 			if err != nil {

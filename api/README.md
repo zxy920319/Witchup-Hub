@@ -366,6 +366,8 @@ return a leaf to the root. State accepts todo, backlog or cancelled. Archived
 is a boolean. Planning edits cannot reopen a closed ancestor. Preserve the
 original request on unknown delivery. On 409 refresh before another edit.
 
+After migration 00050, history includes a parent_backfills array scoped to the project and optional object_id. Each entry identifies workspace_id, project_id, ticket_id, version after repair, previous_state, one descendant_id, source, reason and recorded_at. The resulting state at that version is in_progress. Use the current task state for subsequent changes. GET /app/board/{project}/{ticket} exposes the reason in Activity. See [owner board moves](../docs/owner-board-moves.md) for upgrade and rollback.
+
 History returns parent_id, archived and rank. For Placement use the ordered
 IDs from unfiltered history for the same parent and state as Expected, plus
 Anchor and After. Include the moving card in Expected. Placement leaves the

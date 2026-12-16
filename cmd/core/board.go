@@ -298,6 +298,8 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
  SELECT line FROM (
  SELECT at,concat_ws(' · ',at,'Owner',previous_state,state,nullif(note,'')) AS line FROM owner_board_moves WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
+ UNION ALL SELECT recorded_at,concat_ws(' · ',recorded_at,source,previous_state,'in_progress',reason,descendant_id)
+ FROM parent_backfills WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
  UNION ALL SELECT recorded_at AS at,concat_ws(' · ',recorded_at,kind,session_id,reason,nullif(previous_target,''),target,recipient,acknowledged) AS line FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
  UNION ALL SELECT ex.started_at AS at,concat_ws(' · ',ex.started_at,ai.provider,ex.state,ex.id) AS line FROM executions ex
  JOIN collaboration_sessions cs ON (cs.workspace_id,cs.project_id,cs.id)=(ex.workspace_id,ex.project_id,ex.session_id)

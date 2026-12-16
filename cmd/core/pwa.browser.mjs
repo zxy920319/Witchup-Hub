@@ -495,6 +495,10 @@ export async function testApp(browser, origin, password) {
   await page
     .getByLabel("Project", { exact: true })
     .selectOption({ label: "Second" });
+  await page.locator(".stages button").nth(1).click();
+  await page.locator(".column").nth(1).getByText("Backfilled collection", {exact:true}).waitFor();
+  await page.locator(".stages button").first().click();
+  await page.locator(".column").first().getByText("Owner override", {exact:true}).waitFor();
   await page
     .getByText("Child item", { exact: true })
     .waitFor({ state: "detached" });
