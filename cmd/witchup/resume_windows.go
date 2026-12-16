@@ -211,6 +211,37 @@ func (a action) command() *exec.Cmd {
 	return cmd
 }
 
+const ticketPrefix = "witchup-core://ticket/"
+
+func parseTicket(input string, count int) ([]uuid.UUID, error) {
+	parts := strings.Split(input, "/")
+	if len(parts) != count {
+		return nil, invalid
+	}
+	ids := make([]uuid.UUID, count)
+	for i, part := range parts {
+		id, e := uuid.Parse(part)
+		if e != nil || id == uuid.Nil || id.String() != part {
+			return nil, invalid
+		}
+		ids[i] = id
+	}
+	return ids, nil
+}
+
+func ticketProfile(dir string, ids []uuid.UUID) (profile, error) {
+	device := deviceDir(dir, ids[1])
+	for _, root := range []string{device, dir} {
+		for _, slot := range []string{filepath.Join(root, "Witchup", "projects", ids[0].String()), root} {
+			p, err := threadProfile(slot, ids[3].String())
+			if err == nil && p.Project == ids[0] {
+				return p, nil
+			}
+		}
+	}
+	return profile{}, unsupported
+}
+
 func resumeCommand(args []string, dir, native string, w io.Writer) error {
 	if len(args) == 1 && args[0] == "register-uri" {
 		return registerURI()
@@ -223,7 +254,26 @@ func resumeCommand(args []string, dir, native string, w io.Writer) error {
 	var a action
 	var err error
 	open := args[0] == "open-uri"
-	if open && len(args) == 2 {
+	var ids []uuid.UUID
+	var req remote.Request
+	if len(args) == 2 && (open && strings.HasPrefix(args[1], ticketPrefix) || args[0] == "resume-ticket") {
+		count := 4
+		if open {
+			count++
+		}
+		value := args[1]
+		if open {
+			value = strings.TrimPrefix(value, ticketPrefix)
+		}
+		ids, err = parseTicket(value, count)
+		if err != nil {
+			return err
+		}
+		if open {
+			req.Launch = &ids[4]
+		}
+		native = ids[3].String()
+	} else if open && len(args) == 2 {
 		a, err = takeAction(state, args[1], time.Now())
 		if err != nil {
 			return err
@@ -234,11 +284,16 @@ func resumeCommand(args []string, dir, native string, w io.Writer) error {
 	} else if args[0] != "resume-link" || len(args) != 1 || native == "" {
 		return invalid
 	}
-	p, err := threadProfile(dir, native)
+	var p profile
+	if ids != nil {
+		p, err = ticketProfile(dir, ids)
+	} else {
+		p, err = threadProfile(dir, native)
+	}
 	if err != nil || p.Native != native {
 		return unsupported
 	}
-	current, err := p.call("resume-check", remote.Request{})
+	current, err := p.call("resume-check", req)
 	if err != nil {
 		return err
 	}
@@ -246,7 +301,10 @@ func resumeCommand(args []string, dir, native string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !open {
+	if ids != nil {
+		open = true
+		a = action{Native: native, Directory: current.LocalPath, Binary: exe, Device: ids[1], Session: ids[2], Expires: time.Now().Add(time.Minute)}
+	} else if !open {
 		cwd, err := os.Getwd()
 		if err != nil {
 			return err
@@ -279,6 +337,9 @@ func resumeCommand(args []string, dir, native string, w io.Writer) error {
 			return err
 		}
 		_, err = fmt.Fprintln(w, uri)
+		return err
+	}
+	if err = os.MkdirAll(state, 0700); err != nil {
 		return err
 	}
 	release, err := writerLock(state, native)

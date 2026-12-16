@@ -49,6 +49,7 @@ var sessionDraftsJS []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	launches         launchStore
 	messengerRunning atomic.Bool
 	github           *githubapp.App
 	memorySource     *githubapp.MemorySource
@@ -265,7 +266,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	boardRead := s.app != nil && r.Method == "GET" && (r.URL.Path == boardPath || strings.HasPrefix(r.URL.Path, boardPath+"/"))
-	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath || r.URL.Path == boardPath+"/delivery" || r.URL.Path == boardPath+"/edit" || r.URL.Path == boardPath+"/workspace" || r.URL.Path == boardPath+"/vault" || r.URL.Path == boardPath+"/vault/dispatch" || r.URL.Path == boardPath+"/vault/control")
+	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath || r.URL.Path == boardPath+"/launch" || r.URL.Path == boardPath+"/delivery" || r.URL.Path == boardPath+"/edit" || r.URL.Path == boardPath+"/workspace" || r.URL.Path == boardPath+"/vault" || r.URL.Path == boardPath+"/vault/dispatch" || r.URL.Path == boardPath+"/vault/control")
 	appRead := s.app != nil && r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/app/data/")
 	appWrite := s.app != nil && r.Method == "POST" && r.URL.Path == "/app/data"
 	route := r.Method + " " + r.URL.Path

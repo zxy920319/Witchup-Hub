@@ -122,6 +122,24 @@ func TestRemoteFixture(t *testing.T) {
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	must(json.NewEncoder(os.Stdout).Encode(map[string]any{"doc": doc, "race": raceTicket, "peer": peerToken, "project": p, "token": token, "ticket": ticket, "cert": cert}))
 	scanner := bufio.NewScanner(os.Stdin)
+	if !scanner.Scan() {
+		t.Fatal("expected launch session")
+	}
+	sid := uuid.MustParse(scanner.Text())
+	linked := uuid.New()
+	_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id,session_id) VALUES ($1,$2,$3,$4)", w, p, linked, sid)
+	must(err)
+	payload, err := json.Marshal(map[string]uuid.UUID{"Project": p, "Ticket": linked, "Session": sid})
+	must(err)
+	req := httptest.NewRequest("POST", "/", strings.NewReader(string(payload)))
+	req.Header.Set("Content-Type", "application/json")
+	launch := httptest.NewRecorder()
+	h.launchLink(launch, req)
+	if launch.Code != 200 {
+		t.Fatal("launch rejected")
+	}
+	_, err = os.Stdout.Write(launch.Body.Bytes())
+	must(err)
 	if !scanner.Scan() || scanner.Text() != "revoke" {
 		t.Fatal("missing revoke")
 	}

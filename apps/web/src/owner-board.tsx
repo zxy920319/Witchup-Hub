@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { TicketSession } from "./ticket-sessions";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
 import {followChanges,type Cursors} from "./live";
 import { HubIcon } from "./hub-icon";
@@ -2200,6 +2201,12 @@ export function OwnerBoard({
                     ticket={current.ID}
                     csrf={csrf}
                   />
+                )}
+                {record?.ID === current.ID && record.Sessions && (
+                  <details className="detail-review">
+                    <summary>{t("Linked sessions", "关联会话")} · {record.Sessions.length}</summary>
+                    {record.Sessions.map(session => <TicketSession key={session.ID} session={session} card={record} project={project} csrf={csrf} />)}
+                  </details>
                 )}
                 {record?.ID === current.ID && !!record.Activity?.length && (
                   <details className="detail-review">

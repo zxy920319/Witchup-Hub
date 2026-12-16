@@ -31,6 +31,7 @@ type boardCard struct {
 	Native, Prepared                       bool
 	Specs, Dependencies                    []string
 	Activity                               []string
+	Sessions                               []linkedSession `db:"-"`
 	ID                                     uuid.UUID
 	Parent                                 *uuid.UUID
 	Key, Title, State, Description         string
@@ -50,6 +51,10 @@ type boardCard struct {
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, workspace := r.Context(), s.store.Pool, s.store.Workspace
 	w.Header().Set("Content-Type", "application/json")
+	if r.Method == "POST" && r.URL.Path == boardPath+"/launch" {
+		s.launchLink(w, r)
+		return
+	}
 	if (r.Method == "POST" && r.URL.Path == boardPath+"/vault/control") || (r.Method == "GET" && strings.HasPrefix(r.URL.Path, boardPath+"/vault/history/")) {
 		s.vaultHistory(w, r, owner)
 		return
@@ -392,6 +397,13 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
 	if err != nil {
 		w.WriteHeader(503)
 		return
+	}
+	if ticket != nil && len(cards) == 1 {
+		cards[0].Sessions, err = s.linkedSessions(ctx, project, *ticket)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
 	}
 	_ = json.NewEncoder(w).Encode(cards)
 }

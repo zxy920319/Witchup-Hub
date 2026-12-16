@@ -251,7 +251,7 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		}
 		dir = slot
 	}
-	if len(args) > 0 && (args[0] == "resume-link" || args[0] == "open-uri" || args[0] == "register-uri") {
+	if len(args) > 0 && (args[0] == "resume-ticket" || args[0] == "resume-link" || args[0] == "open-uri" || args[0] == "register-uri") {
 		return resumeCommand(args, dir, native, stdout)
 	}
 	if len(args) == 1 && args[0] == "doctor" {

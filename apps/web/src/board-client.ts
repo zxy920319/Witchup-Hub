@@ -20,6 +20,7 @@ export type Card = {
   };
   ID: string;
   Key: string;
+  Sessions?: import("./ticket-sessions").Session[];
   Activity?: string[];
   Native?: boolean;
   Prepared?: boolean;

@@ -1,0 +1,186 @@
+import { useState } from "react";
+import { type Card, url } from "./board-client";
+import { boardRoute } from "./board-route";
+import { t } from "./pwa-language";
+
+export type Session = {
+  ID: string;
+  Device: string;
+  Provider: string;
+  Native: string;
+  Directory: string;
+  Branch: string;
+  Last: string;
+  Ended: boolean;
+  Live: boolean;
+  Busy: boolean;
+};
+
+export function handoff(card: Card, session: Session, project: string) {
+  const link =
+    location.origin +
+    location.pathname +
+    boardRoute(project, { ticket: card.ID });
+  const fields = [
+    ["Ticket", [card.Key, card.ID, card.Title].filter(Boolean).join(" · ")],
+    ["Session", [session.Provider, session.ID, session.Device].join(" · ")],
+    ["目标与要求", card.Description],
+    ["范围", card.TaskScope?.join("\n")],
+    ["范围外", card.OutOfScope?.join("\n")],
+    ["验收清单", card.Criteria?.join("\n")],
+    ["关键决定与历史", card.Activity?.join("\n")],
+    ["状态", card.State],
+    ["进度", card.Progress],
+    ["已完成与成果", card.Summary],
+    ["证据", card.Evidence?.join("\n")],
+    ["阻塞或说明", card.Reason],
+    ["目录", session.Directory],
+    ["分支", session.Branch || card.WorkBranch],
+    ["提交", card.Commit],
+    [
+      "待办与下一步",
+      card.State === "done"
+        ? "已完成，复核成果"
+        : card.State === "cancelled"
+          ? "已取消，未经授权不重开"
+          : "逐项对照验收清单和进度，核实未完成项、归属与阻塞后继续。",
+    ],
+  ];
+  return (
+    link +
+    "\n" +
+    fields
+      .map(([label, value]) => label + "\n" + (value || "未记录"))
+      .join("\n\n")
+      .replace(
+        /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,
+        "[已隐藏]",
+      )
+      .split("\n")
+      .map((line) =>
+        /(?:bearer\s|authorization|cookie|password|passwd|secret|token|api[-_ ]?key|private[-_ ]?key|凭据|密钥|密码|口令|github_pat_|gh[pousr]_|sk-|AKIA[A-Z0-9]{16}|:\/\/\S+@|[?&]\w+=)/i.test(
+          line,
+        )
+          ? "[已隐藏敏感行]"
+          : line,
+      )
+      .join("\n")
+  );
+}
+
+export function TicketSession({
+  card,
+  session: s,
+  project,
+  csrf,
+}: {
+  card: Card;
+  session: Session;
+  project: string;
+  csrf: string;
+}) {
+  const [message, set] = useState("");
+  const reason = s.Ended
+    ? t("Ended", "已结束")
+    : !s.Live
+      ? t("Unavailable", "不可访问")
+      : s.Provider !== "codex"
+        ? t("Unsupported agent", "暂不支持此 Agent")
+        : s.Busy
+          ? t("Active writer", "正在执行")
+          : !s.Directory ||
+              !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s.Native)
+            ? t("Missing local binding", "缺少本机绑定")
+            : "";
+  const command =
+    "witchup resume-ticket " + [project, s.Device, s.ID, s.Native].join("/");
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      set(t("Copied", "已复制"));
+    } catch {
+      set(
+        t(
+          "Clipboard unavailable. Allow clipboard access and retry.",
+          "无法写入剪贴板，请允许访问后重试。",
+        ),
+      );
+    }
+  }
+  async function launch() {
+    try {
+      const res = await fetch(url + "/launch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({
+          Project: project,
+          Ticket: card.ID,
+          Session: s.ID,
+        }),
+      });
+      if (!res.ok) throw Error();
+      const uri = await res.json();
+      if (
+        typeof uri !== "string" ||
+        !uri.startsWith("witchup-core://ticket/" + command.split(" ")[2] + "/")
+      )
+        throw Error();
+      set(
+        t(
+          "Launch requested. If nothing opens, use Copy Command or enable the launcher in Vault.",
+          "已请求打开，无法确认是否启动。无响应时请复制命令或在 Vault 注册。",
+        ),
+      );
+      location.assign(uri);
+    } catch {
+      set(
+        t(
+          "Unable to launch. Refresh or copy a handoff note.",
+          "无法启动，请刷新或复制交接说明。",
+        ),
+      );
+    }
+  }
+  return (
+    <div style={{ overflowWrap: "anywhere", paddingBlock: 10 }}>
+      <strong>
+        {s.Provider || "Agent"} · {new Date(s.Last).toLocaleString()}
+      </strong>
+      <p>
+        Session · {s.ID}
+        <br />
+        {t("Device", "设备")} · {s.Device}
+        <br />
+        {reason ||
+          t(
+            "Local availability unknown. Use the original Windows device.",
+            "本机可用性未知，请在原 Windows 设备操作。",
+          )}
+      </p>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {!reason && (
+          <>
+            <button type="button" onClick={launch}>
+              {t("Open in Terminal", "在终端打开")}
+            </button>
+            <button type="button" onClick={() => copy(command)}>
+              {t("Copy Command", "复制命令")}
+            </button>
+          </>
+        )}
+        <button type="button" onClick={() => copy(handoff(card, s, project))}>
+          {t("Copy Handoff Note", "复制交接说明")}
+        </button>
+      </div>
+      {!reason && (
+        <small>
+          {t(
+            "Optional registration in Vault → Execution & permissions → Terminal launcher",
+            "可选注册 · Vault → 执行与权限 → 终端启动器",
+          )}
+        </small>
+      )}
+      <p role="status">{message}</p>
+    </div>
+  );
+}

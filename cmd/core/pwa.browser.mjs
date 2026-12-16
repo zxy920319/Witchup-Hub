@@ -452,7 +452,38 @@ export async function testApp(browser, origin, password) {
     .getByRole("button", { name: /Revised ticket.*Access.*P1/ })
     .waitFor();
   await history();
+  // Fixture only the local sessions and clipboard. No OS protocol is opened.
+  const linked = await page.evaluate(() => {
+    const original = window.fetch;
+    const sessions = [false,false,true].map(Ended=>({
+      ID:crypto.randomUUID(), Native:crypto.randomUUID(), Device:crypto.randomUUID(),
+      Last:new Date().toISOString(), Provider:"codex", Directory:"C:\\Example", Live:!Ended, Ended,
+    }));
+    window.fetch = async (input,init) => {
+      const response = await original(input,init);
+      if (!/^\/app\/board\/[\da-f-]+\/[\da-f-]+$/.test(input)) return response;
+      const rows = await response.json();
+      rows[0].Sessions=sessions;
+      rows[0].Activity=["decision recorded","password=test-placeholder"];
+      return Response.json(rows);
+    };
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.note=text;}}});
+    window.restoreSessionTest=()=>{window.fetch=original; delete navigator.clipboard;};
+    return sessions;
+  });
   await page.getByText("Child item", { exact: true }).click();
+  await page.getByText(/Linked sessions · 3/).click();
+  const commands=page.getByRole("button",{name:"Copy Command"});
+  assert.equal(await commands.count(),2);
+  for(const i of [1,0]){
+    await commands.nth(i).click();
+    assert.ok((await page.evaluate(()=>window.note)).endsWith("/"+linked[i].ID+"/"+linked[i].Native));
+  }
+  await page.getByRole("button",{name:"Copy Handoff Note"}).last().click();
+  const note=await page.evaluate(()=>window.note);
+  assert.ok(note.includes(linked[2].ID)&&note.includes("Child item")&&note.includes("decision recorded")&&!note.includes("test-placeholder"));
+  await page.evaluate(()=>window.restoreSessionTest());
+  await page.getByText(/Linked sessions · 3/).click();
   await page
     .getByRole("dialog")
     .getByText(/Cancelled/)

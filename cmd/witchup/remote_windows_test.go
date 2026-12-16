@@ -141,7 +141,13 @@ func TestRemoteWindows(t *testing.T) {
 		t.Fatal("wrong resume binding")
 	}
 	call("", "", "doctor")
-	testLauncher(t, ctx, dir, exe, native)
+	_, err = fmt.Fprintln(stdin, binding.Session)
+	must(err)
+	rawLink, err := reader.ReadBytes('\n')
+	must(err)
+	var issued string
+	must(json.Unmarshal(rawLink, &issued))
+	testLauncher(t, ctx, dir, exe, native, issued, data.Project, binding.Device, binding.Session)
 	if call("", "", "status").Session != login.Session {
 		t.Fatal("session changed")
 	}
@@ -352,7 +358,7 @@ func TestRemoteWindows(t *testing.T) {
 }
 
 // Exercise the actual Windows launcher without opening a user's real session.
-func testLauncher(t *testing.T, ctx context.Context, dir, exe, native string) {
+func testLauncher(t *testing.T, ctx context.Context, dir, exe, native, issued string, project, device, session uuid.UUID) {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -371,6 +377,17 @@ func testLauncher(t *testing.T, ctx context.Context, dir, exe, native string) {
 		cmd.Env = append(os.Environ(), "LOCALAPPDATA="+dir, "APPDATA="+dir, "CODEX_HOME="+dir, "CODEX_THREAD_ID=", "PATH="+dir)
 		return cmd.Output()
 	}
+	target := strings.Join([]string{project.String(), device.String(), session.String(), native}, "/")
+	direct, err := launch("open-uri", issued)
+	must(err)
+	if _, err = launch("open-uri", issued); err == nil {
+		t.Fatal("replayed issued link")
+	}
+	copied, err := launch("resume-ticket", target)
+	must(err)
+	if _, err = launch("open-uri", ticketPrefix+target+"/"+uuid.NewString()); err == nil {
+		t.Fatal("unissued ticket link")
+	}
 	link, err := launch("resume-link", native)
 	must(err)
 	uri := strings.TrimSpace(string(link))
@@ -381,7 +398,7 @@ func testLauncher(t *testing.T, ctx context.Context, dir, exe, native string) {
 	must(err)
 	var args []string
 	must(json.Unmarshal(recorded, &args))
-	if !slices.Equal(args, []string{dir, "--no-daemon", "resume", "--cd", dir, native}) {
+	if string(direct) != string(copied) || string(copied) != string(recorded) || !slices.Equal(args, []string{dir, "--no-daemon", "resume", "--cd", dir, native}) {
 		t.Fatal("unexpected working directory or arguments")
 	}
 	if _, err = launch("open-uri", uri); err == nil {
