@@ -205,6 +205,11 @@ func TestOwnerSessions(t *testing.T) {
 	// Release reservations only in this disposable downgrade fixture.
 	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
 	must(err)
+	if _, err := provider.DownTo(ctx, 55); err == nil {
+		t.Fatal("lost charter history")
+	}
+	_, err = pool.Exec(ctx, "TRUNCATE execution_charters,space_charters")
+	must(err)
 	if _, err := provider.DownTo(ctx, 45); err == nil {
 		t.Fatal("lost group delivery")
 	}
@@ -312,6 +317,11 @@ func TestOwnerSessions(t *testing.T) {
 			handler.keys = testKeys{}
 			if os.Getenv("WITCHUP_TEST_CALENDAR_BROWSER") == "1" {
 				handler.app = &installedCalendar{root: "../../apps/web/calendar-dist", project: projectID}
+				_, snap := seedCharterSpace(t, ctx, handler)
+				_, err = pool.Exec(ctx, "INSERT INTO memory_projects VALUES($1,$2,$3,'home','{}')", store.Workspace, snap, projectID)
+				must(err)
+				_, err = pool.Exec(ctx, "INSERT INTO memory_memberships VALUES($1,$2,$3,'witchup')", store.Workspace, snap, projectID)
+				must(err)
 			}
 			server.Config.Handler = handler
 			server.StartTLS()
@@ -378,6 +388,8 @@ func TestOwnerSessions(t *testing.T) {
 				must(err)
 				// Release reservations only in this disposable downgrade fixture.
 				_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
+				must(err)
+				_, err = pool.Exec(ctx, "TRUNCATE execution_charters,space_charters")
 				must(err)
 				if _, err = provider.DownTo(ctx, 33); err == nil {
 					t.Fatal("lost appearance")

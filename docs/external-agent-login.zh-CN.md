@@ -25,6 +25,12 @@
 
 安装或更新官方技能时运行 `witchup skill sync`。只有首次接入且本人要求时，在真实 Codex 会话运行 `witchup connect <HTTPS来源> <分支>`。核对指纹后，在 Hub 选择项目、产品、权限与期限。无需手动登记、签发令牌或传递配对码。
 
+## 使用 Memory Space 产品宪章
+
+在来源项目打开「项目宪章与同步」，选择共享范围 Memory Space、已发布的 Spec，填写理由后共享。新成员和已有成员都会看到最新发布版。选用原文档即可保留全部历史。发布前检查共享正文和变更说明是否适合所有成员阅读。
+
+无票工作也先读 overview 的 Principles。按 space_id、source_project、document_id、revision 核对适用范围和来源。项目 Instructions 仍单独生效。执行中读取 context 的 space_principles，若 charter_changed_since_start 为真，比较本次工作与新条款，记录影响。评审指出冲突原文、依据和建议改法。无影响时继续，保留明确约定的人工验收。不要将宪章内容另行转发给外部评审服务。
+
 ## 同一设备上的多个 Codex 对话
 
 首次访问会自动登记会话。切换对话不会转移现有任务的执行权。关闭某个对话不影响其他对话。撤销设备或这份授权后，后续请求都会重新核验并被拒绝。

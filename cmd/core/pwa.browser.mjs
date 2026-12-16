@@ -276,6 +276,13 @@ export async function testApp(browser, origin, password) {
   await panel.getByLabel("Change note").fill("Initial");
   await panel.getByText("Publish version").click();
   await panel.getByText("Published text").waitFor();
+  await panel.getByRole("button", { name: "Home", exact: true }).click();
+  await panel.getByText(/Charter & sync/).click();
+  await panel.getByLabel("Sharing scope").selectOption("witchup");
+  await panel.getByLabel("Published spec").selectOption({label:"Decision record v1"});
+  await panel.getByLabel("Reason for sharing with the space").fill("Common principles");
+  await panel.getByRole("button",{name:"Share latest with space"}).click();
+  await panel.locator("summary").filter({hasText:/Memory Space · witchup.*Decision record v1/}).waitFor();
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Parent item", { exact: true }).click();
   const observer = await context.newPage();

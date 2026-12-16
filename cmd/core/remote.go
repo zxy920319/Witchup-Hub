@@ -380,7 +380,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		out.State, out.Version, out.Snapshot, out.Context = current.State, current.RowVersion, &current.SnapshotID, json.RawMessage(current.CanonicalJson)
+		out.State, out.Version, out.Snapshot = current.State, current.RowVersion, &current.SnapshotID
+		out.Context, err = s.withSpaceReview(ctx, in.Project, out.Execution, current.CanonicalJson)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}

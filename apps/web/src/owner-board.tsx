@@ -237,7 +237,6 @@ export function OwnerBoard({
     const read = (path: string) =>
       readBoard(path, controller.signal, logout);
     if (!synced || (requested && requested !== project)) wait(true);
-    readWarn("");
     (async () => {
       const rows: Project[] = await read("");
       if (controller.signal.aborted) return;
@@ -289,6 +288,7 @@ export function OwnerBoard({
         )
           setScope(saved.parent);
       }
+      readWarn("");
       list(rows);
       display(items);
       sync(Date.now());

@@ -37,16 +37,30 @@ func (s *ownerServer) overview(ctx context.Context, id uuid.UUID) (overview, err
 	if err != nil {
 		return o, err
 	}
+	shared, _, err := s.spacePrinciples(ctx, id, nil)
+	if err != nil {
+		return o, err
+	}
+	if string(shared) != "[]" {
+		var existing, spaces []json.RawMessage
+		if err = json.Unmarshal(o.Principles, &existing); err != nil {
+			return o, err
+		}
+		if err = json.Unmarshal(shared, &spaces); err != nil {
+			return o, err
+		}
+		o.Principles, err = json.Marshal(append(spaces, existing...))
+		if err != nil {
+			return o, err
+		}
+	}
 	o.Guidance = suggestChecks(o.Name + " " + o.Goal)
 	o.Recent, err = s.changes(ctx, id, 5)
 	return o, err
 }
 
 func (s *ownerServer) adopt(ctx context.Context, owner uuid.UUID, c panelCommand) error {
-	var src struct {
-		Project, Doc uuid.UUID
-		Revision     int64
-	}
+	var src charterSource
 	if json.Unmarshal([]byte(c.Body), &src) != nil || c.ID == uuid.Nil || src.Revision < 1 || strings.TrimSpace(c.Note) == "" {
 		return db.ErrInvalidCommand
 	}
@@ -59,6 +73,9 @@ func (s *ownerServer) adopt(ctx context.Context, owner uuid.UUID, c panelCommand
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", ws, c.Project).Scan(&id); err != nil {
 			return err
+		}
+		if src.Space != "" {
+			return s.adoptSpace(ctx, tx, owner, c, src)
 		}
 		var same bool
 		err := tx.QueryRow(ctx, "SELECT source_project=$4 AND document_id=$5 AND revision=$6 AND reason=$7 FROM project_charters WHERE workspace_id=$1 AND project_id=$2 AND request_id=$3", ws, c.Project, c.ID, src.Project, src.Doc, src.Revision, c.Note).Scan(&same)

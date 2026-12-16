@@ -738,7 +738,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	req.Version = got.Version
 	req.Key = uuid.New()
 	req.Workspace = json.RawMessage(`{"checkout":"isolated test"}`)
+	verifySpace := spaceFixture(t, ctx, h, p)
 	started := send("start", token, req, 200)
+	verifySpace(*started.Execution)
 	checkAncestors("in_progress")
 	event := remote.Request{Ticket: ticket, Execution: *started.Execution, Version: started.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "waiting on fixture"}
 	blocked := send("block", token, event, 200)

@@ -57,7 +57,15 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				w.WriteHeader(404)
 				return
 			}
-			json.NewEncoder(w).Encode(o)
+			spaces, e := s.charterOptions(ctx, id)
+			if e != nil {
+				w.WriteHeader(503)
+				return
+			}
+			json.NewEncoder(w).Encode(struct {
+				overview
+				Spaces json.RawMessage
+			}{o, spaces})
 			return
 		} else if strings.HasPrefix(path, "/specs/") {
 			id, parse := uuid.Parse(strings.TrimPrefix(path, "/specs/"))
