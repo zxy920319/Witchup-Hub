@@ -11,6 +11,8 @@ import (
 )
 
 type assistantInput struct {
+	TicketID, SnapshotID, ReviewID                      uuid.UUID
+	Report                                              json.RawMessage
 	ProjectID, DeviceID, InstanceID, RequestID, LeaseID uuid.UUID
 	Action, Fingerprint, Provider, Model                string
 	Generation, Version                                 int64
@@ -28,7 +30,7 @@ const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND m
 
 func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	var in assistantInput
-	if r.Method != "POST" || !readLimited(w, r, &in, 16384) || in.ProjectID == uuid.Nil {
+	if r.Method != "POST" || !readLimited(w, r, &in, 262144) || in.ProjectID == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
@@ -69,6 +71,10 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		respond(list)
 		return
 	}
+	if !native && op == "history" {
+		s.assistantReviews(w, r, tx, in, op)
+		return
+	}
 	if d == uuid.Nil || in.RequestID == uuid.Nil {
 		w.WriteHeader(400)
 		return
@@ -90,6 +96,13 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 			w.WriteHeader(403)
 			return
 		}
+		if op == "take" || op == "result" {
+			s.assistantReviews(w, r, tx, in, op)
+			return
+		}
+	} else if op == "review" {
+		s.assistantReviews(w, r, tx, in, op)
+		return
 	} else if op == "pair" {
 		fp, e := hex.DecodeString(in.Fingerprint)
 		if e != nil || len(fp) != 32 {
@@ -139,7 +152,12 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		}
 		switch op {
 		case "reconcile":
-			out = map[string]any{"generation": gen, "pending": []string{}}
+			var pending json.RawMessage
+			if tx.QueryRow(ctx, "SELECT coalesce(jsonb_agg(review_id),'[]') FROM assistant_reviews WHERE "+key+" AND taken_at IS NOT NULL AND report IS NULL AND NOT cancelled", ws, p, d).Scan(&pending) != nil {
+				w.WriteHeader(503)
+				return
+			}
+			out = map[string]any{"generation": gen, "pending": pending}
 		case "register", "renew", "unregister":
 			if in.Generation != gen || (op == "register" && active && !matches) {
 				w.WriteHeader(409)

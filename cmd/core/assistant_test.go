@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAssistant(t *testing.T) {
@@ -48,7 +50,13 @@ func TestAssistant(t *testing.T) {
 	q := db.New(pool)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: p, ProjectKey: "TEST", Name: "Assistant", DefaultTicketType: "general"})
 	must(err)
-	secret := strings.Repeat("a", 64)
+
+	ticket := uuid.New()
+	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: ws, ProjectID: p, ID: ticket}))
+	data := fmt.Sprintf(`{"ready":true,"leaf":true,"ticket":{"title":"Export preview","type":"general","completion_gate":"work_completed","definition":{"acceptance":[{"id":"AC-1","text":"导出应该很快","required":true}]},"id":"%s"}}`, ticket)
+	snap := uuid.New()
+	must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: ws, ProjectID: p, TicketID: ticket, ID: snap, CanonicalJson: data, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
+	secret := fmt.Sprintf("%x", sha256.Sum256(d[:]))
 	input := assistantInput{ProjectID: p, DeviceID: d, RequestID: uuid.New(), Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))}
 	call := func(op string, want int) string {
 		t.Helper()
@@ -103,6 +111,31 @@ func TestAssistant(t *testing.T) {
 		t.Fatal("ready")
 	}
 	input.RequestID = uuid.New()
+
+	input.TicketID = ticket
+	input.SnapshotID = uuid.New()
+	call("owner:review", 409)
+	var history struct{ Version uuid.UUID }
+	must(json.Unmarshal([]byte(call("owner:history", 200)), &history))
+	input.SnapshotID = history.Version
+	call("owner:review", 200)
+	call("owner:review", 200)
+	reviewID := input.RequestID
+	input.RequestID = uuid.New()
+	call("owner:review", 409)
+	if !strings.Contains(call("take", 200), "Export preview") {
+		t.Fatal("missing snapshot")
+	}
+	if !strings.Contains(call("take", 200), "idle") {
+		t.Fatal("duplicate take")
+	}
+	input.ReviewID = reviewID
+	input.Report = json.RawMessage(`{}`)
+	call("result", 400)
+	input.Report = json.RawMessage(`{"issues":[],"evidence":["导出应该很快"],"impact":[],"suggestions":[],"unverified":[]}`)
+	call("result", 200)
+	call("result", 200)
+	input.Report = nil
 	input.ProjectID = uuid.New()
 	call("renew", 403)
 	input.ProjectID = p
@@ -111,6 +144,9 @@ func TestAssistant(t *testing.T) {
 	call("renew", 409)
 	input.InstanceID = old
 	call("unregister", 204)
+	if !strings.Contains(call("owner:history", 200), "导出应该很快") {
+		t.Fatal("missing offline report")
+	}
 	input.RequestID = uuid.New()
 	call("renew", 409)
 	call("register", 200)
