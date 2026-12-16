@@ -46,7 +46,9 @@ Use overview and history with {} for discovery. Prefer history with
 "revisions" for bodies. Pass context.next_before_revision as before_revision
 until null. Use exact_revision for one version. For {"history_page":"sessions"}
 pass next_after_session as after_session until null. Omit history_page only
-for legacy full reads on small projects. Read current instructions,
+for legacy full reads on small projects. On older Hubs without history_page,
+use history with object_id for a single document and check its published
+revision. Read current instructions,
 specs, parent constraints, dependencies and context. Respect direct work
 without inventing tickets. For planning changes verify operation-specific
 permissions, use a fresh request_id and read back the object and parent.
@@ -67,6 +69,13 @@ Use start with kind "continue_blocked", execution_id from context's
 continuable_execution_id, a summary explaining why, and the normal fresh
 start fields. Recheck context and use only the new execution_id. Never guess a
 session, silently take over, or switch devices. For your own blocked run use resume.
+
+When asked to continue or close a ticket, do not require reopening the old
+chat or pairing again just because the conversation changed. If an eligible
+continuation fails, check deployed Hub and CLI versions, grants, assignment
+and conflicts. Reproduce a mismatch with the documented workflow as a defect,
+fix and test within existing authority, then resume the original task. Preserve
+denials, revocations, temporary scope and personal confirmation requirements.
 
 For project planning use overview and history. Check required scopes per operation.
 Read context again after claim and after a handoff or retarget. Use block for
