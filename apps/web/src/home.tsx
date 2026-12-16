@@ -7,7 +7,8 @@ import { t, language } from "./pwa-language";
 import { HubRail } from "./hub-rail";
 import "./home.css";
 
-type Item = { p: Project; c: Card };
+type Summary = Pick<Card,"ID"|"Title"|"State"|"Due">;
+type Item = { p: Project; c: Summary };
 type Visit = { project: string; ticket: string };
 type EventRow = {
   ID: string;
@@ -106,25 +107,16 @@ export function Home({
     wait(true);
     fail(false);
     async function boards() {
-      const ps: Project[] = await readBoard("", signal, logout);
+      const ids = recent.map(v => v.ticket).filter(id =>
+        typeof id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+      ).slice(0,12);
+      const ps: (Project & {Cards: Summary[]})[] = await readBoard(
+        "/home/" + today + (ids.length ? "/" + ids.join(",") : ""), signal, logout,
+      );
       if (signal.aborted) return;
-      list(ps);
-
-      const rows: Item[] = [];
-      const queue = ps.slice();
-      async function worker() {
-        while (queue.length && !signal.aborted) {
-          const p = queue.shift()!;
-          try {
-            const cards: Card[] = await readBoard("/" + p.ID, signal, logout);
-            for (const c of cards) if (!c.Archived) rows.push({ p, c });
-          } catch {
-            error();
-          }
-        }
-      }
-      await Promise.all(Array.from({ length: 3 }, worker));
-      if (!signal.aborted) set(rows);
+      const rows = ps.flatMap(({Cards, ...p}) => Cards.map(c => ({p,c})));
+      list(ps.map(({ID,Name}) => ({ID,Name})));
+      set(rows);
     }
     async function calendar() {
       agenda([]);
@@ -240,7 +232,7 @@ export function Home({
         a.c.Title.localeCompare(b.c.Title),
     );
   const running = active.filter(
-    (x) => x.c.State === "in_progress" && !needs.includes(x),
+    (x) => x.c.State === "in_progress" && (!x.c.Due || x.c.Due > today),
   );
   const hour = new Date().getHours();
   const row = ({ c, p }: Item) => (

@@ -8,9 +8,9 @@ import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
 import { VaultTask } from "./vault-task";
 import mark from "./assets/witchup.svg?raw";
-import { groupSnapshot, stages, unfinishedParents } from "./board-model";
+import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 
 import { t, language } from "./pwa-language";
 import {
@@ -505,7 +505,8 @@ export function OwnerBoard({
       input.current?.scrollIntoView({ block: "nearest" });
     });
   }
-  const byID = new Map(cards.map((c) => [c.ID, c]));
+  const byID = useMemo(() => new Map(cards.map((c) => [c.ID, c])), [cards]);
+  const childrenByParent = useMemo(() => childIndex(cards), [cards]);
   const current = draft || byID.get(focus);
   useEffect(() => {
     if (project && synced && !loading && !readError && !draft)
@@ -627,7 +628,7 @@ export function OwnerBoard({
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
   }, [title]);
-  const children = (id: string) => cards.filter((c) => c.Parent === id);
+  const children = (id: string) => childrenByParent.get(id) ?? [];
   const chain: Card[] = [];
   for (let c = current; c?.Parent && byID.has(c.Parent); ) {
     c = byID.get(c.Parent);
