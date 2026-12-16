@@ -69,6 +69,10 @@ func TestCalendarBrowser(t *testing.T) {
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: v.workspace, ID: v.project, ProjectKey: "DEMO", Name: "Calendar", DefaultTicketType: "general"})
 	must(err)
+	if os.Getenv("WITCHUP_TEST_FEED_SCALE") == "1" {
+		testFeedScale(t, ctx, v)
+		return
+	}
 	t.Run("owner day across projects", func(t *testing.T) {
 		must := func(err error) {
 			t.Helper()

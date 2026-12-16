@@ -38,19 +38,53 @@ func instant(slot calendar.Slot) pgtype.Timestamptz {
 // Agenda materializes a half-open date range and reads it back by effective
 // schedule, including exceptions moved into the window from another date.
 func (s SeriesScope) Agenda(ctx context.Context, pool *pgxpool.Pool, from time.Time, days int) ([]CalendarOccurrence, error) {
-	var result []CalendarOccurrence
+	rows, _, err := s.AgendaWithSegments(ctx, pool, from, days)
+	return rows, err
+}
+
+// AgendaWithSegments resolves the rules for the original dates under the
+// same series lock, including occurrences moved in from outside the window.
+func (s SeriesScope) AgendaWithSegments(ctx context.Context, pool *pgxpool.Pool, from time.Time, days int) ([]CalendarOccurrence, []CalendarSegment, error) {
+	var rows []CalendarOccurrence
+	var segments []CalendarSegment
 	err := s.locked(ctx, pool, func(q *Queries, item CalendarItem) error {
 		var err error
-		result, err = s.agenda(ctx, q, item, from, days)
+		rows, err = s.agendaRules(ctx, q, item, from, days, &segments)
+		if err != nil {
+			return err
+		}
+		lo, hi := from, from.AddDate(0, 0, days)
+		first, stop := lo.Format(time.DateOnly), hi.Format(time.DateOnly)
+		for _, r := range rows {
+			if r.RecurrenceKey >= first && r.RecurrenceKey < stop {
+				continue
+			}
+			d, e := time.Parse(time.DateOnly, r.RecurrenceKey)
+			if e != nil {
+				return e
+			}
+			if d.Before(lo) {
+				lo = d
+			}
+			if !d.Before(hi) {
+				hi = d.AddDate(0, 0, 1)
+			}
+		}
+		if !lo.Equal(from) || !hi.Equal(from.AddDate(0, 0, days)) {
+			segments, err = q.SeriesSegments(ctx, SeriesSegmentsParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, StartDate: civilDate(lo), StopDate: civilDate(hi)})
+		}
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return result, nil
+	return rows, segments, nil
 }
 
 func (s SeriesScope) agenda(ctx context.Context, q *Queries, item CalendarItem, from time.Time, days int) ([]CalendarOccurrence, error) {
+	return s.agendaRules(ctx, q, item, from, days, nil)
+}
+func (s SeriesScope) agendaRules(ctx context.Context, q *Queries, item CalendarItem, from time.Time, days int, rules *[]CalendarSegment) ([]CalendarOccurrence, error) {
 	if days < 1 || days > calendar.MaxHorizonDays || from.Location() != time.UTC || from.Truncate(24*time.Hour) != from || from.Year() < 1 || from.Year() > 9999 || from.AddDate(0, 0, days-1).Year() > 9999 {
 		return nil, errors.New("invalid agenda window")
 	}
@@ -58,6 +92,9 @@ func (s SeriesScope) agenda(ctx context.Context, q *Queries, item CalendarItem, 
 	segments, err := q.SeriesSegments(ctx, SeriesSegmentsParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID, StartDate: civilDate(from), StopDate: civilDate(end)})
 	if err != nil {
 		return nil, err
+	}
+	if rules != nil {
+		*rules = segments
 	}
 	cursor := from
 	for _, seg := range segments {
@@ -82,16 +119,28 @@ func (s SeriesScope) fill(ctx context.Context, q *Queries, item CalendarItem, fr
 	if err != nil {
 		return err
 	}
-	for _, slot := range slots {
-		// CAL-03 yields at most one original slot per civil date.
-		key := slot.Local.Format(time.DateOnly)
-		err = q.EnsureSlot(ctx, EnsureSlotParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, SeriesID: s.SeriesID,
-			ID: uuid.NewSHA1(s.SeriesID, []byte(key)), RecurrenceKey: key, ScheduledLocal: civilTimestamp(slot.Local), ScheduledAt: instant(slot)})
-		if err != nil {
-			return err
-		}
+	if len(slots) == 0 {
+		return nil
 	}
-	return nil
+	ids := make([]uuid.UUID, len(slots))
+	keys := make([]string, len(slots))
+	local := make([]pgtype.Timestamp, len(slots))
+	at := make([]pgtype.Timestamptz, len(slots))
+	for i, slot := range slots {
+		keys[i] = slot.Local.Format(time.DateOnly)
+		ids[i] = uuid.NewSHA1(s.SeriesID, []byte(keys[i]))
+		local[i], at[i] = civilTimestamp(slot.Local), instant(slot)
+	}
+	// The series lock serializes generation with schedule changes. Exclude live
+	// rows before INSERT so repeated feeds do not lock every occurrence.
+	_, err = q.db.Exec(ctx, `INSERT INTO calendar_occurrences (workspace_id,owner_id,series_id,id,recurrence_key,scheduled_local,scheduled_at)
+ SELECT $1,$2,$3,x.id,x.k,x.local_time,x.at_time FROM unnest($4::uuid[],$5::text[],$6::timestamp[],$7::timestamptz[]) x(id,k,local_time,at_time)
+ WHERE NOT EXISTS (SELECT FROM calendar_occurrences c WHERE c.workspace_id=$1 AND c.owner_id=$2 AND c.series_id=$3 AND c.recurrence_key=x.k AND NOT c.withdrawn)
+ ON CONFLICT (workspace_id,owner_id,series_id,recurrence_key) DO UPDATE
+ SET scheduled_local=excluded.scheduled_local,scheduled_at=excluded.scheduled_at,
+ withdrawn=false,row_version=calendar_occurrences.row_version+1 WHERE calendar_occurrences.withdrawn`,
+		s.WorkspaceID, s.OwnerID, s.SeriesID, ids, keys, local, at)
+	return err
 }
 
 // ScheduleChange moves a single pending occurrence. A non-empty FutureRule
