@@ -1,7 +1,7 @@
 import { readSession } from "./board-drafts";
 import { Inbox } from "./inbox";
 import { HubIcon } from "./hub-icon";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { type Card, type Project, readBoard, url } from "./board-client";
 import { t, language } from "./pwa-language";
 import { HubRail } from "./hub-rail";
@@ -147,7 +147,9 @@ export function Home({
     return () => ctrl.abort();
   }, [offline, revision, today]);
   const available = projects.some((p) => p.ID === project);
-  useEffect(() => {
+  // Commit the initial choice before the picker becomes interactive. A passive
+  // effect could overwrite a user selection made immediately after reload.
+  useLayoutEffect(() => {
     if (!busy && !loading && !pending && !title && !available)
       select(projects.find(p => p.ID === recent[0]?.project)?.ID || projects[0]?.ID || "");
   }, [projects, available, busy, loading, pending, title]);

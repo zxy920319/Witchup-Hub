@@ -239,9 +239,18 @@ try {
   await page.getByRole("textbox", { name: "新待办" }).fill("整理资料");
   await page.getByRole("button", {name:"添加", exact:true}).click();
   await page.getByText(/保存结果未知/).waitFor();
+  assert.equal(rows[1][1]?.Project, projects[1].ID);
+  const pendingID = rows[1][1].ID;
+  assert.ok(pendingID);
+  const draft = () => page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("witchup-draft::fixture:home")));
+  assert.equal((await draft()).project, projects[1].ID);
+  assert.equal((await draft()).pending, pendingID);
   visibleProjects = projects.slice(0,1);
   await page.reload();
   await page.getByText(/原项目不可用/).waitFor();
+  assert.equal((await draft()).pending, pendingID);
+  assert.equal((await draft()).project, projects[1].ID);
   assert.equal(await title.inputValue(),"整理资料");
   assert.ok(await picker.isDisabled());
   await page.getByRole("button",{name:"仅核对"}).click();
@@ -253,6 +262,8 @@ try {
   await page.getByText("已添加待办").waitFor();
   assert.equal(captures, 1);
   assert.equal(rows[1][1].Title, "整理资料");
+  assert.equal(rows[1][1].ID, pendingID);
+  assert.equal(await draft(), null);
   await picker.selectOption(projects[2].ID);
   await title.fill("断线时输入");
   await page.context().setOffline(true);

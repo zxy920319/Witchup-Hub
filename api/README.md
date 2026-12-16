@@ -714,6 +714,8 @@ requirements. The 512 KiB snapshot budget still applies to metadata.
 
 ## Owner 首页摘要
 
+快速添加的默认项目在选择器可交互前确定。用户手选后以该项目提交，结果未知时草稿保留原项目和请求 ID。刷新后若项目不可用，允许核对或放弃重试，不自动改投其他项目。
+
 `GET /app/board/home/YYYY-MM-DD[/id1,id2]` 使用当前工作区的 owner 会话和用户本地日期，最多携带 12 个最近访问的票据 UUID。日期或 ID 无效返回 400。仅返回未归档项目 ID、Name、Cards，卡片仅有 ID、Title、State、Due。保留进行中、阻塞、截至当天未完成且未取消的票据和最近访问的票据，排除归档。完整看板仍按项目读取。
 
 用 `WITCHUP_TEST_HOME_SCALE=1` 运行 TestHomeBoardPostgres 和 web 的 test:home。以下为隔离 PG17 合成票据（10% 进行中）的单次样本。字节按未压缩 JSON 计，排除未改变的议程。浏览器使用模拟响应，首卡与输入计时不含真实后端网络延迟。
