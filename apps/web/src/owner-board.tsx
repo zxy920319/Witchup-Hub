@@ -2144,6 +2144,15 @@ export function OwnerBoard({
                     next.Archived !== current.Archived ||
                     next.Rank !== current.Rank
                   ) {
+                    // A move navigates to the destination. Do not let the
+                    // dialog's deferred history.back() restore the old scope.
+                    if (next.Parent !== current.Parent && window.history.state?.boardDetail) {
+                      window.history.replaceState(
+                        { ...window.history.state, boardDetail: false },
+                        "",
+                        boardRoute(project, { scope: next.Parent || undefined }),
+                      );
+                    }
                     detail.current?.close();
                     reset();
                     if (update) notify(update);

@@ -216,6 +216,11 @@ export async function testApp(browser, origin, password) {
     return url.hash.startsWith("#board?") && params.has("project") &&
       !params.has("scope") && !params.has("ticket") && !params.has("history");
   });
+  // The new route must survive a reload after the native close event.
+  await page.reload();
+  await moved.waitFor();
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  assert.equal(await page.evaluate(() => !!history.state?.boardDetail), false);
   const projectID = new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("project");
   const statuses = await page.evaluate(async projectID => {
     const { csrf } = await (await fetch("/owner/sessions")).json();
