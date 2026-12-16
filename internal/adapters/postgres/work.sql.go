@@ -555,6 +555,11 @@ WITH started AS (
     WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$6
       AND t.row_version=$7 AND t.state IN ('todo','in_progress')
       AND t.session_id=$8::uuid
+      AND NOT EXISTS (
+          SELECT 1 FROM executions e
+          WHERE (e.workspace_id,e.project_id,e.ticket_id)=(t.workspace_id,t.project_id,t.id)
+            AND e.session_id=t.session_id AND e.state='active'
+      )
       AND EXISTS (
           SELECT 1 FROM live_device_sessions s
           WHERE s.workspace_id=t.workspace_id AND s.project_id=t.project_id
