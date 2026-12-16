@@ -403,7 +403,7 @@ import { Install, OwnerBoard } from "./owner-board.js";
 
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
-  const home = installed && (!route || route === "#home");
+  const home = installed && (!route || route === "#home" || route==="#notifications");
   const catalog=installed && route==="#projects";
   const onBoard =
     installed && (route === "#board" || route.startsWith("#board?") || home || catalog);
@@ -906,7 +906,7 @@ function Calendar() {
   }
   return (
     <div className={installed ? "hub-shell" : undefined}>
-      {installed && <HubRail page="calendar" project={projectKey} />}
+      {installed && <HubRail page="calendar" csrf={offline?undefined:session?.csrf} project={projectKey} />}
       <div className="calendar-content">
       <header className="top">
         <div>

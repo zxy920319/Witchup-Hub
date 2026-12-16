@@ -1,5 +1,5 @@
 import { readSession } from "./board-drafts";
-import { Inbox } from "./inbox";
+
 import { HubIcon } from "./hub-icon";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { type Card, type Project, readBoard, url } from "./board-client";
@@ -62,6 +62,7 @@ export function Home({
   offline: boolean;
   today: string;
 }) {
+  const [pendingNotices,attention]=useState(0);
   const [projects, list] = useState<Project[]>([]),
     [items, set] = useState<Item[]>([]),
     [events, agenda] = useState<EventRow[]>([]);
@@ -281,10 +282,10 @@ export function Home({
   });
   return (
     <div className="hub-shell">
-      <HubRail page="home" />
+      <HubRail page="home" csrf={offline?undefined:csrf} attention={attention}/>
       <div className="wh">
         <div className="wh-body">
-          {!offline && <Inbox csrf={csrf} />}
+
           <time>
             {new Date(today + "T12:00").toLocaleDateString(language(), {
               month: "long",
@@ -299,6 +300,10 @@ export function Home({
                 ? t("Good afternoon", "下午好")
                 : t("Good evening", "晚上好")}
           </h1>
+          {!offline&&(pendingNotices>0||needs.some(({c})=>c.State==="blocked"))&&<div className="notice-summary">
+            <span>{t("Needs action","待处理")} {pendingNotices} · {t("Blocked","受阻")} {needs.filter(({c})=>c.State==="blocked").length}</span>
+            <button onClick={()=>{if(pendingNotices)window.dispatchEvent(new Event("witchup-pending"));else {expand(true);document.getElementById("blocked-items")?.scrollIntoView()}}}>{t("View all","查看全部")}</button>
+          </div>}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -365,7 +370,7 @@ export function Home({
           <div className="wh-grid">
             <div>
               {!!needs.length && (
-                <section>
+                <section id="blocked-items">
                   <h2>
                     {t(
                       "Across projects · blocked or due",

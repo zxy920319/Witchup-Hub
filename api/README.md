@@ -455,6 +455,14 @@ entries. The standalone install and update commands target only witchup.
 No connection, grant, owner consent or project selection is required for
 local installation. Login and diagnostics do not install skills.
 
+## Notification drawer and optional Web Push
+
+The owner-only /app/messenger/ proxy supports GET active, history, preferences, desktop, push and changes, plus CSRF-checked POST state, preferences and push. The stream WebSocket requires a matching origin and a live owner session. It emits only refresh invalidations. Clients fetch the current projection again, reconnect with backoff and periodically reconcile. Acknowledgement and action responses remain separate from read state.
+
+Use Witchup Messenger with the optional push configuration described in SERVICE.md. Enable this device in Settings → Notifications over HTTPS. Explicit browser permission and a Messenger audience grant are both necessary. Without configuration the in-app inbox remains usable. Closing a tab does not cancel its subscription. Unsubscribe before handing a device to someone else. The service worker displays counts only and opens the authenticated Hub. A browser or OS can suppress alerts. The UTC digest applies to Web Push, while each enabled delivery route still enforces access and quiet hours.
+
+Producers may supply project and ticket IDs and a result flag for deep links. Reuse an occurrence key with a newer revision to resolve or replace an item. Progress updates are grouped per source, project and ticket. This UI does not create new external subscriptions, install providers or convert a read into an acceptance.
+
 ## Ticket session recovery
 
 Owner board detail GET /app/board/{project}/{ticket} includes Sessions from assignment, execution history and handoffs. The collection endpoint does not load session details. Owner-only POST /app/board/launch requires the normal CSRF header and JSON Project, Ticket and Session UUIDs. A successful response is a private witchup-core://ticket/ URI containing project/device/session/native UUIDs and a one-use action UUID. Core keeps at most 256 pending actions in process for 60 seconds. Restart or redemption invalidates them. Issue a new link on failure.

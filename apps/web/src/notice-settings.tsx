@@ -1,0 +1,365 @@
+import { useEffect, useState } from "react";
+import type { RequestJSON } from "./inbox";
+import { t } from "./pwa-language";
+
+export type Pref = {
+  channels?: string[];
+  muted?: string[];
+  projects?: string[];
+  events?: Record<string, string[]>;
+  digest?: number;
+  inbox?: boolean;
+  quiet?: {
+    zone: string;
+    start: string;
+    end: string;
+    except_priorities?: string[];
+  };
+};
+const channels: Record<string, string> = {
+  inbox: t("In-app", "站内"),
+  push: t("Web Push", "浏览器推送"),
+  ha: "Home Assistant",
+  desktop: t("Desktop", "桌面"),
+  mirror: t("Mirror", "镜面"),
+  phone: t("Phone", "手机"),
+  wake: t("Wake display", "唤醒屏幕"),
+};
+const defaults = ["mirror", "phone", "ha", "wake"];
+function toggle(values: string[], v: string) {
+  return values.includes(v) ? values.filter((s) => s !== v) : [...values, v];
+}
+async function fingerprint(sub: PushSubscription) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(sub.endpoint),
+  );
+  return Array.from(new Uint8Array(digest), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
+}
+async function registration() {
+  const reg = await navigator.serviceWorker.getRegistration("/app/");
+  if (!reg?.active || !reg.pushManager) throw Error();
+  return reg;
+}
+export function Preferences({
+  initial,
+  request,
+  names,
+  events,
+  saved,
+}: {
+  initial: Pref;
+  request: RequestJSON;
+  names: Record<string, string>;
+  events: string[];
+  saved: () => void;
+}) {
+  const [p, set] = useState(initial),
+    [status, message] = useState(""),
+    [busy, wait] = useState(false),
+    [key, publicKey] = useState(""),
+    [enabled, on] = useState(false),
+    [event, select] = useState("");
+  const selected = p.channels || defaults;
+  const rules = p.events || {};
+  const [supported, support] = useState(true);
+  const [pushState, report] = useState(t("Checking…", "正在检查…"));
+  function update(patch: Partial<Pref>) {
+    set({ ...p, ...patch });
+    message("");
+  }
+  useEffect(() => {
+    void (async () => {
+      try {
+        const info = await request("push");
+        const reg = await registration(),
+          sub = await reg.pushManager.getSubscription();
+        const live = !!sub && info.devices.includes(await fingerprint(sub));
+        publicKey(info.publicKey || "");
+        on(live);
+        report(
+          live
+            ? t("Subscribed on this device", "本设备已订阅")
+            : info.publicKey
+              ? t("Off on this device", "本设备未启用")
+              : t(
+                  "Messenger Web Push is not configured",
+                  "Messenger 尚未配置 Web Push",
+                ),
+        );
+      } catch {
+        support(false);
+        report(
+          t(
+            "Web Push unavailable on this device or service",
+            "设备或服务暂不支持 Web Push",
+          ),
+        );
+      }
+    })();
+  }, []);
+  async function push() {
+    wait(true);
+    try {
+      if (!enabled && (await Notification.requestPermission()) !== "granted") {
+        report(
+          t(
+            "Permission denied. Check browser settings.",
+            "权限未获批准，请检查浏览器设置。",
+          ),
+        );
+        return;
+      }
+      const reg = await registration();
+      let sub = await reg.pushManager.getSubscription();
+      if (enabled) {
+        if (sub) {
+          const device = await fingerprint(sub);
+          const info = await request("push", { remove: device });
+          if (info.devices.includes(device)) throw Error();
+          await sub.unsubscribe();
+        }
+        on(false);
+        report(t("Unsubscribed", "已取消订阅"));
+      } else {
+        const data = key.replace(/-/g, "+").replace(/_/g, "/");
+        const applicationServerKey = Uint8Array.from(
+          atob(data + "=".repeat((4 - (data.length % 4)) % 4)),
+          (c) => c.charCodeAt(0),
+        );
+        const existing = !!sub;
+        sub =
+          sub ||
+          (await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey,
+          }));
+        try {
+          const info = await request("push", { subscription: sub.toJSON() });
+          if (!info.devices.includes(await fingerprint(sub))) throw Error();
+        } catch (e) {
+          if (!existing) await sub.unsubscribe();
+          throw e;
+        }
+        on(true);
+        report(t("Subscribed on this device", "本设备已订阅"));
+      }
+    } catch {
+      report(
+        t(
+          "Change unconfirmed. Reopen settings to verify.",
+          "更改未确认，请重新打开设置核对。",
+        ),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  async function save() {
+    wait(true);
+    try {
+      if (
+        selected.includes("desktop") &&
+        globalThis.Notification?.permission !== "granted" &&
+        (await globalThis.Notification?.requestPermission()) !== "granted"
+      ) {
+        message(t("Desktop permission denied", "桌面权限未获批准"));
+        return;
+      }
+      await request("preferences", p);
+      set(await request("preferences"));
+      saved();
+      message(t("Saved", "已保存"));
+    } catch {
+      message(
+        t(
+          "Save unconfirmed. Check the times or reload.",
+          "保存未确认，请核对时间或重新加载。",
+        ),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  const digest = p.digest ?? 540;
+  return (
+    <div className="notice-settings">
+      <h3>Web Push</h3>
+      <p>{pushState}</p>
+      <button
+        disabled={busy || !supported || (!enabled && !key)}
+        onClick={push}
+      >
+        {enabled
+          ? t("Unsubscribe this device", "取消本设备订阅")
+          : t("Enable on this device", "在本设备启用")}
+      </button>
+      <small>
+        {t(
+          "Works with the Hub tab closed. Only a count is sent.",
+          "关闭 Hub 标签页后仍可提醒，仅推送数量。",
+        )}
+      </small>
+      <fieldset disabled={busy}>
+        <legend>{t("Channels", "渠道")}</legend>
+        {Object.keys(channels)
+          .filter((c) => c !== "push")
+          .map((c) => (
+            <label key={c}>
+              <input
+                type="checkbox"
+                checked={
+                  c === "inbox" ? p.inbox !== false : selected.includes(c)
+                }
+                onChange={() =>
+                  update(
+                    c === "inbox"
+                      ? { inbox: p.inbox === false }
+                      : { channels: toggle(selected, c) },
+                  )
+                }
+              />
+              {channels[c]}
+            </label>
+          ))}
+      </fieldset>
+      <h3>{t("Project subscriptions", "项目订阅")}</h3>
+      {Object.entries(names).map(([id, name]) => (
+        <label key={id}>
+          <input
+            type="checkbox"
+            checked={
+              !p.muted?.includes(id) && (!p.projects || p.projects.includes(id))
+            }
+            onChange={(e) =>
+              update({
+                muted: e.target.checked
+                  ? (p.muted || []).filter((v) => v !== id)
+                  : [...(p.muted || []), id],
+                projects:
+                  p.projects && e.target.checked
+                    ? [...new Set([...p.projects, id])]
+                    : p.projects,
+              })
+            }
+          />
+          {name}
+        </label>
+      ))}
+      <h3>{t("Channels per event", "按事件选择渠道")}</h3>
+      <select
+        aria-label={t("Event", "事件")}
+        value={event}
+        onChange={(e) => select(e.target.value)}
+      >
+        <option value="">{t("Select event", "选择事件")}</option>
+        {[
+          ...new Set([
+            ...events,
+            ...Object.keys(rules),
+            "ticket.progress",
+            "ticket.blocked",
+            "ticket.acceptance",
+            "ticket.delivery",
+            "calendar.reminder",
+            "system.alert",
+          ]),
+        ].map((k) => (
+          <option key={k}>{k}</option>
+        ))}
+      </select>
+      {event && (
+        <>
+          <small>
+            {t(
+              "Channel permissions and subscriptions still apply.",
+              "仍需启用相应渠道并授权。",
+            )}
+          </small>
+          {Object.keys(channels).map((c) => {
+            const values =
+              rules[event] ||
+              (event.endsWith(".progress") ? ["inbox"] : Object.keys(channels));
+            return (
+              <label key={c}>
+                <input
+                  type="checkbox"
+                  checked={values.includes(c)}
+                  onChange={() =>
+                    update({ events: { ...rules, [event]: toggle(values, c) } })
+                  }
+                />
+                {channels[c]}
+              </label>
+            );
+          })}
+        </>
+      )}
+      <h3>{t("Quiet hours", "免打扰")}</h3>
+      <label>
+        <input
+          type="checkbox"
+          checked={!!p.quiet}
+          onChange={() =>
+            update({
+              quiet: p.quiet
+                ? undefined
+                : {
+                    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                    start: "22:00",
+                    end: "07:00",
+                  },
+            })
+          }
+        />
+        {t("Delay alerts", "延迟提醒")}
+      </label>
+      {p.quiet && (
+        <div>
+          {p.quiet.zone}{" "}
+          {(["start", "end"] as const).map((k) => (
+            <input
+              key={k}
+              type="time"
+              aria-label={k === "start" ? t("Start", "开始") : t("End", "结束")}
+              value={p.quiet![k]}
+              onChange={(e) =>
+                update({ quiet: { ...p.quiet!, [k]: e.target.value } })
+              }
+            />
+          ))}
+        </div>
+      )}
+      <h3>{t("Web Push schedule", "浏览器推送时间")}</h3>
+      <label>
+        <input
+          type="checkbox"
+          checked={p.digest !== undefined}
+          onChange={() =>
+            update({ digest: p.digest === undefined ? 540 : undefined })
+          }
+        />
+        {t(
+          "Daily summary instead of instant delivery (UTC)",
+          "每日定时摘要，关闭则即时投递（UTC）",
+        )}
+      </label>
+      {p.digest !== undefined && (
+        <input
+          type="time"
+          aria-label={t("Digest time", "摘要时间")}
+          value={new Date(digest * 60000).toISOString().slice(11, 16)}
+          onChange={(e) => update({ digest: e.target.valueAsNumber / 60000 })}
+        />
+      )}
+      <footer>
+        <button disabled={busy} onClick={save}>
+          {t("Save settings", "保存设置")}
+        </button>
+        <span role="status">{status}</span>
+      </footer>
+    </div>
+  );
+}

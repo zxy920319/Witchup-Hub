@@ -18,7 +18,7 @@ func messengerRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.Method + " " + strings.TrimPrefix(r.URL.Path, messengerPath) {
-	case "GET changes", "GET active", "GET history", "GET preferences", "GET desktop", "POST preferences", "POST state":
+	case "GET push", "POST push", "GET changes", "GET active", "GET history", "GET preferences", "GET desktop", "POST preferences", "POST state":
 		return true
 	}
 	return false
