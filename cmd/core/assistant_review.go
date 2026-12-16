@@ -52,7 +52,7 @@ func (s *ownerServer) assistantReviews(w http.ResponseWriter, r *http.Request, t
 		}
 	}
 	// Stale local-only clients cannot silently request a cloud review.
-	if op == "review" && (model == codexReviewModel) != in.ConfirmCodex {
+	if op == "review" && ((model == codexReviewModel) != in.ConfirmCodex || (customModel(model) && in.ConfirmEndpoint != model) || (!customModel(model) && in.ConfirmEndpoint != "")) {
 		w.WriteHeader(409)
 		return
 	}
@@ -133,7 +133,7 @@ func (s *ownerServer) assistantReviews(w http.ResponseWriter, r *http.Request, t
 			w.WriteHeader(503)
 			return
 		}
-		if model == codexReviewModel {
+		if model == codexReviewModel || customModel(model) {
 			// Explicitly whitelist Ticket fields; never forward publications or other context.
 			var source struct {
 				Title      string

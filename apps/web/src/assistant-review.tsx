@@ -60,18 +60,20 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
    }catch{setError(t("Request failed. Check access, device and ticket version.","请求未成功，请检查授权、设备与任务版本。"))}
    finally{await refresh();setBusy(false)}
  }
+ const external=current?.model.startsWith("API · ");
  const codex=current?.model==="Codex (OpenAI)";
  const pending=entries.some(e=>e.version===version && ["running","queued"].includes(e.state));
  return <section className="assistant-review">
    <div className="assistant-bar">
-     <strong>Assistant</strong>{current?.available && <small>{codex?t("New Codex session · OpenAI","新建 Codex 会话 · OpenAI"):t("Local only","仅本地")}</small>}
+     <strong>Assistant</strong>{current?.available && <small>{external?t("Custom API","自定义接口"):codex?t("New Codex session · OpenAI","新建 Codex 会话 · OpenAI"):t("Local only","仅本地")}</small>}
      <select aria-label={t("Paired device","已配对设备")} value={current?device:""} onChange={e=>choose(e.target.value)}>
        <option value="">{t("Select device","选择设备")}</option>
        {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.deviceId.slice(0,8)} · {d.available?d.model:t("Unavailable","不可用")}</option>)}
      </select>
      {current?.available && version && <button type="button" disabled={busy||pending} onClick={()=>{
+       if(external&&!confirm(t("Send only the ticket and criteria to ","仅将本票内容与验收条件发送至 ")+current.model+" ?"))return;
        if(codex&&!confirm(t("Start a new Codex session? This sends the ticket title, description, scope and acceptance criteria to OpenAI. Project instructions and linked specs are excluded.","新建 Codex 会话？本次将把任务标题、描述、范围和验收条件发送至 OpenAI。不发送项目指令或关联 Spec。")))return;
-       void submit("review",{deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:{})});
+       void submit("review",{deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
      }}>{t("Review ticket","审核该 Ticket")}</button>}
    </div>
    {!ticket && <>

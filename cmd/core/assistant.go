@@ -12,7 +12,10 @@ import (
 
 const codexReviewModel = "Codex (OpenAI)"
 
+func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
+
 type assistantInput struct {
+	ConfirmEndpoint                                     string
 	ConfirmCodex                                        bool
 	TicketID, SnapshotID, ReviewID                      uuid.UUID
 	Report                                              json.RawMessage
@@ -185,7 +188,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 				gen++
 				lease = uuid.New()
 			}
-			validProvider := (in.Provider == "local" && in.Model != codexReviewModel) || (in.Provider == "codex" && (!in.Ready || in.Model == codexReviewModel))
+			validProvider := (in.Provider == "local" && in.Model != codexReviewModel && !customModel(in.Model)) || (in.Provider == "codex" && (!in.Ready || in.Model == codexReviewModel)) || (in.Provider == "api" && (!in.Ready || customModel(in.Model)))
 			if op != "unregister" && (!validProvider || in.Version != 1 || len(in.Model) > 160 || (in.Ready && (strings.TrimSpace(in.Model) == "" || len(in.Capabilities) != 1 || in.Capabilities[0] != "ticket.review"))) {
 				w.WriteHeader(400)
 				return
