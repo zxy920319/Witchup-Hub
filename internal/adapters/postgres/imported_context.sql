@@ -26,7 +26,13 @@ WITH RECURSIVE edits AS (/*board_edits*/), board_links AS (/*board_links*/), lin
 )
 SELECT w.state,w.row_version,
  json_build_object(
- 'inherited_target',(SELECT coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) FROM cards WHERE depth>0 AND coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) IS NOT NULL ORDER BY depth LIMIT 1),
+ -- Reparenting must not implicitly retarget an active code checkout.
+ -- Explicit ticket targets and retarget events still take precedence.
+ 'inherited_target',coalesce((SELECT e.workspace_report->>'target_branch'
+ FROM executions e JOIN context_snapshots snap ON (snap.workspace_id,snap.project_id,snap.ticket_id,snap.id)=(e.workspace_id,e.project_id,e.ticket_id,e.snapshot_id)
+ WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$3 AND e.state='active'
+ AND a.t->>'type'='code' AND nullif(a.t->>'target_branch','') IS NULL
+ AND (inherited.branch IS NOT NULL OR snap.canonical_json::json->>'inherited_target' IS NOT NULL)),inherited.branch),
  'ticket',(SELECT CASE WHEN change.target IS NULL THEN original ELSE jsonb_set(original::jsonb,'{target_branch}',to_jsonb(change.target))::json END FROM (SELECT coalesce(a.edited,json_build_object('id',w.id,'project_id',w.project_id,'key',a.t->>'key',
  'title',a.t->>'title','type',a.t->>'type','task_version',a.t->'task_version',
  'completion_gate',a.t->>'completion_gate','definition',a.t->'definition','target_branch',a.t->'target_branch','work_branch',a.t->'work_branch')) original) source LEFT JOIN LATERAL (SELECT target FROM run_events WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND target IS NOT NULL ORDER BY version DESC LIMIT 1) change ON true),
@@ -50,4 +56,5 @@ SELECT w.state,w.row_version,
    FROM (/*child_results*/) c JOIN ticket_work t ON t.workspace_id=$1 AND t.project_id=$2 AND t.id=c.child_id::uuid
  ) END
 FROM cards a JOIN ticket_work w ON w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3
-JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id WHERE a.depth=0
+JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
+ CROSS JOIN LATERAL (SELECT (SELECT coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) FROM cards WHERE depth>0 AND coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) IS NOT NULL ORDER BY depth LIMIT 1) AS branch) inherited WHERE a.depth=0

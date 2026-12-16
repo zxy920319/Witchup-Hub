@@ -43,9 +43,15 @@
 
 [桌面 CLI 与安装包说明](https://github.com/zxy920319/Witchup-Hub/blob/witchup-legacy-final/docs/external-agent-login.zh-CN.md) 保留在归档标签中。安装包的本地协议与 Go CLI 不通用。进行中的旧票继续在原系统核对，不以归档标签替代业务数据备份。
 
-## 新增子卡触发祖先重开
+## 移动已有票据与整棵子树
 
-仅限已获 plan:write 的 Agent。收到 409 时展示拟新增任务、父卡、Ancestors 中全部标题、ID、版本和原验收失效的影响。用户明确同意本次变更后，保持原会话、任务、object_id、request_id，补入 task.Reopen（ID 到版本的映射）、顶层 source（Preview 原值）和 summary（简短转述确认，不含隐私，最多 1024 字节）。变化后重新预览和确认。送达未知时先按子卡 object_id 查 history 的 reopen_confirmations，再按原键原文重试。记录来自 Agent 转述，不是独立本人身份验证，不授权其他敏感操作。
+同项目调整父任务时，在网页编辑器只改父任务并保存。也可用带有 `plan:write` 的 CLI 会话调用 `manage`，传入 `kind=task`、原票 `object_id`、当前 `row_version` 和新的 `request_id`。只在 `task` 中传 `{"Move":true,"Parent":"目标父票 UUID"}`，移回根层用 `Parent:null`。省略标题、标签、状态、排序、计划等字段。混合编辑继续按原权限校验。
+
+未归档票据的六种状态均可移动。服务器只改子树根的父级，保留子票、状态、执行、依赖和历史，按新层级计算父卡进度。不能形成层级或依赖环，不能将已分配的执行叶子直接改为父卡。完成后用 `history` 回读 `parent_id`，送达未知时沿用原键及原请求。执行者读取 `context` 时，如返回 `context_changed:true`，需核对新祖先约束、依赖和分支，按实际影响复核后再用 `ack` 确认新快照。移动不会替代执行中的 `retarget`。
+
+## 新增或移入子卡触发祖先重开
+
+仅限已获 plan:write 的 Agent。收到带 Ancestors 和 Preview 的 409 时展示拟新增或移动的任务、父卡、Ancestors 中全部标题、ID、版本和原验收失效的影响。用户明确同意本次变更后，保持原会话、任务、object_id、request_id，补入 task.Reopen（ID 到版本的映射）、顶层 source（Preview 原值）和 summary（简短转述确认，不含隐私，最多 1024 字节）。变化后重新预览和确认。送达未知时先按子卡 object_id 查 history 的 reopen_confirmations，再按原键原文重试。记录来自 Agent 转述，不是独立本人身份验证，不授权其他敏感操作。
 
 ## 票据修订与追溯
 

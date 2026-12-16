@@ -137,10 +137,20 @@ against the original reference. Never substitute a newer publication.
 On 404 refresh context and compare versions. Do not silently skip missing
 requirements. The 512 KiB snapshot budget still applies to metadata.
 
+## Moving an existing ticket or subtree
+
+For a same-project move, read history and context. Use manage kind=task,
+object_id, current row_version, a fresh request_id and only
+`{"Move":true,"Parent":"<destination UUID>"}` in task. Use null for root.
+Omit Title, Tags, Plan, State and other edit fields. The subtree, assignments,
+execution IDs and history stay together. Read history to verify parent_id.
+On context_changed, review the new ancestors, requirements and target,
+then ack the new snapshot for your own execution before continuing.
+
 ## Reopening completed ancestors through chat
 
-For a new child, send manage kind=task normally. On HTTP 409 with
-Ancestors and Preview, show the proposed child, parent and every affected
+For a new child or a parent-only move, send manage kind=task normally. On HTTP 409 with
+Ancestors and Preview, show the child title and ID, destination and every affected
 title, ID and version. Explain that those tasks return to in progress
 and prior acceptance becomes historical. Wait for explicit owner consent
 for that exact change. Silence, standing instructions and consent for a

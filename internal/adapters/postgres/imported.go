@@ -15,7 +15,9 @@ import (
 var importedTemplate string
 
 //go:embed dependency_evidence.sql
-var dependencyEvidence string
+var dependencyTemplate string
+
+var dependencyEvidence = strings.ReplaceAll(dependencyTemplate, "/*result_version*/", BoardResultVersion)
 
 var importedContext = strings.NewReplacer("/*dependency_evidence*/", dependencyEvidence, "/*board_edits*/", BoardEdits, "/*board_links*/", BoardLinks, "/*child_results*/", parentResultRows).Replace(importedTemplate)
 
@@ -70,15 +72,18 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 
 // CurrentRun reads only the caller's live assignment. Recheck the version
 // so a racing handoff cannot mix a prior snapshot with a new execution.
-func (q *Queries) CurrentRun(ctx context.Context, a RemoteContextParams, version int64, sid uuid.UUID) (bool, *uuid.UUID, error) {
-	var assigned bool
+func (q *Queries) CurrentRun(ctx context.Context, a RemoteContextParams, version int64, sid, snapshot uuid.UUID) (bool, *uuid.UUID, bool, error) {
+	var assigned, changed bool
 	var execution *uuid.UUID
-	err := q.db.QueryRow(ctx, `SELECT coalesce(t.session_id=$5 AND t.state NOT IN ('done','cancelled'),false),e.id
+	err := q.db.QueryRow(ctx, `SELECT coalesce(t.session_id=$5 AND t.state NOT IN ('done','cancelled'),false),e.id,
+ e.id IS NOT NULL AND coalesce((SELECT acknowledged FROM run_events
+ WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND execution_id=e.id
+ AND acknowledged IS NOT NULL ORDER BY version DESC LIMIT 1),e.snapshot_id)<>$6
  FROM ticket_work t LEFT JOIN executions e ON e.workspace_id=t.workspace_id AND e.project_id=t.project_id
  AND e.ticket_id=t.id AND e.session_id=t.session_id AND e.session_id=$5
  AND e.assignment_epoch=t.assignment_epoch AND e.state='active'
- WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$4`, a.WorkspaceID, a.ProjectID, a.ID, version, sid).Scan(&assigned, &execution)
-	return assigned, execution, err
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$4`, a.WorkspaceID, a.ProjectID, a.ID, version, sid, snapshot).Scan(&assigned, &execution, &changed)
+	return assigned, execution, changed, err
 }
 
 // Restore claimability only for the detached first generation of a run that

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { groupSnapshot } from "./board-model";
+import { useMemo, useEffect, useRef, useState } from "react";
 import { t } from "./pwa-language";
 import { draftKey, readSession } from "./board-drafts";
 import { confirmReopen, type Card, url, labels } from "./board-client";
@@ -56,6 +57,7 @@ export function EditTicket({
       .catch(() => {});
     return () => ctrl.abort();
   }, [project]);
+  const descendants = useMemo(() => groupSnapshot(cards, card.ID).versions, [cards, card.ID]);
   const structural = creating || (card.Structural ?? card.Editable);
   const [archived, archive] = useState(card.Archived);
   const [parent, reparent] = useState(card.Parent || ""),
@@ -216,19 +218,31 @@ export function EditTicket({
   }, []);
   async function submit() {
     if (busy) return;
-    const Reopen = creating && !pending && !archived && state !== "cancelled"
-      ? confirmReopen(cards, parent)
-      : undefined;
-    if (Reopen === null) return;
     const planChanged = creating || kind !== (card.Type || "general") ||
       branch !== (card.WorkBranch || "") || target !== (card.TargetBranch || "") ||
       criteria !== card.Criteria.join("\n") || JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
       resources !== (card.Resources || "") || tools !== (card.Tools || "") ||
       prepared !== !!card.Prepared || refs.join() !== (card.Specs || []).join() ||
       deps.join() !== (card.Dependencies || []).join();
+    const moving = !creating && parent !== (card.Parent || "");
+    const moveOnly = moving && !planChanged && title === card.Title &&
+      description === card.Description && priority === card.Priority &&
+      tags === card.Tags.join("\n") && due === card.Due && state === card.State &&
+      rank === card.Rank && archived === card.Archived;
+    if (!pending && moving && !moveOnly && (!structural || Object.keys(descendants).length)) {
+      notify(t("Save other edits separately from the move.", "请将父任务调整与其他修改分开保存。"));
+      return;
+    }
+    const Reopen = !pending && (moveOnly || creating && !archived && state !== "cancelled")
+      ? confirmReopen(cards, parent, moving)
+      : undefined;
+    if (Reopen === null) return;
     const body =
       pending ||
-      JSON.stringify({
+      JSON.stringify(moveOnly ? {
+        ID: card.ID, Project: project, Request: crypto.randomUUID(),
+        Version: card.Version, Move: true, Parent: parent || null, Reopen,
+      } : {
         ID: card.ID,
 
         Plan: !planChanged ? undefined : {
@@ -539,7 +553,7 @@ export function EditTicket({
       <label>
         {t("Parent", "父任务")}
         <select
-          disabled={locked || !structural}
+          disabled={locked || card.Archived}
           value={parent}
           onChange={(e) => reparent(e.target.value)}
         >
@@ -547,10 +561,10 @@ export function EditTicket({
           {cards
             .filter(
               (c) =>
-                c.ID !== card.ID &&
+                c.ID !== card.ID && !Object.hasOwn(descendants, c.ID) &&
                 !c.Archived &&
                 (["todo", "backlog", "in_progress"].includes(c.State) ||
-                  (creating && c.State === "done")),
+                  c.State === "done" || c.ID === card.Parent),
             )
             .map((c) => (
               <option key={c.ID} value={c.ID}>

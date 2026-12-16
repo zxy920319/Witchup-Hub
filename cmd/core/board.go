@@ -258,7 +258,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,
  coalesce(ed.ticket->>'priority',r.record->>'priority',''),
  coalesce(nullif(r.record->'attention'->>'kind','none'),''),
- coalesce((SELECT concat_ws(' · ','Closed as-is',count(ac->>'evidence')||'/'||jsonb_array_length(st.criteria),st.at,st.note) FROM owner_stops st LEFT JOIN LATERAL jsonb_array_elements(st.criteria) ac ON true WHERE st.workspace_id=w.workspace_id AND st.project_id=w.project_id AND st.ticket_id=w.id AND st.version=`+db.BoardStateVersion+` GROUP BY st.criteria,st.at,st.note),(SELECT summary FROM group_decisions g WHERE g.workspace_id=w.workspace_id AND g.project_id=w.project_id AND g.ticket_id=w.id AND g.version=w.row_version),res.payload->>'summary',cl.record->>'summary',done.record->>'summary',''),
+ coalesce((SELECT concat_ws(' · ','Closed as-is',count(ac->>'evidence')||'/'||jsonb_array_length(st.criteria),st.at,st.note) FROM owner_stops st LEFT JOIN LATERAL jsonb_array_elements(st.criteria) ac ON true WHERE st.workspace_id=w.workspace_id AND st.project_id=w.project_id AND st.ticket_id=w.id AND st.version=`+db.BoardStateVersion+` GROUP BY st.criteria,st.at,st.note),(SELECT summary FROM group_decisions g WHERE g.workspace_id=w.workspace_id AND g.project_id=w.project_id AND g.ticket_id=w.id AND g.version=`+db.BoardResultVersion+`),res.payload->>'summary',cl.record->>'summary',done.record->>'summary',''),
  ARRAY(SELECT criterion->>'text' FROM json_array_elements(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json,'[]'::json)) criterion WHERE criterion->>'text' IS NOT NULL),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif(coalesce(ed.ticket->'tags',r.record->'tags')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
@@ -271,7 +271,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  ) END,
  (w.session_id IS NULL OR w.state IN ('done','cancelled')) AND coalesce(r.record->'assignee'->>'kind','') IN ('agent','owner'),
  COALESCE((r.record->>'archived')::boolean,false) OR coalesce(ed.ticket->>'board_archive'='true',false),
- coalesce(r.record->'attention'->>'summary',''),coalesce((SELECT git->>'Result' FROM group_decisions WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND version=w.row_version),res.payload->>'result_commit',done.record->'result'->>'result_commit',''),
+ coalesce(r.record->'attention'->>'summary',''),coalesce((SELECT git->>'Result' FROM group_decisions WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND version=`+db.BoardResultVersion+`),res.payload->>'result_commit',done.record->'result'->>'result_commit',''),
  coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
  AND ex.state='active' ORDER BY pr.recorded_at DESC LIMIT 1),''),

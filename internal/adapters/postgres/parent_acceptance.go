@@ -132,16 +132,21 @@ func (d ParentDecision) apply(ctx context.Context, tx pgx.Tx, w, p uuid.UUID) er
 
 // Keep every link in the comparison. A missing, active or unresolved
 // child invalidates the batch even if the request omitted it.
-const parentResults = BoardView + parentResultRows + " FOR UPDATE OF t"
+var parentResults = BoardView + parentResultRows + " FOR UPDATE OF t"
 
-const parentResultRows = `SELECT t.id::text AS child_id,CASE
+var childResultVersion = strings.ReplaceAll(BoardResultVersion, "w.", "t.")
+
+var parentResultRows = `SELECT t.id::text AS child_id,CASE
  WHEN EXISTS(SELECT FROM outstanding_defects d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.ticket_id=t.id) THEN ''
  WHEN EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=t.id AND e.state='active') THEN ''
  WHEN t.state='cancelled' AND EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(t.workspace_id,t.project_id,t.id,coalesce((SELECT (ev.ticket->>'board_state_version')::bigint FROM edits ev WHERE ev.ticket_id=t.id AND (ev.ticket->>'board_row_version')::bigint=t.row_version),t.row_version))) THEN 'closed_as_is'
  WHEN t.state='cancelled' AND (r.record->>'state'='cancelled' OR EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_state'='cancelled')) THEN 'cancelled'
  WHEN t.state<>'done' THEN ''
+ WHEN g.id IS NOT NULL THEN g.id::text
+ WHEN a.id IS NOT NULL THEN a.id::text
+ WHEN b.source_id IS NOT NULL AND r.record->>'row_version'=` + childResultVersion + `::text THEN b.source_id
  WHEN EXISTS(SELECT FROM board_links n WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.parent_ticket_id=t.id)
- THEN coalesce((SELECT g.id::text FROM group_decisions g WHERE g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=t.id AND g.version=t.row_version),a.id::text,b.source_id,'')
+ THEN coalesce(b.source_id,'')
  WHEN f.id IS NOT NULL THEN f.id::text
  WHEN c.source_id IS NOT NULL AND r.record->'attention'->>'kind'='context_changed' THEN 'context_changed:'||c.source_id
  WHEN r.record->'attention'->>'kind'='none' THEN coalesce(c.source_id,'')
@@ -150,7 +155,8 @@ const parentResultRows = `SELECT t.id::text AS child_id,CASE
  LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.record->>'project_id'=$2::uuid::text
  LEFT JOIN legacy_records c ON c.workspace_id=$1 AND c.collection='completions' AND c.source_id=r.record->>'current_completion_id'
  AND c.record->>'ticket_id'=t.id::text AND c.record->>'task_version'=r.record->>'task_version'
- LEFT JOIN imported_parent_acceptances a ON a.workspace_id=$1 AND a.project_id=$2 AND a.ticket_id=t.id AND a.previous_version=t.row_version-1
+ LEFT JOIN group_decisions g ON g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=t.id AND g.version=` + childResultVersion + `
+ LEFT JOIN imported_parent_acceptances a ON a.workspace_id=$1 AND a.project_id=$2 AND a.ticket_id=t.id AND a.previous_version=` + childResultVersion + `-1
  LEFT JOIN legacy_records b ON b.workspace_id=$1 AND b.collection='closures' AND b.source_id=r.record->>'current_closure_id'
  AND b.record->>'ticket_id'=t.id::text AND b.record->>'valid'='true' AND r.record->>'closure_valid'='true'
  LEFT JOIN LATERAL (SELECT res.id FROM executions e JOIN execution_results res
