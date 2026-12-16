@@ -19,6 +19,8 @@
 - 会话单独用 `{"history_page":"sessions"}`，每页最多 100 条，按 UUID 升序。将 `context.next_after_session` 作为下一次的 `after_session`，直到 null。会话列表为实时查询，新增会话可能排在已读位置之前。
 - 分页需要支持该功能的 CLI 与 Hub。依然需要当前项目读取权限。旧服务的管理回执可能缺少设备 ID。遇到响应无效，先核对对象及版本，再决定是否原键重试。
 
+在 Windows 上从 Ticket 详情的「关联会话」选择原会话。安装新版 CLI 后，可在 Vault 的「执行与权限」勾选允许通过链接打开 Witchup 并点击「注册启动器」，或手动运行 `witchup register-uri`。退出 Vault 后仍可使用。浏览器可能要求确认打开应用，网页不能确认实际启动。未注册时复制命令到原设备终端运行，无需注册。仅支持有有效授权、匹配原目录和本机记录且无活跃写入的 Codex 会话。不可恢复时复制交接说明，粘贴前检查自由文本，复制不转移归属。
+
 从仓库根目录执行 `go build -o witchup.exe ./cmd/witchup`。在当前 Codex 会话中运行 `.\witchup.exe doctor` 核对授权。CLI 使用当前 CODEX_THREAD_ID 和 Windows DPAPI，不能借用另一会话的配置。
 
 安装或更新官方技能时运行 `witchup skill sync`。只有首次接入且本人要求时，在真实 Codex 会话运行 `witchup connect <HTTPS来源> <分支>`。核对指纹后，在 Hub 选择项目、产品、权限与期限。无需手动登记、签发令牌或传递配对码。

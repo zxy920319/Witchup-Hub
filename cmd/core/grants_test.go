@@ -182,6 +182,36 @@ func testGrants(t *testing.T, ctx context.Context, h *ownerServer, cookie *http.
 	}
 	_, err = h.store.Pool.Exec(ctx, "UPDATE collaboration_sessions SET ended_at=clock_timestamp() WHERE id=$1", thread)
 	must(err)
+	ticketA, ticketB := uuid.New(), uuid.New()
+	_, err = h.store.Pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id,session_id) VALUES ($1,$2,$3,$5),($1,$2,$4,$5)", w, p, ticketA, ticketB, otherThread)
+	must(err)
+	for _, ticket := range []uuid.UUID{ticketA, ticketB} {
+		list, e := h.linkedSessions(ctx, p, ticket)
+		must(e)
+		if len(list) != 1 || list[0].ID.String() != otherThread || list[0].Native != second {
+			t.Fatal("shared session")
+		}
+		body, _ := json.Marshal(map[string]any{"Project": p, "Ticket": ticket, "Session": otherThread})
+		rec := httptest.NewRecorder()
+		request := httptest.NewRequest("POST", "/", bytes.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		h.launchLink(rec, request)
+		if rec.Code != 200 {
+			t.Fatal("link", rec.Code)
+		}
+		var uri string
+		must(json.Unmarshal(rec.Body.Bytes(), &uri))
+		if !bytes.Contains([]byte(uri), []byte("/"+otherThread+"/"+second+"/")) {
+			t.Fatal("session mismatch")
+		}
+	}
+	_, err = h.store.Pool.Exec(ctx, "UPDATE ticket_work SET session_id=$1 WHERE id=$2", thread, ticketA)
+	must(err)
+	list, e := h.linkedSessions(ctx, p, ticketA)
+	must(e)
+	if len(list) != 1 || !list[0].Ended {
+		t.Fatal("missing ended session")
+	}
 	resolve(shared.Token, first, scope, authority.Forbidden)
 	revoke("grants/revoke", shared.ID)
 	resolve(shared.Token, second, scope, authority.TokenRevoked)

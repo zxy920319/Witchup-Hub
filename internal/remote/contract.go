@@ -35,6 +35,7 @@ type Merge struct {
 	Result       string           `json:"result"`
 }
 type Request struct {
+	Launch         *uuid.UUID        `json:"launch,omitempty"`
 	HistoryPage    string            `json:"history_page,omitempty"`
 	BeforeRevision int64             `json:"before_revision,omitempty"`
 	ExactRevision  int64             `json:"exact_revision,omitempty"`

@@ -455,6 +455,12 @@ entries. The standalone install and update commands target only witchup.
 No connection, grant, owner consent or project selection is required for
 local installation. Login and diagnostics do not install skills.
 
+## Ticket session recovery
+
+Owner board detail GET /app/board/{project}/{ticket} includes Sessions from assignment, execution history and handoffs. The collection endpoint does not load session details. Owner-only POST /app/board/launch requires the normal CSRF header and JSON Project, Ticket and Session UUIDs. A successful response is a private witchup-core://ticket/ URI containing project/device/session/native UUIDs and a one-use action UUID. Core keeps at most 256 pending actions in process for 60 seconds. Restart or redemption invalidates them. Issue a new link on failure.
+
+The Windows handler sends the action as the optional launch UUID in resume-check. Core checks live credentials and consumes the matching device/session/project action. Copy Command uses the local CLI form `witchup resume-ticket PROJECT/DEVICE/SESSION/NATIVE` with the same live binding, writer and local workspace checks. Neither interface accepts an executable or directory from the browser. Handoff notes use only owner-visible ticket data. Check free text for sensitive information before sharing.
+
 ## Same-device Windows resume (WU-034 · ID-05)
 
 With a stable installed client path, explicitly run `witchup register-uri`

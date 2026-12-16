@@ -217,6 +217,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
+		if in.Launch != nil && !s.launches.take(*in.Launch, in.Project, sid, session.DeviceID) {
+			w.WriteHeader(403)
+			return
+		}
 		out.Provider, out.LocalPath = binding.Provider, binding.LocalPath
 		err = s.store.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM executions e JOIN collaboration_sessions c ON
  (e.workspace_id,e.project_id,e.session_id)=(c.workspace_id,c.project_id,c.id)
