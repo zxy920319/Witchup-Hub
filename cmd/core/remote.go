@@ -139,6 +139,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	scopes := id.ProjectScopes[id.BoundProjectID]
+	canContinue := id.Shared && scopes[authority.Claim] && scopes[authority.ExecutionStart]
+	continuing := action == "start" && in.Kind == "continue_blocked"
+	if continuing && !canContinue {
+		w.WriteHeader(403)
+		return
+	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
 	if action == "manage" && in.Kind == "vault_status" {
@@ -292,6 +299,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
+		if canContinue && current.State == "blocked" && !out.Assigned {
+			out.Continuable, err = q.ContinuableRun(ctx, target, current.RowVersion, sid)
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+		}
 		out.State, out.Version, out.Snapshot, out.Context = current.State, current.RowVersion, &current.SnapshotID, json.RawMessage(current.CanonicalJson)
 		_ = json.NewEncoder(w).Encode(out)
 		return
@@ -307,7 +321,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	var check deliveryCheck
 	apply := func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
-		if check.verified {
+		if check.verified || continuing {
 			if err := g.RecheckDelivery(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project); err != nil {
 				return db.Reply{}, nil, err
 			}
@@ -389,8 +403,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			if json.Unmarshal(in.Workspace, &report) != nil || len(report) == 0 {
 				return db.Reply{}, nil, db.ErrInvalidCommand
 			}
+			if continuing {
+				if err := q.ContinueBlocked(ctx, target, sid, in, requirements); err != nil {
+					return db.Reply{}, nil, err
+				}
+				out.Version++ // The handoff and start share a transaction and receipt.
+			}
 			run := uuid.New()
-			_, err = q.StartExecution(ctx, db.StartExecutionParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: in.Version, SnapshotID: in.Snapshot, ExecutionID: run, WorkspaceReport: in.Workspace})
+			_, err = q.StartExecution(ctx, db.StartExecutionParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: out.Version, SnapshotID: in.Snapshot, ExecutionID: run, WorkspaceReport: in.Workspace})
 			out.Execution, out.State = &run, "in_progress"
 			out.Version++
 		case "report":

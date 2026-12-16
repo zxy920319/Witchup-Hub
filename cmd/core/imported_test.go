@@ -135,7 +135,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	reader := issue(authority.Read)
 	send := func(op, key string, in remote.Request, want int) remote.Response {
 		t.Helper()
-		in.Native = "native"
+		if in.Native == "" {
+			in.Native = "native"
+		}
 		in.Project = p
 		body, err := json.Marshal(in)
 		if err != nil {
@@ -907,6 +909,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	send("manage", token, remote.Request{Kind: "task", Object: next, Version: stopped.Version, Key: uuid.New(), Task: json.RawMessage(`{"Title":"Historical edit","Description":"Preserve closure evidence","Tags":[]}`)}, 200)
 	scopeRead(true)
 	testRecords(t, h, reviewer, p, ticket)
+	testContinuation(t, ctx, h, reviewer, p, send, owner)
 	testCodeTicket(t, ctx, h, reviewer, p, send, token, owner)
 	t.Run("large publication", func(t *testing.T) {
 		id, doc := uuid.New(), uuid.New()
