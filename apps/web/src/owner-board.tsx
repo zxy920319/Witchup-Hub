@@ -509,6 +509,20 @@ export function OwnerBoard({
   }
   const byID = useMemo(() => new Map(cards.map((c) => [c.ID, c])), [cards]);
   const childrenByParent = useMemo(() => childIndex(cards), [cards]);
+  const blockedParents = useMemo(() => {
+    const parents = new Set<string>();
+    for (const card of cards) {
+      if (card.State !== "blocked" || card.Archived) continue;
+      let id = card.Parent;
+      while (id && !parents.has(id)) {
+        const parent = byID.get(id);
+        if (!parent || parent.Archived || ["done", "cancelled"].includes(parent.State)) break;
+        parents.add(id);
+        id = parent.Parent;
+      }
+    }
+    return parents;
+  }, [cards, byID]);
   const current = draft || byID.get(focus);
   useEffect(() => {
     if (project && synced && !loading && !readError && !draft)
@@ -850,6 +864,10 @@ export function OwnerBoard({
           archived: t("The archive flag will remain.", "任务仍会保留归档标记。"),
           parent: t("An ancestor is closed or archived.", "上级任务已关闭或归档。"),
           assigned: t("Moving will not stop the assigned agent.", "已有 Agent 认领，移动不会停止外部进程。"),
+          active_descendants: t(
+            "Subtasks are still in progress. Moving this parent to To do leaves them running.",
+            "仍有子任务进行中。将父卡退回待办不会停止子任务或改变其状态。",
+          ),
           group: t("Subtasks keep their states.", "只移动父卡，子任务状态不变。"),
           cancelled: t("Reactivate a cancelled task.", "将恢复已取消的任务。"),
           reopen: t("Reopen a completed task.", "将重新打开已完成的任务。"),
@@ -1061,6 +1079,9 @@ export function OwnerBoard({
         >
           {labels[c.State] || c.State}
         </span>
+        {blockedParents.has(c.ID) && (
+          <span className="badge blocked">{t("Blocked subtask", "子任务受阻")}</span>
+        )}
         {delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
         {c.Tags?.map((tag) => (
           <span key={tag} className="badge">

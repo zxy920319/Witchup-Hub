@@ -697,11 +697,32 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	send("claim", token, remote.Request{Ticket: next, Version: before.Version, Snapshot: *before.Snapshot, Key: uuid.New()}, 409)
 	c := send("context", token, remote.Request{Ticket: ticket}, 200)
 	req := remote.Request{Ticket: ticket, Snapshot: *c.Snapshot, Version: c.Version, Key: uuid.New()}
+	checkAncestors := func(state string) {
+		t.Helper()
+		for _, parent := range groups {
+			if got := send("context", token, remote.Request{Ticket: parent}, 200); got.State != state {
+				t.Fatalf("ancestor %s: got %s, want %s", parent, got.State, state)
+			}
+		}
+	}
+	checkAncestors("todo")
 	got := send("claim", token, req, 200)
+	checkAncestors("todo")
 	req.Version = got.Version
 	req.Key = uuid.New()
 	req.Workspace = json.RawMessage(`{"checkout":"isolated test"}`)
 	started := send("start", token, req, 200)
+	checkAncestors("in_progress")
+	event := remote.Request{Ticket: ticket, Execution: *started.Execution, Version: started.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Summary: "waiting on fixture"}
+	blocked := send("block", token, event, 200)
+	if blocked.State != "blocked" {
+		t.Fatal("missing child block")
+	}
+	checkAncestors("in_progress")
+	event.Key, event.Version, event.Summary = uuid.New(), blocked.Version, "fixture ready"
+	resumed := send("resume", token, event, 200)
+	started.Version = resumed.Version
+	checkAncestors("in_progress")
 	live := send("context", token, remote.Request{Ticket: ticket}, 200)
 	if !live.Assigned || live.Execution == nil || *live.Execution != *started.Execution {
 		t.Fatal("missing execution readback")

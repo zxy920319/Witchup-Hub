@@ -454,6 +454,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			}
 			run := uuid.New()
 			_, err = q.StartExecution(ctx, db.StartExecutionParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: out.Version, SnapshotID: in.Snapshot, ExecutionID: run, WorkspaceReport: in.Workspace})
+			if err == nil {
+				err = q.StartAncestors(ctx, workspace, in.Project, in.Ticket)
+			}
 			out.Execution, out.State = &run, "in_progress"
 			out.Version++
 		case "report":
