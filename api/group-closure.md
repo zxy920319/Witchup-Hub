@@ -9,6 +9,10 @@ for that exact work version, including reconciled or still-current legacy
 acceptance. Reopening invalidates it. A new decision changes the dependent
 snapshot. A former leaf result or closing as-is cannot stand in for it.
 
+## Reopening a completed child
+
+For a board placement from Done to Todo or In progress, use the [owner move warning protocol](../docs/owner-board-moves.md). The server locks the effective ancestor chain and returns each affected completed ancestor as `<id>:reopen_ancestor:<version>` in the combined 422 response. After explicit confirmation, those ancestors return to In progress and their prior acceptance becomes historical. Read the updated board and retain earlier evidence. Agent planning access cannot confirm owner placement warnings.
+
 ## Confirming new children
 
 A create beneath completed ancestors returns HTTP 409 with Ancestors

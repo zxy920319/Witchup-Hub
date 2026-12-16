@@ -189,50 +189,22 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		}
 		if e.Parent != nil {
 			if e.moveOnly() || e.Create && e.State != "cancelled" && (e.Archived == nil || !*e.Archived) {
-				// Lock the entire chain, including still-open ancestors, before comparing.
-				rows, err := q.db.Query(ctx, BoardView+`, chain AS (WITH RECURSIVE a(id) AS (
- SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links JOIN a ON ticket_id=a.id)
- SELECT id FROM a)
- SELECT t.id,t.row_version,t.state,coalesce(ed.ticket->>'title',r.record->>'title',c.title,t.id::text)
- FROM ticket_work t LEFT JOIN edits ed ON ed.ticket_id=t.id
- LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(t.workspace_id,t.project_id,t.id)
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text
- WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id IN(SELECT id FROM chain)
- ORDER BY t.id FOR UPDATE OF t`, w, e.Project, *e.Parent)
+				impact, err := q.lockReopenChain(ctx, w, e, e.Parent)
 				if err != nil {
 					return Reply{}, nil, err
 				}
-				var impact ReopenRequired
-				matched := true
-				for rows.Next() {
-					var item ReopenImpact
-					var state string
-					if err := rows.Scan(&item.ID, &item.Version, &state, &item.Title); err != nil {
-						rows.Close()
-						return Reply{}, nil, err
-					}
-					if item.ID == e.ID {
-						rows.Close()
-						return Reply{}, nil, pgx.ErrNoRows
-					}
-					if state == "done" {
-						impact.Ancestors = append(impact.Ancestors, item)
-						matched = matched && e.Reopen[item.ID] == item.Version
+				for _, item := range impact.Ancestors {
+					if !allowReopen || e.Reopen[item.ID] != item.Version {
+						return Reply{}, nil, impact
 					}
 				}
-				if err := rows.Err(); err != nil {
-					return Reply{}, nil, err
-				}
-				if len(impact.Ancestors) > 0 && (!allowReopen || !matched || len(e.Reopen) != len(impact.Ancestors)) {
-					return Reply{}, nil, &impact
-				}
-				if len(impact.Ancestors) != len(e.Reopen) {
+				if len(e.Reopen) != len(impact.Ancestors) {
+					if len(impact.Ancestors) > 0 {
+						return Reply{}, nil, impact
+					}
 					return Reply{}, nil, pgx.ErrNoRows
 				}
-				// All changes roll back if parent validation or creation fails.
-				_, err = q.db.Exec(ctx, BoardView+`, REOPEN AS (WITH RECURSIVE chain(id) AS (SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links JOIN chain ON ticket_id=chain.id) SELECT id FROM chain)
- UPDATE ticket_work SET state='in_progress',row_version=row_version+1,session_id=NULL WHERE workspace_id=$1 AND project_id=$2 AND id IN(SELECT id FROM REOPEN) AND state='done'`, w, e.Project, *e.Parent)
-				if err != nil {
+				if err := q.reopenAncestors(ctx, w, e.Project, impact); err != nil {
 					return Reply{}, nil, err
 				}
 			}
@@ -610,4 +582,56 @@ func (q *Queries) CaptureBoardTask(ctx context.Context, w, actor uuid.UUID, e Bo
 	}
 	_, err = q.db.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title,task_type) SELECT $1,$2,$3,$4,$5,default_ticket_type FROM projects WHERE workspace_id=$1 AND id=$2`, w, e.Project, e.ID, actor, strings.TrimSpace(e.Title))
 	return err
+}
+
+// Lock the proposed parent chain for a new link, or the current chain for
+// a lane change. Even open intermediate cards can lead to closed ancestors.
+func (q *Queries) lockReopenChain(ctx context.Context, w uuid.UUID, e BoardEdit, parent *uuid.UUID) (*ReopenRequired, error) {
+	rows, err := q.db.Query(ctx, BoardView+`, chain AS (WITH RECURSIVE a(id) AS (
+ SELECT coalesce($3::uuid,(SELECT parent_ticket_id FROM board_links WHERE ticket_id=$4)) UNION SELECT parent_ticket_id FROM board_links JOIN a ON ticket_id=a.id)
+ SELECT id FROM a)
+ SELECT t.id,t.row_version,t.state,coalesce(ed.ticket->>'title',r.record->>'title',c.title,t.id::text)
+ FROM ticket_work t LEFT JOIN edits ed ON ed.ticket_id=t.id
+ LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(t.workspace_id,t.project_id,t.id)
+ LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id IN(SELECT id FROM chain)
+ ORDER BY t.id FOR UPDATE OF t`, w, e.Project, parent, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	impact := &ReopenRequired{}
+	for rows.Next() {
+		var item ReopenImpact
+		var state string
+		if err := rows.Scan(&item.ID, &item.Version, &state, &item.Title); err != nil {
+			return nil, err
+		}
+		if item.ID == e.ID {
+			return nil, pgx.ErrNoRows
+		}
+		if state == "done" {
+			impact.Ancestors = append(impact.Ancestors, item)
+		}
+	}
+	return impact, rows.Err()
+}
+
+func (q *Queries) reopenAncestors(ctx context.Context, w, p uuid.UUID, impact *ReopenRequired) error {
+	if len(impact.Ancestors) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(impact.Ancestors))
+	for _, item := range impact.Ancestors {
+		ids = append(ids, item.ID)
+	}
+	tag, err := q.db.Exec(ctx, `UPDATE ticket_work SET state='in_progress',row_version=row_version+1,session_id=NULL
+ WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($3) AND state='done'`, w, p, ids)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != int64(len(ids)) {
+		return pgx.ErrNoRows
+	}
+	return nil
 }

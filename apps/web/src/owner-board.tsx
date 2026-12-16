@@ -879,6 +879,14 @@ export function OwnerBoard({
         };
         const lines = Warnings.map((warning: string) => {
           const [id, code, dependency, seq] = warning.split(":");
+          if (code === "reopen_ancestor") {
+            const card = byID.get(id);
+            const label = card ? card.Title + " · " + (card.Key || id) : id;
+            return "• " + label + " v" + dependency + " · " + t(
+              "Returns to In progress. Previous acceptance becomes historical.",
+              "将恢复为进行中。原验收将失效，历史记录保留。",
+            );
+          }
           const reason = code === "defect"
             ? t("Unresolved dependency defect", "依赖存在未复核缺陷") + " · " + (byID.get(dependency)?.Title || dependency) + " #" + seq
             : reasons[code] || code;
