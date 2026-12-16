@@ -126,16 +126,11 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			_ = json.NewEncoder(w).Encode(impact)
 			return
 		}
-		var defects *db.DefectConflict
-		if errors.As(err, &defects) {
+		var warning *db.MoveWarning
+		if errors.As(err, &warning) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(422)
-			_ = json.NewEncoder(w).Encode(defects)
-			return
-		}
-		var conflict db.MoveConflict
-		if errors.As(err, &conflict) {
-			http.Error(w, string(conflict), 422)
+			_ = json.NewEncoder(w).Encode(warning)
 			return
 		}
 		switch {

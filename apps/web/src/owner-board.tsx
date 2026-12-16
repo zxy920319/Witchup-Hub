@@ -763,18 +763,10 @@ export function OwnerBoard({
 
   const [destination, setDestination] = useState(0);
   const [anchor, setAnchor] = useState("");
-  const [defects, setDefects] = useState<Record<string, string[]>>({});
-  const [confirmed, setConfirmed] = useState(false);
-  const hasDefects = Object.keys(defects).length > 0;
-  const [note, setNote] = useState("");
-  const [requireNote, askNote] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const movable = !busy && !loading && !offline && !readError;
   const laneOf = (card: Card) =>
     columns.findIndex((states) => states.includes(card.State));
-  const group = moving && destination === 2 && laneOf(moving) !== 2 && children(moving.ID).length
-    ? groupSnapshot(cards, moving.ID)
-    : null;
   function finishDrag() {
     dragging.current = "";
     setDrop("");
@@ -806,39 +798,33 @@ export function OwnerBoard({
   function openMove(c: Card, i: number, at: string, reason = "") {
     rejectMove(false);
     chooseMove(c);
-    setDefects({});
-    setConfirmed(false);
     setDestination(i);
     setAnchor(at);
-    setNote("");
-    askNote(false);
     explain(reason);
     if (!dialog.current?.open) dialog.current?.showModal();
   }
   function requestMove(c: Card, i: number, at: string) {
-    if (i !== laneOf(c) && (i === 2 || laneOf(c) === 2)) openMove(c, i, at);
-    else void reorder(c, i, at, "");
+    void reorder(c, i, at);
   }
-  async function reorder(source: Card, i: number, at: string, message: string) {
+  async function reorder(source: Card, i: number, at: string) {
     if (!movable || i < 0 || !stages[i] || (moving && moveRejected)) return;
     const from = laneOf(source);
     if (from < 0) return;
     const [where, id] = at.split(":");
+    const snapshot = i === 2 && from !== i ? groupSnapshot(cards, source.ID) : null;
     const placement = {
       Lane: stages[i],
       SourceLane: stages[from],
       Expected: cards.filter((c) => laneOf(c) === i).map((c) => c.ID),
       Anchor: id,
       After: where === "after",
-      Note: message.trim(),
-      DefectOverrides: moving?.ID === source.ID && confirmed && hasDefects ? defects : undefined,
-      Descendants: group?.versions,
+      Descendants: snapshot?.versions,
     };
     lock(true);
     explain("");
     notify("");
     try {
-      const response = await fetch(url + "/edit", {
+      const submit = (ConfirmedWarnings?: string[]) => fetch(url + "/edit", {
         method: "POST",
         cache: "no-store",
         redirect: "error",
@@ -848,68 +834,44 @@ export function OwnerBoard({
           Project: project,
           Request: crypto.randomUUID(),
           Version: source.Version,
-          Placement: placement,
+          Placement: { ...placement, ConfirmedWarnings },
         }),
       });
-      if (response.status === 401) return logout();
-      if (response.status === 422) {
-        if (response.headers.get("content-type")?.includes("application/json")) {
-          const {Ticket, Reviews, delivery: gap} = await response.json();
-          if (gap) {
-            explain(gap);
-            return;
-          }
-          if (!dialog.current?.open) openMove(source, i, at);
-          setDefects(previous => ({...previous, [Ticket]: Reviews}));
-          setConfirmed(false);
-          askNote(true);
-          rejectMove(false);
-          explain(t("Unresolved defects block this move. An exception applies only to this move and leaves the defects open.", "前置成果仍有未复核的缺陷。本次例外仅对这次移动有效，缺陷将继续保留。"));
+      let response = await submit();
+      if (response.status === 422 && response.headers.get("content-type")?.includes("application/json")) {
+        const { Warnings, delivery } = await response.json();
+        if (!Array.isArray(Warnings) || !Warnings.length) {
+          openMove(source, i, at, delivery || t("Move failed", "移动未保存"));
           return;
         }
-        const code = (await response.text()).trim();
         const reasons: Record<string, string> = {
-          archived: t(
-            "Restore this archived task first.",
-            "请先恢复归档任务。",
-          ),
-          parent: t(
-            "Reopen the closed parent first.",
-            "上级任务已关闭或归档，请先处理上级任务。",
-          ),
-          group: t(
-            "Only completion is supported for groups.",
-            "分组任务只支持手动移至已完成。",
-          ),
-          assigned: t(
-            "An execution owns this task. Review its session and handoff first.",
-            "任务已有执行归属，请先在详情核对会话并处理交接或结束执行。",
-          ),
-          cancelled: t(
-            "Restore this cancelled task first.",
-            "请先在详情恢复已取消的任务。",
-          ),
-          lifecycle: t(
-            "Use the original execution or review process for this task.",
-            "此任务有既有执行或验收记录，请先通过原执行流程处理或重开。",
-          ),
-          gate: t(
-            "This task needs its delivery and merge checks before completion.",
-            "请先通过正式交付和合并检查，再完成该任务。",
-          ),
-          dependencies: t(
-            "Check prerequisites for missing or outdated results.",
-            "依赖尚未完成或缺少有效成果，请先查看任务详情。",
-          ),
-          note: t(
-            "Add the outcome or reason before continuing.",
-            "请补充验收结果或重开原因。",
-          ),
+          archived: t("The archive flag will remain.", "任务仍会保留归档标记。"),
+          parent: t("An ancestor is closed or archived.", "上级任务已关闭或归档。"),
+          assigned: t("Moving will not stop the assigned agent.", "已有 Agent 认领，移动不会停止外部进程。"),
+          group: t("Subtasks keep their states.", "只移动父卡，子任务状态不变。"),
+          cancelled: t("Reactivate a cancelled task.", "将恢复已取消的任务。"),
+          reopen: t("Reopen a completed task.", "将重新打开已完成的任务。"),
+          lifecycle: t("Existing execution and review records are preserved.", "将保留已有的执行和验收记录。"),
+          gate: t("Closing does not verify delivery or merge.", "手动完成不会确认交付或合并。"),
+          checks: t("Closing does not mark checks as passed.", "手动完成不会将验收项标为通过。"),
+          dependencies: t("Prerequisites lack valid results.", "依赖尚未完成或缺少有效成果。"),
+          subtasks: t("Also close " + snapshot?.pending + " open subtasks.", "将同时关闭 " + snapshot?.pending + " 个未完成的子任务（含多级子任务）。"),
         };
-        if (!dialog.current?.open) openMove(source, i, at);
-        rejectMove(code !== "note");
-        askNote(code === "note");
-        explain(reasons[code] || t("Move rejected", "无法移动，已保留原位。"));
+        const lines = Warnings.map((warning: string) => {
+          const [id, code, dependency, seq] = warning.split(":");
+          const reason = code === "defect"
+            ? t("Unresolved dependency defect", "依赖存在未复核缺陷") + " · " + (byID.get(dependency)?.Title || dependency) + " #" + seq
+            : reasons[code] || code;
+          return "• " + (byID.get(id)?.Title || id) + " · " + reason;
+        });
+        if (!confirm([t("Move to ", "确认移动到") + labels[stages[i]] + "?", ...lines].join("\n"))) return;
+        response = await submit(Warnings);
+      }
+      if (response.status === 401) return logout();
+      if (response.status === 422) {
+        const message = t("Move conditions changed. Try again.", "移动条件已变化，请重新移动。");
+        explain(message);
+        notify(message);
         return;
       }
       if (response.status !== 204) {
@@ -1950,7 +1912,7 @@ export function OwnerBoard({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void reorder(moving, destination, anchor, note);
+              void reorder(moving, destination, anchor);
             }}
           >
             <h2 id="move-title">{t("Move task", "移动任务")}</h2>
@@ -1962,11 +1924,8 @@ export function OwnerBoard({
                 value={destination}
                 onChange={(e) => {
                   rejectMove(false);
-                  setDefects({});
-                  setConfirmed(false);
                   setDestination(Number(e.target.value));
                   setAnchor("");
-                  askNote(false);
                   explain("");
                 }}
               >
@@ -2005,69 +1964,6 @@ export function OwnerBoard({
                   ])}
               </select>
             </label>
-            {destination !== laneOf(moving) && (
-              <p>
-                {group
-                  ? group.pending
-                    ? t(
-                        `Also close ${group.pending} open subtasks, including nested tasks. This records your decision without marking checks as passed.`,
-                        `将同时关闭 ${group.pending} 个未完成的子任务（含多级子任务）。仅记录人工关闭，不标记检查通过。`,
-                      )
-                    : t("Close this group and keep all subtask records.", "确认关闭父卡，保留所有子任务记录。")
-                  : destination === 2
-                  ? t(
-                      "Confirm work is complete. This records your decision.",
-                      "确认工作已完成。此操作记录你的完成决定。",
-                    )
-                  : destination === 1
-                    ? t(
-                        "Start manual work. No agent will be started.",
-                        "标记为本人进行中，不会自动启动 AI。",
-                      )
-                    : t("Return to the backlog.", "移回待办，保留历史。")}
-              </p>
-            )}
-            {destination === 2 &&
-              laneOf(moving) !== 2 &&
-              moving.Criteria?.map((v, n) => <p key={n}>· {v}</p>)}
-            {hasDefects && (
-              <fieldset>
-                <legend>{t("Affected dependencies", "受影响的依赖")}</legend>
-                {Object.entries(defects).map(([target, reviews]) => (
-                  <div key={target}>
-                    <strong>{byID.get(target)?.Title || target}</strong>
-                    {reviews.map(review => {
-                      const [id, seq] = review.split(":");
-                      return <p key={review}>{byID.get(id)?.Title || id} · {t("Review", "审查记录")} #{seq}</p>;
-                    })}
-                  </div>
-                ))}
-                <label>
-                  <input type="checkbox" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-                  {t("I confirm this one-time exception", "我确认本次例外推进")}
-                </label>
-              </fieldset>
-            )}
-            {(requireNote ||
-              (destination !== laneOf(moving) &&
-                (laneOf(moving) === 2 || destination === 2))) && (
-              <label>
-                {hasDefects ? t("Reason for this exception and outcome if closing", "例外理由（完成时请同时写明结果）") : destination === 2
-                  ? t("Outcome / evidence", "完成结果或验收依据")
-                  : t("Reason to reopen", "重开原因")}
-                <textarea
-                  maxLength={2000}
-                  required={
-                    requireNote ||
-                    laneOf(moving) === 2 ||
-                    !!moving.Criteria?.length ||
-                    !!moving.Manual
-                  }
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-              </label>
-            )}
             {moveError && <p role="alert">{moveError}</p>}
             <footer>
               <button
@@ -2077,7 +1973,7 @@ export function OwnerBoard({
               >
                 {moveRejected ? t("Close", "关闭") : t("Cancel", "取消")}
               </button>
-              <button className="primary" disabled={!movable || moveRejected || (hasDefects && (!confirmed || !note.trim()))}>
+              <button className="primary" disabled={!movable || moveRejected}>
                 {t("Confirm move", "确认移动")}
               </button>
             </footer>
@@ -2447,70 +2343,6 @@ export function OwnerBoard({
                 <code>{current.Commit}</code>
               </section>
             )}
-            {children(current.ID).length > 0 &&
-              ["todo", "in_progress"].includes(current.State) && (
-                <section className="detail-review">
-                  <p>
-                    {current.Manual
-                      ? t(
-                          "Review requested · AI may close",
-                          "已记录本人验收意愿，AI 仍可关闭",
-                        )
-                      : current.Criteria.length
-                        ? t(
-                            "Check parent criteria once children finish",
-                            "子任务完成后由 AI 核验父卡要求",
-                          )
-                        : t(
-                            "AI decides when to close this group",
-                            "由 AI 判断并关闭父卡",
-                          )}
-                  </p>
-                  {!current.Manual && (
-                    <button
-                      disabled={!ready}
-                      onClick={async () => {
-                        if (
-                          !confirm(
-                            t(
-                              "Record a review request without blocking AI closure?",
-                              "记录本人验收意愿？不阻止 AI 关闭。",
-                            ),
-                          )
-                        )
-                          return;
-                        try {
-                          const r = await fetch("/app/board/workspace", {
-                            method: "POST",
-                            headers: {
-                              "Content-Type": "application/json",
-                              "X-CSRF-Token": csrf,
-                            },
-                            body: JSON.stringify({
-                              Action: "manual",
-                              Project: project,
-                              ID: current.ID,
-                              Version: current.Version,
-                            }),
-                          });
-                          if (!r.ok) throw Error();
-                        } catch {
-                          warn(
-                            t(
-                              "Check the refreshed review setting",
-                              "请核对刷新后的验收设置",
-                            ),
-                          );
-                        } finally {
-                          reload((v) => v + 1);
-                        }
-                      }}
-                    >
-                      {t("Request review", "记录验收意愿")}
-                    </button>
-                  )}
-                </section>
-              )}
             {!!children(current.ID).length && (
               <button
                 onClick={() => {

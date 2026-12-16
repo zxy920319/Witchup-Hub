@@ -160,12 +160,6 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			if c.Action == "stop" {
 				return db.StopAsIs(ctx, tx, ws, c.Project, c.ID, owner, c.Version, c.Note)
 			}
-			if c.Action == "manual" {
-				return tx.QueryRow(ctx, db.BoardView+`INSERT INTO manual_reviews(workspace_id,project_id,ticket_id,actor_id)
- SELECT $1,$2,t.id,$4 FROM ticket_work t JOIN projects p ON t.workspace_id=p.workspace_id AND t.project_id=p.id
- WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$5 AND t.state IN ('todo','in_progress') AND NOT p.archived AND EXISTS(SELECT FROM board_links l WHERE l.parent_ticket_id=t.id)
- FOR UPDATE OF t RETURNING ticket_id`, ws, c.Project, c.ID, owner, c.Version).Scan(&c.ID)
-			}
 			if c.Action == "review" {
 				return reviewResult(ctx, tx, ws, owner, c)
 			}

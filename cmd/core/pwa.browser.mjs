@@ -594,42 +594,40 @@ export async function testApp(browser, origin, password) {
     await destination(0).getByText(subtask, { exact: true }).waitFor();
     if (alreadyDone) {
       await page.locator(".cards .card").filter({hasText:subtask}).dragTo(destination(2), {targetPosition:{x:12,y:12}});
-      await page.getByRole("button", { name: "Confirm move" }).click();
       await destination(2).getByText(subtask, { exact:true }).waitFor();
     }
     await page.getByRole("button", { name: /Up one level/ }).click();
+    if (!alreadyDone) page.once("dialog", async dialog => {
+      assert.match(dialog.message(), /close 1 open subtask/);
+      await dialog.accept();
+    });
     await page.locator(".cards .card").filter({hasText:title}).dragTo(destination(2), {targetPosition:{x:12,y:12}});
-    await page.locator(".move-dialog").getByText(alreadyDone ? /keep all subtask records/ : /close 1 open subtask/).waitFor();
-    await page.getByRole("button", { name:"Confirm move" }).click();
     await destination(2).getByText(title, { exact:true }).waitFor();
     await page.reload();
     await destination(2).getByText(title, { exact:true }).waitFor();
   }
   // Simulate the conflict response only. The real move follows cancellation.
   await page.route("**/app/board/edit", route => route.fulfill({
-    status: 422, json: {Ticket:route.request().postDataJSON().ID,Reviews:["blocked:2"]},
+    status: 422, json: {Warnings:[route.request().postDataJSON().ID + ":defect:blocked:2"]},
   }),{times:1});
+  const cancelled = page.waitForEvent("dialog").then(async dialog => {
+    assert.match(dialog.message(), /blocked #2/);
+    await dialog.dismiss();
+  });
   await shipment.dragTo(destination(1),{targetPosition:{x:12,y:12}});
-  const exception = page.locator(".move-dialog");
-  await exception.getByText(/Review #2/).waitFor();
-  const confirmMove = exception.getByRole("button",{name:"Confirm move"});
-  assert.ok(await confirmMove.isDisabled());
-  await exception.getByRole("checkbox").check();
-  assert.ok(await confirmMove.isDisabled());
-  await exception.locator("textarea").fill("Independent work");
-  await exception.locator('button.primary:enabled').waitFor();
-  await exception.getByRole("button",{name:"Cancel"}).click();
+  await cancelled;
   await verifyLane(0);
   await shipment.dragTo(destination(1),{targetPosition:{x:12,y:12}});
   await verifyLane(1);
   await page.reload();
   await verifyLane(1);
   await shipment.dragTo(destination(2),{targetPosition:{x:12,y:12}});
-  await page.getByRole("button",{name:"Confirm move"}).click();
   await verifyLane(2);
+  page.once("dialog", async dialog => {
+    assert.match(dialog.message(), /Reopen a completed task/);
+    await dialog.accept();
+  });
   await shipment.press("Alt+ArrowLeft");
-  await page.locator(".move-dialog textarea").fill("Recheck delivery");
-  await page.getByRole("button",{name:"Confirm move"}).click();
   await verifyLane(1);
   await shipment.press("Alt+ArrowLeft");
   await verifyLane(0);
