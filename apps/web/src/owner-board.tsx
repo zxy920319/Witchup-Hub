@@ -10,6 +10,7 @@ import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
+import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
 import { VaultTask } from "./vault-task";
 import mark from "./assets/witchup.svg?raw";
@@ -770,6 +771,17 @@ export function OwnerBoard({
   const [destination, setDestination] = useState(0);
   const [anchor, setAnchor] = useState("");
   const settings = useRef<HTMLDialogElement>(null);
+  const assistantPanel=useRef<HTMLDialogElement>(null);
+  const [assistantOpen,setAssistantOpen]=useState(false);
+  const [pairing,setPairing]=useState("");
+  useEffect(()=>{
+    const request=initial.current.get("assistant");
+    if(!request || !projectName || project!==initial.current.get("project") || !csrf || offline)return;
+    initial.current.delete("assistant");
+    setPairing(request);
+    setAssistantOpen(true);
+    assistantPanel.current?.showModal();
+  },[project,projectName,csrf,offline]);
   const [settingsOpen, showSettings] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const movable = !busy && !loading && !offline && !readError;
@@ -1165,6 +1177,7 @@ export function OwnerBoard({
             </a>
             {calendar}
             <p>{t("Project tools","项目工具")}</p>
+            <button type="button" className="project-shortcut" disabled={!project||offline} onClick={()=>{setAssistantOpen(true);assistantPanel.current?.showModal()}}>Assistant</button>
             {[[t("Overview","概览"),"overview"],["Spec","docs"],["Instructions","docs"],[t("Activity","活动记录"),"activity"],[t("Settings","设置"),"settings"]].map(([label,id])=><button type="button" className="project-shortcut" key={label} disabled={!project||offline||busy||!!title} onClick={()=>{setSection(id);manage(true)}}>{label}</button>)}
           </nav>
         </div>
@@ -1215,6 +1228,7 @@ export function OwnerBoard({
             <ProjectSearch session={sessionID} projects={projects} choose={switchProject} disabled={loading||busy||retry||!!title||offline}/>
           </div>
           <div className="actions">
+            <AssistantStatus csrf={offline?undefined:csrf} project={project} manage={()=>{setAssistantOpen(true);assistantPanel.current?.showModal()}}/>
             {!offline&&<Inbox csrf={csrf}/>}
             <button
               className="change-shortcut"
@@ -1936,8 +1950,12 @@ export function OwnerBoard({
           }}
         />
       )}
-      <dialog
-        ref={settings}
+      <dialog className="settings-dialog" ref={assistantPanel} onClose={()=>{setAssistantOpen(false);setPairing("")}} aria-label="Assistant">
+        <header><h2>{t("Assistant devices","Assistant 设备管理")}</h2><button type="button" onClick={()=>assistantPanel.current?.close()}>{t("Close","关闭")}</button></header>
+        <strong>{projectName}</strong>
+        {assistantOpen && <AssistantReview key={project} csrf={csrf} project={project} pairing={pairing}/>}
+      </dialog>
+      <dialog ref={settings}
         className="settings-dialog"
         aria-labelledby="board-settings-title"
         onClose={() => showSettings(false)}
@@ -1948,6 +1966,7 @@ export function OwnerBoard({
             {t("Close", "关闭")}
           </button>
         </header>
+        {!offline&&<button type="button" onClick={()=>{settings.current?.close();setAssistantOpen(true);assistantPanel.current?.showModal()}}>{t("Assistant devices","Assistant 设备管理")}</button>}
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("witchup-notice-settings"))}}>{t("Notifications","通知")}</button>}
         {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
       </dialog>

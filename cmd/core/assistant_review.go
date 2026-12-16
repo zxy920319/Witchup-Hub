@@ -51,6 +51,11 @@ func (s *ownerServer) assistantReviews(w http.ResponseWriter, r *http.Request, t
 			return
 		}
 	}
+	// Stale local-only clients cannot silently request a cloud review.
+	if op == "review" && ((model == codexReviewModel) != in.ConfirmCodex || (customModel(model) && in.ConfirmEndpoint != model) || (!customModel(model) && in.ConfirmEndpoint != "")) {
+		w.WriteHeader(409)
+		return
+	}
 	if op == "result" {
 		if !validAssistantReport(in.Report) {
 			w.WriteHeader(400)
@@ -126,6 +131,28 @@ func (s *ownerServer) assistantReviews(w http.ResponseWriter, r *http.Request, t
 		_, err = tx.Exec(ctx, "UPDATE assistant_reviews SET taken_at=clock_timestamp() WHERE review_id=$1", review)
 		if err != nil {
 			w.WriteHeader(503)
+			return
+		}
+		if model == codexReviewModel || customModel(model) {
+			// Explicitly whitelist Ticket fields; never forward publications or other context.
+			var source struct {
+				Title      string
+				Definition struct {
+					Description string
+					Scope       []string
+					Out         []string `json:"out_of_scope"`
+					Acceptance  []struct {
+						ID, Text string
+						Required bool
+					}
+				}
+			}
+			if json.Unmarshal(data.Ticket, &source) != nil {
+				w.WriteHeader(409)
+				return
+			}
+
+			finish(map[string]any{"reviewId": review, "version": snapshot, "snapshot": map[string]any{"Ticket": source}})
 			return
 		}
 		finish(map[string]any{"reviewId": review, "version": snapshot, "snapshot": data})
