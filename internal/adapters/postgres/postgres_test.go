@@ -276,8 +276,9 @@ func testOwnerMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p,
 	for _, ticket := range []uuid.UUID{id, b} {
 		check(t, q.CaptureBoardTask(ctx, w, owner, BoardEdit{Project: p, ID: ticket, Title: "Move"}))
 	}
+	var confirmed []string
 	move := func(version int64, from, to, note string, ids ...uuid.UUID) error {
-		e := BoardEdit{Project: p, ID: id, Request: uuid.New(), Version: version, Placement: &Placement{Lane: to, SourceLane: from, Expected: ids, Note: note}}
+		e := BoardEdit{Project: p, ID: id, Request: uuid.New(), Version: version, Placement: &Placement{Lane: to, SourceLane: from, Expected: ids, Note: note, ConfirmedWarnings: confirmed}}
 		if len(ids) > 0 {
 			e.Placement.Anchor = ids[0]
 		}
@@ -310,18 +311,25 @@ func testOwnerMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p,
 		if !errors.Is(move(3, "todo", "in_progress", ""), pgx.ErrNoRows) {
 			t.Fatal("stale owner move after claim")
 		}
-		if !errors.Is(move(4, "todo", "in_progress", ""), MoveConflict("assigned")) {
-			t.Fatal("owner took assigned work")
+		warning, ok := move(4, "todo", "in_progress", "").(*MoveWarning)
+		if !ok || !strings.Contains(strings.Join(warning.Warnings, ","), ":assigned") {
+			t.Fatal("missing assignment warning")
 		}
+		confirmed = warning.Warnings
+		check(t, move(4, "todo", "in_progress", ""))
+		confirmed = nil
 	})
 	if !errors.Is(move(1, "todo", "done", ""), pgx.ErrNoRows) {
 		t.Fatal("stale move allowed")
 	}
 	check(t, move(2, "in_progress", "done", "Reviewed output"))
-	if !errors.Is(move(3, "done", "todo", "", b), MoveConflict("note")) {
-		t.Fatal("reopen needs a reason")
+	warning, ok := move(3, "done", "todo", "", b).(*MoveWarning)
+	if !ok {
+		t.Fatal("missing reopen warning")
 	}
-	check(t, move(3, "done", "todo", "Follow-up", b))
+	confirmed = warning.Warnings
+	check(t, move(3, "done", "todo", "", b))
+	confirmed = nil
 	var state string
 	var version, rank, count int
 	check(t, tx.QueryRow(ctx, `SELECT state,row_version,position,(SELECT count(*) FROM owner_board_moves WHERE ticket_id=$1) FROM ticket_work t JOIN board_positions bp ON bp.ticket_id=t.id WHERE t.id=$1`, id).Scan(&state, &version, &rank, &count))
@@ -330,9 +338,12 @@ func testOwnerMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p,
 	}
 	_, err = tx.Exec(ctx, "UPDATE owner_captures SET task_type='code' WHERE id=$1", id)
 	check(t, err)
-	if !errors.Is(move(4, "todo", "done", ""), MoveConflict("gate")) {
-		t.Fatal("code gate bypassed")
+	warning, ok = move(4, "todo", "done", "").(*MoveWarning)
+	if !ok || !strings.Contains(strings.Join(warning.Warnings, ","), ":gate") {
+		t.Fatal("missing gate warning")
 	}
+	confirmed = warning.Warnings
+	check(t, move(4, "todo", "done", ""))
 }
 
 func testGroupMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner uuid.UUID) {
@@ -369,11 +380,12 @@ func testGroupMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p,
 		} else {
 			_, err = tx.Exec(ctx, "UPDATE owner_captures SET task_type='code' WHERE id=$1", child)
 			check(t, err)
-			if _, _, err = q.ArrangeOwnerCard(ctx, w, owner, e); !errors.Is(err, MoveConflict("gate")) {
-				t.Fatal("child gate", err)
+			_, _, err = q.ArrangeOwnerCard(ctx, w, owner, e)
+			warning, ok := err.(*MoveWarning)
+			if !ok || len(warning.Warnings) != 2 {
+				t.Fatal("expected subtree and gate together", err)
 			}
-			_, err = tx.Exec(ctx, "UPDATE owner_captures SET task_type='general' WHERE id=$1", child)
-			check(t, err)
+			placement.ConfirmedWarnings = warning.Warnings
 		}
 		_, _, err = q.ArrangeOwnerCard(ctx, w, owner, e)
 		check(t, err)

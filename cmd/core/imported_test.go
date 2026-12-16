@@ -783,24 +783,19 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			must(move())
 			return
 		}
-		conflict, ok := move().(*db.DefectConflict)
-		if !ok || conflict.Ticket != target || len(conflict.Reviews) != 1 {
+		conflict, ok := move().(*db.MoveWarning)
+		if !ok || !strings.Contains(strings.Join(conflict.Warnings, ","), ":defect:") {
 			t.Fatal("missing defect warning", conflict)
 		}
-		place.DefectOverrides = map[uuid.UUID][]string{target: conflict.Reviews}
-		if move() == nil {
-			t.Fatal("missing reason allowed")
-		}
-		place.Note = "Proceed with unaffected work"
-		place.DefectOverrides[target] = []string{"obsolete"}
+		place.ConfirmedWarnings = []string{"obsolete"}
 		if move() == nil {
 			t.Fatal("stale confirmation allowed")
 		}
-		place.DefectOverrides[target] = conflict.Reviews
+		place.ConfirmedWarnings = conflict.Warnings
 		must(move())
 		var note string
 		must(tx.QueryRow(ctx, "SELECT note FROM owner_board_moves WHERE ticket_id=$1 AND version=$2", target, e.Version+1).Scan(&note))
-		if !strings.Contains(note, place.Note) || !strings.Contains(note, conflict.Reviews[0]) {
+		if !strings.Contains(note, ":defect:") {
 			t.Fatal("missing override audit")
 		}
 	}
