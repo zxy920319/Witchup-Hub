@@ -285,7 +285,7 @@ export function DeliverySummary({
           onClick={() => open(c)}
         >
           {i === 0 ? "最早等待 · " : ""}
-          {c.Title} · {d.plan(c)?.Branch || c.WorkBranch || "—"} ·{" "}
+          {c.Key} · {c.Title} · {d.plan(c)?.Branch || c.WorkBranch || "—"} ·{" "}
           {Math.max(0, Math.floor((Date.now() - at) / 60000))} 分钟 ·{" "}
           {rows.map((x) => x.text).join(" / ")}
         </button>
@@ -495,7 +495,7 @@ export function DeliveryDetail({
                   {r.Product} · {r.Version} · {r.Target.Environment} · {r.Scope}
                 </p>
                 {r.Tickets.map((id) => (
-                  <p key={id}>{cards.find((x) => x.ID === id)?.Title || id}</p>
+                  <p key={id}>{cards.find((x) => x.ID === id)?.Key || id} · {cards.find((x) => x.ID === id)?.Title}</p>
                 ))}
                 {Object.entries(d.book?.Plans || {})
                   .filter(

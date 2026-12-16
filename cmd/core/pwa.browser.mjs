@@ -576,6 +576,8 @@ export async function testApp(browser, origin, password) {
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await page.getByText("Confirm shipment", { exact: true }).waitFor();
   assert.equal(posts, 1);
+  const shipmentKey = await page.locator(".cards .card").filter({hasText:"Confirm shipment"}).locator(".task-key").innerText();
+  assert.match(shipmentKey, /^HOME-[0-9]{3,}$/);
   await page.reload();
   await page.getByText("Confirm shipment", { exact: true }).waitFor();
   assert.equal(
@@ -584,6 +586,11 @@ export async function testApp(browser, origin, password) {
   );
   await page.setViewportSize({width:1280,height:900});
   const shipment=page.locator(".cards .card").filter({hasText:"Confirm shipment"});
+  assert.equal(await shipment.locator(".task-key").innerText(), shipmentKey);
+  const search = page.getByLabel("Search tickets");
+  await search.fill(shipmentKey.toLowerCase());
+  assert.equal(await page.locator(".cards .card").count(), 1);
+  await search.fill("");
   const destination=i=>page.locator(".column").nth(i);
   const verifyLane=async i=>destination(i).getByText("Confirm shipment",{exact:true}).waitFor();
   for (const alreadyDone of [true, false]) {

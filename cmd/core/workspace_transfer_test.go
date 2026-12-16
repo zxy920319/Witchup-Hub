@@ -39,7 +39,7 @@ func testWorkspaceDrill(t *testing.T, schema string) {
 	run(string(script), false, "sh", "-s", "--", "import", file, "wrong", target)
 	run(string(script), true, "sh", "-s", "--", "import", file, hash, target)
 	run(string(script), false, "sh", "-s", "--", "import", file, hash, target)
-	for _, table := range []string{"projects", "document_revisions", "execution_results", "owner_stops", "project_records", "run_events", "context_snapshots", "retrospectives"} {
+	for _, table := range []string{"projects", "ticket_numbers", "ticket_counters", "document_revisions", "execution_results", "owner_stops", "project_records", "run_events", "context_snapshots", "retrospectives"} {
 		query := "SELECT count(*),md5(string_agg(to_jsonb(t)::text,'' ORDER BY to_jsonb(t)::text)) FROM " + schema + "." + table + " t"
 		fingerprint := func(database string) string { return run("", true, "psql", "-XAt", "-d", database, "-c", query) }
 		before := fingerprint("postgres")

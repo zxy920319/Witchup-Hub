@@ -95,18 +95,12 @@ func testParentBackfill(t *testing.T, ctx context.Context, h *ownerServer, cooki
 		}
 		must(json.Unmarshal(rr.Body.Bytes(), dest))
 	}
-	var home []struct {
-		ID    uuid.UUID
-		Cards []boardCard
-	}
-	get("/home/2026-12-16/"+root.String()+","+middle.String(), &home)
+	// Current board queries require the new schema. Inspect the v49 baseline directly.
 	before := map[uuid.UUID]string{}
-	for _, project := range home {
-		if project.ID == p {
-			for _, c := range project.Cards {
-				before[c.ID] = c.State
-			}
-		}
+	for _, id := range []uuid.UUID{root, middle, leaf} {
+		var state string
+		must(pool.QueryRow(ctx, "SELECT state FROM ticket_work WHERE project_id=$1 AND id=$2", p, id).Scan(&state))
+		before[id] = state
 	}
 	if before[root] != "todo" || before[middle] != "backlog" || before[leaf] != "in_progress" {
 		t.Fatal("unexpected baseline", before)
@@ -134,6 +128,11 @@ func testParentBackfill(t *testing.T, ctx context.Context, h *ownerServer, cooki
 	for _, id := range []uuid.UUID{root, middle} {
 		var detail []boardCard
 		get("/"+p.String()+"/"+id.String(), &detail)
+		var byKey []boardCard
+		get("/"+p.String()+"/"+strings.ToLower(after[id].Key), &byKey)
+		if len(byKey) != 1 || byKey[0].ID != id || !strings.HasPrefix(byKey[0].Key, "SECOND-") {
+			t.Fatal("key lookup failed")
+		}
 		if len(detail) != 1 || len(detail[0].Activity) != 1 || !strings.Contains(detail[0].Activity[0], "migration-00050") || !strings.Contains(detail[0].Activity[0], "descendant was already in progress") || len(detail[0].Evidence) != 0 || detail[0].Assignee != "" {
 			t.Fatal("missing backfill or fabricated work", detail)
 		}
@@ -150,9 +149,12 @@ func testParentBackfill(t *testing.T, ctx context.Context, h *ownerServer, cooki
 	if len(result.Repairs) != 1 || result.Repairs[0].Ticket != root || result.Repairs[0].Descendant == uuid.Nil {
 		t.Fatal("missing or unscoped repair history")
 	}
+	exec("TRUNCATE ticket_numbers")
 	if _, err = provider.DownTo(ctx, 49); err == nil {
 		t.Fatal("downgrade discarded audit")
 	}
 	// Only the disposable schema needs to exercise older rollback guards.
 	exec("TRUNCATE parent_backfills")
+	_, err = provider.Up(ctx)
+	must(err)
 }

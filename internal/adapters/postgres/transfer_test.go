@@ -96,6 +96,11 @@ func testTransfers(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, own
 		t.Fatal("missing replay")
 	}
 	for _, id := range []uuid.UUID{first, second} {
+		var same bool
+		check(t, pool.QueryRow(ctx, "SELECT count(*)=2 AND count(DISTINCT ticket_key)=1 FROM ticket_numbers WHERE workspace_id=$1 AND ticket_id=$2", w, id).Scan(&same))
+		if !same {
+			t.Fatal("transfer changed ticket key")
+		}
 		arg := RemoteContextParams{WorkspaceID: w, ProjectID: to.ProjectID, ID: id}
 		row, err := q.LiveContext(ctx, arg)
 		check(t, err)

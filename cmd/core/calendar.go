@@ -66,6 +66,7 @@ func (v calendarView) routes(base http.Handler, root string) http.Handler {
 }
 
 type calendarRow struct {
+	TicketKey                                             string          `json:",omitempty"`
 	DeliveryDetail                                        json.RawMessage `json:",omitempty"`
 	Delivery                                              string
 	ID                                                    uuid.UUID
@@ -124,7 +125,8 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 	if allow != nil {
 		return rows, nil
 	}
-	tickets, err := v.pool.Query(ctx, db.BoardView+`SELECT w.id,w.row_version,w.due_date,w.state,coalesce(e.ticket->>'title',c.title,r.record->>'title','Ticket · '||left(w.id::text,8)) FROM ticket_work w
+	tickets, err := v.pool.Query(ctx, db.BoardView+`SELECT w.id,w.row_version,w.due_date,w.state,n.ticket_key,concat_ws(' · ',n.ticket_key,coalesce(e.ticket->>'title',c.title,r.record->>'title')) FROM ticket_work w
+ JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits e ON e.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
@@ -137,7 +139,7 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 		row := calendarRow{Project: true, Kind: "ticket", AllDay: true}
 		var date pgtype.Date
 		var state string
-		if err = tickets.Scan(&row.ID, &row.Version, &date, &state, &row.Title); err != nil {
+		if err = tickets.Scan(&row.ID, &row.Version, &date, &state, &row.TicketKey, &row.Title); err != nil {
 			return nil, err
 		}
 		row.Status = "pending"

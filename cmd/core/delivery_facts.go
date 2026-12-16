@@ -93,7 +93,7 @@ func (s *ownerServer) recordFact(ctx context.Context, owner uuid.UUID, c panelCo
 				var criteria []struct {
 					ID string `json:"id"`
 				}
-				err = tx.QueryRow(ctx, db.BoardView+`SELECT coalesce(lr.record->>'key',c.title,w.id::text),coalesce((coalesce(ed.ticket,lr.record)->>'task_version')::bigint,1),coalesce(coalesce(ed.ticket,lr.record)->'definition'->'acceptance','[]')
+				err = tx.QueryRow(ctx, db.BoardView+`SELECT (SELECT ticket_key FROM ticket_numbers WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id),coalesce((coalesce(ed.ticket,lr.record)->>'task_version')::bigint,1),coalesce(coalesce(ed.ticket,lr.record)->'definition'->'acceptance','[]')
  FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id
  LEFT JOIN legacy_records lr ON lr.workspace_id=w.workspace_id AND lr.collection='tickets' AND lr.source_id=w.id::text AND lr.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)

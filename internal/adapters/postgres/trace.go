@@ -8,6 +8,7 @@ import (
 )
 
 type TraceTicket struct {
+	Key   string
 	ID    uuid.UUID
 	Label string
 }
@@ -18,6 +19,7 @@ type TraceDelivery struct {
 	Git                                    VerifiedDelivery
 }
 type Trace struct {
+	TicketKey             string
 	Deliveries            []TraceDelivery
 	CurrentObservationIDs []string
 	Missing               []string
@@ -29,11 +31,13 @@ type Trace struct {
 }
 
 func (q *Queries) TraceTickets(ctx context.Context, w, p uuid.UUID) ([]TraceTicket, error) {
-	rows, err := q.db.Query(ctx, `SELECT t.id,coalesce(nullif(left(c.title,150),''),t.id::text)
- FROM ticket_work t LEFT JOIN LATERAL (
+	rows, err := q.db.Query(ctx, `SELECT n.ticket_key,t.id,concat_ws(' · ',n.ticket_key,nullif(left(coalesce(c.title,o.title),150),''))
+ FROM ticket_work t JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(t.workspace_id,t.project_id,t.id)
+ LEFT JOIN owner_captures o ON (o.workspace_id,o.project_id,o.id)=(t.workspace_id,t.project_id,t.id)
+ LEFT JOIN LATERAL (
  SELECT replace(canonical_json,E'\\u0000',E'\\u0001')::json #>> '{ticket,title}' AS title
  FROM context_snapshots WHERE workspace_id=t.workspace_id AND project_id=t.project_id AND ticket_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1
- ) c ON true WHERE t.workspace_id=$1 AND t.project_id=$2 ORDER BY 2,t.id`, w, p)
+ ) c ON true WHERE t.workspace_id=$1 AND t.project_id=$2 ORDER BY 3,t.id`, w, p)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +45,7 @@ func (q *Queries) TraceTickets(ctx context.Context, w, p uuid.UUID) ([]TraceTick
 }
 func (q *Queries) Trace(ctx context.Context, w, p, t uuid.UUID) (Trace, error) {
 	var trace Trace
-	if err := q.db.QueryRow(ctx, "SELECT id FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, p, t).Scan(&trace.Ticket); err != nil {
+	if err := q.db.QueryRow(ctx, "SELECT t.id,n.ticket_key FROM ticket_work t JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(t.workspace_id,t.project_id,t.id) WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3", w, p, t).Scan(&trace.Ticket, &trace.TicketKey); err != nil {
 		return Trace{}, err
 	}
 	rows, err := q.db.Query(ctx, `SELECT c.id::text,coalesce(x.id::text,''),c.digest FROM context_snapshots c

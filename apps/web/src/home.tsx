@@ -7,7 +7,7 @@ import { t, language } from "./pwa-language";
 import { HubRail } from "./hub-rail";
 import "./home.css";
 
-type Summary = Pick<Card,"ID"|"Title"|"State"|"Due">;
+type Summary = Pick<Card,"ID"|"Key"|"Title"|"State"|"Due">;
 type Item = { p: Project; c: Summary };
 type Visit = { project: string; ticket: string };
 type EventRow = {
@@ -166,15 +166,16 @@ export function Home({
         say(t("Original project unavailable.", "原项目已不可用。"));
         return;
       }
-      const exists = async () =>
+      const findSaved = async () =>
         (
           (await readBoard(
             "/" + project,
             new AbortController().signal,
             logout,
           )) as Card[]
-        ).some((c) => c.ID === id && c.Title === title.trim());
-      if (!pending || !(await exists())) {
+        ).find((c) => c.ID === id && c.Title === title.trim());
+      let saved = pending ? await findSaved() : undefined;
+      if (!saved) {
         if (checkOnly) {
           say(t("Not found. No new request sent.", "暂未查到记录，未重新提交。"));
           return;
@@ -203,13 +204,14 @@ export function Home({
           );
           return;
         }
-        if (!(await exists())) throw Error();
+        saved = await findSaved();
+        if (!saved) throw Error();
       }
       persist(project, "", "");
       remember(session, project, id);
       edit("");
       hold("");
-      say(t("Task added", "已添加待办"));
+      say([t("Task added", "已添加待办"), saved.Key].filter(Boolean).join(" · "));
       reload((v) => v + 1);
     } catch {
       if (!submitted) {
@@ -240,7 +242,7 @@ export function Home({
   const row = ({ c, p }: Item) => (
     <a className="wh-row" key={p.ID + c.ID} href={link(p.ID, c.ID)}>
       <span>
-        <b>{c.Title}</b>
+        <b>{c.Key && c.Key + " · "}{c.Title}</b>
         <small>{p.Name}</small>
       </span>
       <em
@@ -269,7 +271,7 @@ export function Home({
             href={link(v.project, v.ticket)}
           >
             <span>
-              {item?.c.Title || p.Name}
+              {item ? [item.c.Key, item.c.Title].filter(Boolean).join(" · ") : p.Name}
               {item && <small>{p.Name}</small>}
             </span>
             <HubIcon name="ArrowUpRight" />

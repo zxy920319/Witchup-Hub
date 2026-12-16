@@ -2,6 +2,8 @@
 
 Current development starts with [Witchup Hub](../README.md), [Core and deployment contracts](../api/README.md), and [remote CLI access](external-agent-login.zh-CN.md). Current published requirements and task records live in Witchup.
 
+[项目级 Ticket Key](ticket-keys.zh-CN.md) 说明编号、无界面精确查询、只读迁移预览与恢复。
+
 [Read-only receipt inventory](receipt-inventory.md) covers ticket definitions, replay and delivery references.
 
 [交付物与发布门禁](../api/delivery.zh-CN.md) 说明交付影响判断、批量授权、完成和归档。

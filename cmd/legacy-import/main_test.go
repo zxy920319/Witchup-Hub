@@ -202,6 +202,8 @@ func TestImport(t *testing.T) {
 	must(t, db.QueryRow(ctx, `SELECT
  (SELECT count(*) FROM projects)=2 AND
  (SELECT count(*) FROM ticket_work)=3 AND
+ (SELECT count(*) FROM ticket_numbers n JOIN legacy_records r ON r.workspace_id=n.workspace_id AND r.collection='tickets'
+ AND r.source_id=n.ticket_id::text AND r.record->>'key'=n.ticket_key)=3 AND
  (SELECT count(*) FROM documents WHERE body='')=3 AND
  (SELECT count(*) FROM legacy_records WHERE collection IN ('specs','instructions')
  AND json_typeof(record->'draft_body')='null')=3 AND

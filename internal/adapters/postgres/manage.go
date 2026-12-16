@@ -17,7 +17,7 @@ func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (js
 	err := q.db.QueryRow(ctx, BoardView+`SELECT json_build_object(
  'parent_backfills',(SELECT coalesce(json_agg(b ORDER BY ticket_id),'[]') FROM parent_backfills b
  WHERE workspace_id=$1 AND project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR ticket_id=$4)),
- 'group_deliveries',(SELECT coalesce(json_agg(json_build_object('ticket_id',ticket_id,'version',version,'git',git,'children',children,'summary',summary) ORDER BY version DESC),'[]') FROM group_decisions WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$4 AND git IS NOT NULL),
+ 'group_deliveries',(SELECT coalesce(json_agg(json_build_object('ticket_id',ticket_id,'ticket_key',(SELECT ticket_key FROM ticket_numbers WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$4),'version',version,'git',git,'children',children,'summary',summary) ORDER BY version DESC),'[]') FROM group_decisions WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$4 AND git IS NOT NULL),
  'ticket_revision',(SELECT json_build_object('before',prev.canonical_json::json->'ticket','after',snap.canonical_json::json->'ticket','change',snap.canonical_json::json->'edit_record')
  FROM context_snapshots snap JOIN command_receipts cr ON snap.workspace_id=cr.workspace_id AND snap.project_id=cr.project_id AND snap.id::text=cr.etag
  LEFT JOIN context_snapshots prev ON prev.workspace_id=snap.workspace_id AND prev.project_id=snap.project_id AND prev.ticket_id=snap.ticket_id
@@ -38,17 +38,20 @@ func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (js
  'project',(SELECT json_build_object('id',id,'key',project_key,'name',name,'description',description,'version',row_version,'archived',archived,'default_type',default_ticket_type) FROM projects WHERE workspace_id=$1 AND id=$2),
  'revisions',(SELECT coalesce(json_agg(r ORDER BY revision DESC),'[]') FROM document_revisions r
  WHERE workspace_id=$1 AND project_id=$2 AND document_id=$4),
-  'contributions',(SELECT coalesce(json_agg(json_build_object('ticket_id',x.ticket_id,'repository',er.payload->'git'->'Repository','target',er.payload->'git'->'Target','merge',m)),'[]')
+  'contributions',(SELECT coalesce(json_agg(json_build_object('ticket_id',x.ticket_id,'ticket_key',(SELECT ticket_key FROM ticket_numbers WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=x.ticket_id),'repository',er.payload->'git'->'Repository','target',er.payload->'git'->'Target','merge',m)),'[]')
  FROM executions x JOIN execution_results er ON (er.workspace_id,er.project_id,er.execution_id)=(x.workspace_id,x.project_id,x.id)
  CROSS JOIN LATERAL json_array_elements((er.payload->'git'->'Merges')::json) m
  WHERE x.workspace_id=$1 AND x.project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR x.ticket_id=$4)),
  'records',(SELECT coalesce(json_agg(r ORDER BY created_at),'[]') FROM project_records r WHERE workspace_id=$1 AND project_id=$2 AND ($4::uuid='00000000-0000-0000-0000-000000000000'::uuid OR id=$4) AND kind<>'attachment' AND (recipient IS NULL OR recipient=$3 OR session_id=$3)),
  'documents',(SELECT coalesce(json_agg(d),'[]') FROM documents d WHERE workspace_id=$1 AND project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR id=$4)),
  'tasks',(SELECT coalesce(json_agg(json_build_object(
- 'id',w.id,'version',w.row_version,'state',w.state,'title',coalesce(ed.ticket->>'title',r.record->>'title',c.title),
- 'parent_id',l.parent_ticket_id,'archived',coalesce((ed.ticket->>'board_archive')::boolean,false) OR coalesce((r.record->>'archived')::boolean,false),
+ 'id',w.id,'key',num.ticket_key,'version',w.row_version,'state',w.state,'title',coalesce(ed.ticket->>'title',r.record->>'title',c.title),
+ 'dependency_keys',(SELECT coalesce(json_object_agg(n.ticket_id,n.ticket_key),'{}') FROM ticket_numbers n
+ WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_id::text IN
+ (SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json))),
+ 'parent_id',l.parent_ticket_id,'parent_key',(SELECT ticket_key FROM ticket_numbers WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=l.parent_ticket_id),'archived',coalesce((ed.ticket->>'board_archive')::boolean,false) OR coalesce((r.record->>'archived')::boolean,false),
  'rank',`+EffectiveRank+`) ORDER BY `+PositionOrder+`),'[]')
- FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id LEFT JOIN board_links l ON l.ticket_id=w.id
+ FROM ticket_work w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id) LEFT JOIN edits ed ON ed.ticket_id=w.id LEFT JOIN board_links l ON l.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
  `+PositionJoin+` WHERE w.workspace_id=$1 AND w.project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR w.id=$4)),

@@ -51,6 +51,7 @@ type Request struct {
 	Evidence       map[string]string `json:"evidence,omitempty"`
 	Project        uuid.UUID         `json:"project_id"`
 	Native         string            `json:"native_id"`
+	TicketKey      string            `json:"ticket_key,omitempty"`
 	Ticket         uuid.UUID         `json:"ticket_id,omitempty"`
 	Version        int64             `json:"row_version,omitempty"`
 	Key            uuid.UUID         `json:"request_id,omitempty"`
@@ -61,21 +62,23 @@ type Request struct {
 }
 
 type Response struct {
-	CodexDevice    bool            `json:"codex_device,omitempty"`
-	Continuable    *uuid.UUID      `json:"continuable_execution_id,omitempty"`
-	ContextChanged bool            `json:"context_changed,omitempty"`
-	Assigned       bool            `json:"assigned_to_caller,omitempty"`
-	Evidence       json.RawMessage `json:"evidence,omitempty"`
-	Provenance     string          `json:"provenance,omitempty"`
-	LocalPath      string          `json:"local_path,omitempty"`
-	Provider       string          `json:"provider,omitempty"`
-	Busy           bool            `json:"busy,omitempty"`
-	Session        uuid.UUID       `json:"session_id"`
-	Device         uuid.UUID       `json:"device_id"`
-	Ticket         *uuid.UUID      `json:"ticket_id,omitempty"`
-	State          string          `json:"state,omitempty"`
-	Version        int64           `json:"row_version,omitempty"`
-	Snapshot       *uuid.UUID      `json:"snapshot_id,omitempty"`
-	Context        json.RawMessage `json:"context,omitempty"`
-	Execution      *uuid.UUID      `json:"execution_id,omitempty"`
+	RelatedKeys    map[string]string `json:"related_ticket_keys,omitempty"`
+	CodexDevice    bool              `json:"codex_device,omitempty"`
+	Continuable    *uuid.UUID        `json:"continuable_execution_id,omitempty"`
+	ContextChanged bool              `json:"context_changed,omitempty"`
+	Assigned       bool              `json:"assigned_to_caller,omitempty"`
+	Evidence       json.RawMessage   `json:"evidence,omitempty"`
+	Provenance     string            `json:"provenance,omitempty"`
+	LocalPath      string            `json:"local_path,omitempty"`
+	Provider       string            `json:"provider,omitempty"`
+	Busy           bool              `json:"busy,omitempty"`
+	Session        uuid.UUID         `json:"session_id"`
+	Device         uuid.UUID         `json:"device_id"`
+	TicketKey      string            `json:"ticket_key,omitempty"`
+	Ticket         *uuid.UUID        `json:"ticket_id,omitempty"`
+	State          string            `json:"state,omitempty"`
+	Version        int64             `json:"row_version,omitempty"`
+	Snapshot       *uuid.UUID        `json:"snapshot_id,omitempty"`
+	Context        json.RawMessage   `json:"context,omitempty"`
+	Execution      *uuid.UUID        `json:"execution_id,omitempty"`
 }
