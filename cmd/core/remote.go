@@ -321,10 +321,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	var check deliveryCheck
 	apply := func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
-		if check.verified || continuing {
-			if err := g.RecheckDelivery(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project); err != nil {
+		if action != "manage" {
+			if err := q.LockTicketProject(ctx, workspace, in.Project, action == "complete" && in.Execution == uuid.Nil); err != nil {
 				return db.Reply{}, nil, err
 			}
+		}
+		if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
+			return db.Reply{}, nil, err
 		}
 		if action == "manage" {
 			if in.Kind == "offer_tickets" || in.Kind == "accept_tickets" {

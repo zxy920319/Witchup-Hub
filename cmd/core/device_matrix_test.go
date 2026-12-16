@@ -1,0 +1,369 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/witchup/internal/remote"
+)
+
+// Exercise the actual P13 project bundles and HTTP handler in a disposable schema.
+func TestDeviceTicketMatrix(t *testing.T) {
+	pool := migratedTestPool(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := uuid.New()
+	store := db.Owners{Pool: pool, Workspace: w}
+	must(store.Bootstrap(ctx, uuid.NewString()))
+	cookie, err := store.OpenBrowserSession(ctx)
+	must(err)
+	who, err := store.Resolve(ctx, cookie)
+	must(err)
+	owner, actor := uuid.MustParse(who.SessionID), uuid.MustParse(who.ActorID)
+	h, err := ownerHandler(store, "https://core.test", "")
+	must(err)
+	h.keys = testKeys{}
+	grants := db.Grants{Owners: store, Keys: h.keys}
+	p, q := uuid.New(), uuid.New()
+	for i, project := range []uuid.UUID{p, q} {
+		_, err = db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: project, ProjectKey: []string{"ONE", "TWO"}[i], Name: "Matrix", DefaultTicketType: "general"})
+		must(err)
+		_, err = pool.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$2,'instruction','','Review work')", w, project)
+		must(err)
+		_, err = db.New(pool).Publish(ctx, db.PublishParams{WorkspaceID: w, ProjectID: project, ID: project, RowVersion: 1, ActorID: actor, ChangeNote: "initial"})
+		must(err)
+	}
+	native := uuid.New()
+	connect := func() db.DeviceBundle {
+		var raw [32]byte
+		rand.Read(raw[:])
+		hash := sha256.Sum256(raw[:])
+		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", Projects: []uuid.UUID{p, q}, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}}))
+		bundle, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), native, "/work", "main")
+		must(err)
+		return bundle
+	}
+	a, b := connect(), connect()
+	// No testing.T calls in request: concurrent attempts report back to the test goroutine.
+	request := func(action, key string, in remote.Request) *httptest.ResponseRecorder {
+		buf, _ := json.Marshal(in)
+		r := httptest.NewRequest("POST", remote.Prefix+action, bytes.NewReader(buf))
+		r.Host = "core.test"
+		r.TLS = &tls.ConnectionState{}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "https://core.test")
+		r.Header.Set("Witchup-Version", remote.Version)
+		r.Header.Set("Authorization", "Bearer "+key)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, r)
+		return rr
+	}
+	send := func(t *testing.T, action, key string, in remote.Request, want int) remote.Response {
+		t.Helper()
+		rr := request(action, key, in)
+		if rr.Code != want {
+			t.Fatalf("%s got %d want %d", action, rr.Code, want)
+		}
+		var out remote.Response
+		if want == 200 && json.Unmarshal(rr.Body.Bytes(), &out) != nil {
+			t.Fatal("invalid receipt")
+		}
+		return out
+	}
+	status := func(t *testing.T, d db.DeviceBundle, project uuid.UUID, thread string) remote.Response {
+		t.Helper()
+		return send(t, "status", d.Hub[project], remote.Request{Project: project, Native: thread}, 200)
+	}
+	start := func(t *testing.T, device db.DeviceBundle, project uuid.UUID) remote.Request {
+		t.Helper()
+		id := uuid.New()
+		post := func(path string, data any) {
+			buf, _ := json.Marshal(data)
+			r := httptest.NewRequest("POST", boardPath+path, bytes.NewReader(buf))
+			r.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.board(rec, r, actor)
+			if rec.Code != 204 {
+				t.Fatalf("board %s %d", path, rec.Code)
+			}
+		}
+		post("", map[string]any{"ID": id, "Project": project, "Title": "Shared work"})
+		post("/edit", db.BoardEdit{ID: id, Project: project, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
+		token := device.Hub[project]
+		in := remote.Request{Native: native.String(), Project: project, Ticket: id}
+		c := send(t, "context", token, in, 200)
+		in.Snapshot, in.Version, in.Key = *c.Snapshot, c.Version, uuid.New()
+		in.Version = send(t, "claim", token, in, 200).Version
+		in.Workspace, in.Key = json.RawMessage(`{"checkout":"isolated"}`), uuid.New()
+		run := send(t, "start", token, in, 200)
+		in.Execution, in.Version, in.Key, in.Summary = *run.Execution, run.Version, uuid.New(), "Verified"
+		return in
+	}
+
+	t.Run("device_project_and_native_identity", func(t *testing.T) {
+		sessions := map[uuid.UUID]bool{}
+		for _, d := range []db.DeviceBundle{a, b} {
+			for _, project := range []uuid.UUID{p, q} {
+				for _, thread := range []string{native.String(), "620ad034-b9ad-427f-b686-4f4aa0bb7142"} {
+					s := status(t, d, project, thread)
+					if !s.CodexDevice || s.Device != d.Device || s.Session == uuid.Nil || sessions[s.Session] || s.Session != status(t, d, project, thread).Session {
+						t.Fatal("session collision or unstable binding")
+					}
+					sessions[s.Session] = true
+				}
+			}
+		}
+		send(t, "status", a.Hub[p], remote.Request{Project: q, Native: native.String()}, 404)
+	})
+
+	t.Run("duplicate_start", func(t *testing.T) {
+		in := start(t, a, p)
+		in.Execution = uuid.Nil
+		send(t, "start", a.Hub[p], in, 409)
+	})
+
+	t.Run("same_device_different_checkout", func(t *testing.T) {
+		in := start(t, a, p)
+		in.Version = send(t, "block", a.Hub[p], in, 200).Version
+		current := status(t, a, p, in.Native)
+		queries := db.New(pool)
+		s, err := queries.GetSession(ctx, db.GetSessionParams{WorkspaceID: w, ProjectID: p, ID: current.Session})
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, session, thread := uuid.New(), uuid.New(), uuid.NewString()
+		_, err = queries.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: a.Device, ID: binding, LocalPath: "/other", Branch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = queries.RegisterSession(ctx, db.RegisterSessionParams{WorkspaceID: w, ProjectID: p, DeviceID: a.Device, ID: session, ActorID: s.ActorID, ProfileID: s.ProfileID, NativeID: thread, BindingID: binding})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, other, err := grants.Issue(ctx, owner, db.GrantRequest{Session: session, Project: p, CodexDevice: true, Scopes: []authority.Scope{authority.Read, authority.ExecutionStart, authority.Claim}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := send(t, "context", other, remote.Request{Ticket: in.Ticket, Project: p, Native: thread}, 200)
+		if c.Continuable != nil || c.Execution != nil || c.Assigned {
+			t.Fatal("different checkout received continuation")
+		}
+		in.Native, in.Kind, in.Key = thread, "continue_blocked", uuid.New()
+		send(t, "start", other, in, 409)
+	})
+
+	t.Run("failed_start_rolls_back_handoff", func(t *testing.T) {
+		in := start(t, a, p)
+		in.Version = send(t, "block", a.Hub[p], in, 200).Version
+		next := in
+		next.Native, next.Kind, next.Key = uuid.NewString(), "continue_blocked", uuid.New()
+		next.Workspace = json.RawMessage(`{"checkout":"reject-insert"}`)
+		// Fail the insert after the handoff, using a constraint in this disposable schema only.
+		_, err := pool.Exec(ctx, `ALTER TABLE executions ADD CONSTRAINT fixture_insert_failure CHECK (workspace_report->>'checkout' <> 'reject-insert') NOT VALID`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := request("start", a.Hub[p], next)
+		_, err = pool.Exec(ctx, "ALTER TABLE executions DROP CONSTRAINT fixture_insert_failure")
+		if err != nil || response.Code != 503 {
+			t.Fatal("missing simulated failure", err, response.Code)
+		}
+		current := send(t, "context", a.Hub[p], remote.Request{Project: p, Ticket: in.Ticket, Native: in.Native}, 200)
+		if !current.Assigned || current.State != "blocked" || current.Version != in.Version || current.Execution == nil || *current.Execution != in.Execution {
+			t.Fatal("partial handoff after failed start")
+		}
+		// The identical retry also proves the failed transaction left no receipt or event.
+		send(t, "start", a.Hub[p], next, 200)
+	})
+
+	t.Run("cross_device_handoff_does_not_move_sibling_tickets", func(t *testing.T) {
+		first, second, third := start(t, a, p), start(t, a, p), start(t, b, p)
+		// Same native ID on device B cannot write or implicitly take over A's run.
+		send(t, "report", b.Hub[p], first, 409)
+		first.Version = send(t, "block", a.Hub[p], first, 200).Version
+		next := first
+		next.Kind, next.Key = "continue_blocked", uuid.New()
+		send(t, "start", b.Hub[p], next, 409)
+		first.Key = uuid.New()
+		first.Recipient = status(t, b, q, native.String()).Session
+		send(t, "handoff", a.Hub[p], first, 409)
+		first.Key, first.Recipient = uuid.New(), status(t, b, p, native.String()).Session
+		receipt := send(t, "handoff", a.Hub[p], first, 200)
+		if receipt.State != "todo" {
+			t.Fatal("handoff did not leave a startable assignment")
+		}
+		read := remote.Request{Project: p, Native: first.Native, Ticket: first.Ticket}
+		assigned := send(t, "context", b.Hub[p], read, 200)
+		if !assigned.Assigned || assigned.Execution != nil || assigned.Session != first.Recipient {
+			t.Fatal("wrong recipient")
+		}
+		read.Version, read.Snapshot, read.Key, read.Workspace = assigned.Version, *assigned.Snapshot, uuid.New(), first.Workspace
+		current := send(t, "start", b.Hub[p], read, 200)
+		if current.Session != first.Recipient || current.Device != b.Device || *current.Execution == first.Execution {
+			t.Fatal("device handoff lost identity")
+		}
+		first.Version, first.Key = current.Version, uuid.New()
+		send(t, "report", a.Hub[p], first, 409)
+		read.Execution, read.Version, read.Key, read.Summary = *current.Execution, current.Version, uuid.New(), "Transferred"
+		send(t, "report", b.Hub[p], read, 200)
+		send(t, "report", a.Hub[p], second, 200)
+		send(t, "report", b.Hub[p], third, 200)
+	})
+
+	t.Run("competing_continuations_and_replay", func(t *testing.T) {
+		orig := start(t, a, p)
+		key := a.Hub[p]
+		orig.Version = send(t, "block", key, orig, 200).Version
+		next := orig
+		next.Kind, next.Native, next.Key = "continue_blocked", uuid.NewString(), uuid.New()
+		bad := next
+		bad.Snapshot = uuid.New()
+		send(t, "start", key, bad, 409)
+		bad = next
+		bad.Recipient = status(t, b, p, native.String()).Session
+		send(t, "start", key, bad, 400)
+		type outcome struct {
+			in       remote.Request
+			response *httptest.ResponseRecorder
+		}
+		results := make(chan outcome, 2)
+		gate := make(chan struct{})
+		for i := 0; i < 2; i++ {
+			candidate := next
+			candidate.Native = uuid.NewString()
+			status(t, a, p, candidate.Native)
+			// The same request key in two sessions must not replay the other's receipt.
+			go func() { <-gate; results <- outcome{candidate, request("start", key, candidate)} }()
+		}
+		close(gate)
+		winner, loser := <-results, <-results
+		if loser.response.Code == 200 {
+			winner, loser = loser, winner
+		}
+		if winner.response.Code != 200 || loser.response.Code != 409 {
+			t.Fatalf("expected one winner, got %d and %d", winner.response.Code, loser.response.Code)
+		}
+		var run remote.Response
+		if json.Unmarshal(winner.response.Body.Bytes(), &run) != nil || run.Execution == nil || run.Version != orig.Version+2 {
+			t.Fatal("bad winning receipt")
+		}
+		if run.Session != status(t, a, p, winner.in.Native).Session {
+			t.Fatal("wrong winner")
+		}
+		retry := send(t, "start", key, winner.in, 200)
+		if retry.Execution == nil || *retry.Execution != *run.Execution {
+			t.Fatal("lost idempotency")
+		}
+		changed := winner.in
+		changed.Summary = "different payload"
+		send(t, "start", key, changed, 409)
+		var active, prior, events int
+		err := pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE state='active'),count(*) FILTER(WHERE state='handed_off'),
+ (SELECT count(*) FROM run_events WHERE ticket_id=$1 AND kind='continue_blocked')
+ FROM executions WHERE ticket_id=$1`, orig.Ticket).Scan(&active, &prior, &events)
+		if err != nil || active != 1 || prior != 1 || events != 1 {
+			t.Fatal("inconsistent audit", active, prior, events, err)
+		}
+		// Return to the original conversation. Its first execution stays stale.
+		block := remote.Request{Project: p, Native: winner.in.Native, Ticket: orig.Ticket, Version: run.Version, Execution: *run.Execution, Snapshot: *run.Snapshot, Summary: "Return", Key: uuid.New()}
+		back := block
+		back.Workspace = orig.Workspace
+		back.Native, back.Key, back.Kind = orig.Native, uuid.New(), "continue_blocked"
+		back.Version = send(t, "block", key, block, 200).Version
+		activeRun := send(t, "start", key, back, 200)
+		orig.Key, orig.Version = uuid.New(), activeRun.Version
+		send(t, "report", key, orig, 409)
+		orig.Key, orig.Execution = uuid.New(), *activeRun.Execution
+		send(t, "report", key, orig, 200)
+		send(t, "start", key, winner.in, 200)
+		current := send(t, "context", key, remote.Request{Native: orig.Native, Project: p, Ticket: orig.Ticket}, 200)
+		if current.Execution == nil || *current.Execution != orig.Execution || current.Version != activeRun.Version {
+			t.Fatal("late receipt changed current assignment")
+		}
+	})
+
+	t.Run("revoke_one_device_across_projects", func(t *testing.T) {
+		d := connect()
+		sibling := start(t, b, p)
+		one, two := start(t, d, p), start(t, d, q)
+		send(t, "report", d.Hub[p], one, 200)
+		thread := uuid.NewString()
+		status(t, d, p, thread)
+		if err := grants.RevokeDevice(ctx, owner, d.Device); err != nil {
+			t.Fatal(err)
+		}
+		send(t, "report", d.Hub[p], one, 401)
+		send(t, "report", d.Hub[q], two, 401)
+		send(t, "status", d.Hub[p], remote.Request{Project: p, Native: thread}, 401)
+		send(t, "report", b.Hub[p], sibling, 200)
+	})
+
+	t.Run("revoke_queued_writes", func(t *testing.T) {
+		d := connect()
+		in := start(t, d, p)
+		var grant uuid.UUID
+		if err := pool.QueryRow(ctx, "SELECT grant_id FROM consent_projects WHERE workspace_id=$1 AND device=$2 AND project_id=$3", w, d.Device, p).Scan(&grant); err != nil {
+			t.Fatal(err)
+		}
+		// Hold only the disposable receipt table. Wait for authorization to finish
+		// and the write to queue, then commit revocation before the mutation runs.
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if _, err = tx.Exec(ctx, "LOCK TABLE command_receipts IN ACCESS EXCLUSIVE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		plan := remote.Request{Native: in.Native, Project: p, Key: uuid.New(), Kind: "reference", Object: uuid.New(), Title: "Queued", Source: "fixture"}
+		result := make(chan int, 2)
+		go func() { result <- request("report", d.Hub[p], in).Code }()
+		go func() { result <- request("manage", d.Hub[p], plan).Code }()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var waiting bool
+			if err = tx.QueryRow(ctx, "SELECT count(*)>=2 FROM pg_locks WHERE relation='command_receipts'::regclass AND NOT granted AND mode='AccessShareLock'").Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("requests never reached receipt lookup")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err = grants.RevokeGrant(ctx, owner, grant); err != nil {
+			t.Fatal(err)
+		}
+		if err = tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if code := <-result; code != 409 {
+				t.Errorf("queued write after revocation returned %d", code)
+			}
+		}
+		var written bool
+		if err = pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM remote_progress WHERE execution_id=$1) OR EXISTS(SELECT FROM project_records WHERE id=$2)", in.Execution, plan.Object).Scan(&written); err != nil || written {
+			t.Fatal("project changed after revocation", err)
+		}
+		send(t, "report", d.Hub[p], in, 401)
+		status(t, d, q, native.String())
+	})
+}

@@ -1,25 +1,17 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/migrations"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"testing"
 	"time"
 )
 
 func TestHomeBoardPostgres(t *testing.T) {
-	url := os.Getenv("WITCHUP_TEST_POSTGRES")
-	if url == "" {
-		t.Skip("requires disposable postgres")
-	}
+	pool := migratedTestPool(t)
 	ctx := t.Context()
 	must := func(err error) {
 		t.Helper()
@@ -27,26 +19,10 @@ func TestHomeBoardPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, err := pgxpool.ParseConfig(url)
-	must(err)
-	schema := "changes_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	must(err)
-	defer pool.Close()
-	_, err = pool.Exec(ctx, "CREATE SCHEMA "+schema)
-	must(err)
-	defer pool.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
-	sql := stdlib.OpenDBFromPool(pool)
-	defer sql.Close()
-	provider, err := migrations.Provider(sql)
-	must(err)
-	_, err = provider.Up(ctx)
-	must(err)
 	q := db.New(pool)
 	ws, p, owner := uuid.New(), uuid.New(), uuid.New()
 	must(q.CreateWorkspace(ctx, ws))
-	_, err = q.CreateActor(ctx, db.CreateActorParams{WorkspaceID: ws, ID: owner, Role: "owner"})
+	_, err := q.CreateActor(ctx, db.CreateActorParams{WorkspaceID: ws, ID: owner, Role: "owner"})
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: p, ProjectKey: "TEST", Name: "Hub", DefaultTicketType: "code"})
 	must(err)

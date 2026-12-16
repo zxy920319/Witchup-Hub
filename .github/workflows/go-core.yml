@@ -69,7 +69,11 @@ jobs:
       - name: Exercise migrations, repository constraints and isolated restoration
         env:
           WITCHUP_TEST_DRILL_CONTAINER: ${{ job.services.postgres.id }}
-        run: go test -count=1 -v ./internal/adapters/postgres ./cmd/core
+        shell: bash
+        run: |
+          go test -count=1 -v ./internal/adapters/postgres ./cmd/core | tee "$RUNNER_TEMP/postgres-tests.log"
+          # A missing DSN or an accidental skip must not count as coverage.
+          grep -q '^--- PASS: TestDeviceTicketMatrix ' "$RUNNER_TEMP/postgres-tests.log"
 
   web:
     name: Hub PWA and browser journeys

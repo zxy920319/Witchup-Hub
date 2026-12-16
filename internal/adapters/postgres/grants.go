@@ -181,13 +181,22 @@ func (g Grants) AuthorizeNative(ctx context.Context, token string, op authority.
 	return SessionAccess{identity, shared, grant}, decision, nil
 }
 
-// RecheckDelivery holds the original grant and project through the final
-// write. The live execution check separately binds the resolved native session.
-func (g Grants) RecheckDelivery(ctx context.Context, q *Queries, token string, op authority.Operation, expected uuid.UUID, project uuid.UUID) error {
+// LockTicketProject protects the active project through the ticket mutation.
+// Management operations acquire their own project locks, including restore.
+func (q *Queries) LockTicketProject(ctx context.Context, workspace, project uuid.UUID, groupCompletion bool) error {
 	var locked uuid.UUID
-	if err := q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR SHARE", g.Workspace, project).Scan(&locked); err != nil {
-		return err
+	lock := "FOR SHARE"
+	if groupCompletion {
+		// CloseGroups serializes membership. Avoid upgrading two shared locks.
+		lock = "FOR UPDATE"
 	}
+	return q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived "+lock, workspace, project).Scan(&locked)
+}
+
+// RecheckRemoteWrite runs after any wait for a request receipt. Keep the
+// grant, device and actor locked through the mutation. Check the resolved
+// session as well: a shared credential can outlive individual conversations.
+func (g Grants) RecheckRemoteWrite(ctx context.Context, q *Queries, token string, op authority.Operation, expected uuid.UUID, project, session uuid.UUID) error {
 	identity, grant, err := g.lookup(ctx, q.db, token)
 	if err != nil {
 		return err
@@ -195,7 +204,8 @@ func (g Grants) RecheckDelivery(ctx context.Context, q *Queries, token string, o
 	if grant != expected || identity.BoundProjectID != project.String() || authority.Decide(identity, op, time.Now()) != authority.Allowed {
 		return pgx.ErrNoRows
 	}
-	return nil
+	_, err = q.lockLiveSession(ctx, lockLiveSessionParams{WorkspaceID: g.Workspace, ProjectID: project, ID: session})
+	return err
 }
 
 func (g Grants) lookup(ctx context.Context, tx DBTX, token string) (authority.Identity, uuid.UUID, error) {
