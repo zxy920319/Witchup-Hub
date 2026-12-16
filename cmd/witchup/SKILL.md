@@ -60,6 +60,14 @@ with ticket_id, snapshot_id, execution_id, current row_version, summary and a
 new request_id. Progress does not close work. Retry uncertain writes with the
 original ID and payload. On conflict reread context. On revoked access stop.
 
+Tickets and conversations are many-to-many. Review context and history first.
+To explicitly continue a blocked ticket from another conversation on the same
+authorized device and project binding, require claim and execution:start.
+Use start with kind "continue_blocked", execution_id from context's
+continuable_execution_id, a summary explaining why, and the normal fresh
+start fields. Recheck context and use only the new execution_id. Never guess a
+session, silently take over, or switch devices. For your own blocked run use resume.
+
 For project planning use overview and history. Check required scopes per operation.
 Read context again after claim and after a handoff or retarget. Use block for
 an actual blocker and ack after reviewing changed requirements. Submit complete

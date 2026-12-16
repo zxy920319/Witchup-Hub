@@ -207,9 +207,9 @@ func writeSkill(home, action string, w io.Writer) error {
 			_, err = fmt.Fprintln(w, "already current")
 			return err
 		}
-		// Recognize the unmodified pre-discovery skill on LF and CRLF installations.
+		// Recognize unmodified previous skills on LF and CRLF installations.
 		previous := fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))))
-		if action == "install" || (!bytes.Equal(data, []byte(skillV1)) && !bytes.Equal(data, []byte(skillV2)) && !bytes.Equal(data, []byte(skillV3)) && previous != "d6ec31b80b0aba1cdfd36873a62308797403652b25fd0e3d4da65ffe475b1d0d" && previous != "93d2699fcb8a787ec08ca96b377f8a3996c9ad15e2a026f183fda6feca704a8a") {
+		if action == "install" || (!bytes.Equal(data, []byte(skillV1)) && !bytes.Equal(data, []byte(skillV2)) && !bytes.Equal(data, []byte(skillV3)) && previous != "d4c5dada767b1f823b5e1ec095d241a4b76ab8fc640829f6ac944d7d448cebad" && previous != "d6ec31b80b0aba1cdfd36873a62308797403652b25fd0e3d4da65ffe475b1d0d" && previous != "93d2699fcb8a787ec08ca96b377f8a3996c9ad15e2a026f183fda6feca704a8a") {
 			return modified
 		}
 		// Move aside before exclusive creation. A concurrent editor's changes

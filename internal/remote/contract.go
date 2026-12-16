@@ -56,6 +56,7 @@ type Request struct {
 
 type Response struct {
 	CodexDevice bool            `json:"codex_device,omitempty"`
+	Continuable *uuid.UUID      `json:"continuable_execution_id,omitempty"`
 	Assigned    bool            `json:"assigned_to_caller,omitempty"`
 	Evidence    json.RawMessage `json:"evidence,omitempty"`
 	Provenance  string          `json:"provenance,omitempty"`
