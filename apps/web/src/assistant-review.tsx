@@ -26,7 +26,8 @@ export function AssistantReview({csrf,project,ticket}:{csrf:string;project:strin
    try{
      const [list,history]=await Promise.all([api("list"),api("history",{ticketId:ticket})]);
      if(seq!==sequence.current)return;
-     setDevices(list||[]);setEntries(history.reviews);setVersion(history.version);
+     if(!Array.isArray(list)||!Array.isArray(history?.reviews)||typeof history.version!=="string")throw Error();
+     setDevices(list);setEntries(history.reviews);setVersion(history.version);
    }catch{
      if(seq===sequence.current){setDevices([]);setEntries([]);setVersion("")}
    }
