@@ -452,32 +452,15 @@ func (v calendarView) remind(ctx context.Context, item db.CalendarItem, r calend
 }
 
 func (v calendarView) seriesRows(ctx context.Context, item db.CalendarItem, from time.Time, days int) ([]calendarRow, error) {
-	q := db.New(v.pool)
+
 	var rows []calendarRow
 	scope := db.SeriesScope{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: item.ID}
-	slots, err := scope.Agenda(ctx, v.pool, from, days)
+	slots, segments, err := scope.AgendaWithSegments(ctx, v.pool, from, days)
 	if err != nil {
 		return nil, err
 	}
 	if len(slots) == 0 {
 		return nil, nil
-	}
-	first, last := slots[0].RecurrenceKey, slots[0].RecurrenceKey
-	for _, slot := range slots {
-		first = min(first, slot.RecurrenceKey)
-		last = max(last, slot.RecurrenceKey)
-	}
-	lo, err := time.Parse(time.DateOnly, first)
-	if err != nil {
-		return nil, err
-	}
-	hi, err := time.Parse(time.DateOnly, last)
-	if err != nil {
-		return nil, err
-	}
-	segments, err := q.SeriesSegments(ctx, db.SeriesSegmentsParams{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: item.ID, StartDate: pgtype.Date{Time: lo, Valid: true}, StopDate: pgtype.Date{Time: hi.AddDate(0, 0, 1), Valid: true}})
-	if err != nil {
-		return nil, err
 	}
 	for _, slot := range slots {
 		row := rowFor(item)
