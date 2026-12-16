@@ -232,6 +232,20 @@ export async function testApp(browser, origin, password) {
   await panel
     .getByLabel("Manage project")
     .selectOption({ label: "HOME · Home" });
+  const projectKey = panel.getByLabel("Project key");
+  await panel.getByRole("heading", { name: "Home", exact: true }).waitFor();
+  await projectKey.fill("demo");
+  await panel.getByText("This project key is already in use.").waitFor();
+  assert.ok(await panel.getByText("Save project").isDisabled());
+  await projectKey.fill("hq");
+  assert.equal(await projectKey.inputValue(), "HQ");
+  await panel.getByText("Save project").click();
+  await panel.getByLabel("Manage project").locator("option").filter({hasText:"HQ · Home"}).waitFor({state:"attached"});
+  const oldKey = await page.evaluate(async (id) => {
+    const response = await fetch("/app/board/" + id + "/HOME-001");
+    return (await response.json())[0].Key;
+  }, await panel.getByLabel("Manage project").inputValue());
+  assert.equal(oldKey, "HOME-001");
   await panel.getByText(/Retrospectives/).click();
   await panel.getByText("New retrospective").click();
   await panel.getByLabel("Report title").fill("Notes");
@@ -668,7 +682,7 @@ export async function testApp(browser, origin, password) {
   await page.getByText("Confirm shipment", { exact: true }).waitFor();
   assert.equal(posts, 1);
   const shipmentKey = await page.locator(".cards .card").filter({hasText:"Confirm shipment"}).locator(".task-key").innerText();
-  assert.match(shipmentKey, /^HOME-[0-9]{3,}$/);
+  assert.match(shipmentKey, /^HQ-[0-9]{3,}$/);
   await page.reload();
   await page.getByText("Confirm shipment", { exact: true }).waitFor();
   assert.equal(

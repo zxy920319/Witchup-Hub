@@ -285,6 +285,11 @@ export function WorkspacePanel({
       wait(false);
     }
   }
+  const keyError = p && !/^[A-Z][A-Z0-9]{1,15}$/.test(p.project_key)
+    ? t("Use 2–16 letters or digits, starting with a letter.", "请输入 2 至 16 位英文字母或数字，首位须为字母。")
+    : p && projects.some((x) => x.id !== p.id && x.project_key === p.project_key)
+      ? t("This project key is already in use.", "该项目编号已被占用。")
+      : "";
   const old = d?.revisions[revision],
     diff = old && d ? publicationDiff(old.body, d.body) : null;
   return (
@@ -442,7 +447,8 @@ export function WorkspacePanel({
               <label>
                 {t("Project key", "项目编号")}
                 <input
-                  disabled={!!p.row_version}
+                  aria-invalid={!!keyError}
+                  aria-describedby="project-key-help"
                   maxLength={16}
                   placeholder="HUB"
                   value={p.project_key}
@@ -452,6 +458,11 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
+              <small id="project-key-help">
+                {keyError || (p.row_version
+                  ? t("Only new tickets use the new prefix. Existing keys stay the same and numbering continues.", "仅新任务使用新前缀，已有任务编号不变，序号继续递增。")
+                  : t("This key is the ticket prefix.", "项目编号将用作任务编号前缀。"))}
+              </small>
               <label>
                 <span data-area="settings">{t("Project name", "项目名称")}</span>
                 <input
@@ -639,9 +650,7 @@ export function WorkspacePanel({
               <button
                 className="primary"
                 disabled={
-                  !dirty ||
-                  !p.name.trim() ||
-                  !/^[A-Z][A-Z0-9]{1,15}$/.test(p.project_key)
+                  !dirty || !p.name.trim() || !!keyError
                 }
                 onClick={() => save()}
               >

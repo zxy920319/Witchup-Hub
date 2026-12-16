@@ -234,7 +234,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				if c.Archived && c.Project == s.app.project {
 					return pgx.ErrNoRows
 				}
-				if err := tx.QueryRow(ctx, `UPDATE projects SET name=$4,description=$5,default_ticket_type=$6,archived=$7,category=$8,background=$9,dimming=$10,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived, c.Category, c.Background, c.Dimming).Scan(&c.Project); err != nil {
+				if err := tx.QueryRow(ctx, `UPDATE projects SET project_key=$11,name=$4,description=$5,default_ticket_type=$6,archived=$7,category=$8,background=$9,dimming=$10,row_version=row_version+1 WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND ((NOT $7 AND default_ticket_type=$6) OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`, ws, c.Project, c.Version, c.Name, c.Description, c.Kind, c.Archived, c.Category, c.Background, c.Dimming, c.Key).Scan(&c.Project); err != nil {
 					return err
 				}
 				return saveSetting(ctx, tx, ws, owner, c)

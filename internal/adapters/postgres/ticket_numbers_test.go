@@ -86,6 +86,22 @@ func TestTicketNumbers(t *testing.T) {
 	if count != 32 {
 		t.Fatal(count)
 	}
+	// Renaming never rewrites reservations or resets the sequence, even on a switch back.
+	exec("UPDATE projects SET project_key='MEM' WHERE id=$1", other)
+	assertKey(id, "WA-002")
+	next := uuid.New()
+	exec(insert, w, other, next)
+	assertKey(next, "MEM-003")
+	exec("UPDATE projects SET project_key='WA' WHERE id=$1", other)
+	again := uuid.New()
+	exec(insert, w, other, again)
+	assertKey(again, "WA-004")
+	exec("INSERT INTO ticket_numbers VALUES($1,$2,$3,'OLD-042')", w, other, uuid.New())
+	exec("UPDATE projects SET project_key='OLD' WHERE id=$1", other)
+	after := uuid.New()
+	exec(insert, w, other, after)
+	assertKey(after, "OLD-043")
+	assertKey(next, "MEM-003")
 	if _, err = m.DownTo(ctx, 50); err == nil {
 		t.Fatal("lost reservations")
 	}

@@ -404,8 +404,17 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		send("manage", editor, req, 400)
 		req.Object = p
 		req.Key = uuid.New()
+		req.Source = "REMOTE1"
+		send("manage", editor, req, 409)
+		req.Key = uuid.New()
+		req.Source = "1bad"
+		send("manage", editor, req, 400)
+		req.Key = uuid.New()
+		req.Source = "RENAME"
 		send("manage", creator, req, 403)
 		send("manage", editor, req, 200)
+		send("manage", editor, req, 200)
+		req.Source = ""
 		req.Key = uuid.New()
 		send("manage", editor, req, 409)
 		for i, kind := range []string{"archive_project", "restore_project"} {
@@ -416,11 +425,12 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			var data struct {
 				Project struct {
 					Archived bool
+					Key      string
 					Name     string
 				}
 			}
 			must(json.Unmarshal(send("history", reader, remote.Request{}, 200).Context, &data))
-			if data.Project.Archived != (i == 0) || data.Project.Name != "Rename" {
+			if data.Project.Archived != (i == 0) || data.Project.Name != "Rename" || data.Project.Key != "RENAME" {
 				t.Fatal("wrong project state")
 			}
 		}

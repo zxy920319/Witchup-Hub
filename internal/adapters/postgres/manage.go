@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zxy920319/witchup/internal/remote"
 	"regexp"
 	"strings"
@@ -81,16 +82,22 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 		err = q.db.QueryRow(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,description,default_ticket_type)
  VALUES($1,$2,$3,$4,$5,'general') ON CONFLICT DO NOTHING RETURNING id`, w, id, in.Source, in.Title, in.Summary).Scan(&locked)
 	case "edit_project", "archive_project", "restore_project":
-		if id != p || v == 0 || in.Kind == "edit_project" && strings.TrimSpace(in.Title) == "" {
+		if id != p || v == 0 || in.Kind == "edit_project" && (strings.TrimSpace(in.Title) == "" ||
+			in.Source != "" && !regexp.MustCompile("^[A-Z][A-Z0-9]{1,15}$").MatchString(in.Source)) {
 			return bad()
 		}
 		err = q.db.QueryRow(ctx, `UPDATE projects SET name=CASE WHEN $4='edit_project' THEN $5 ELSE name END,
+ project_key=CASE WHEN $4='edit_project' AND $7::text<>'' THEN $7 ELSE project_key END,
  description=CASE WHEN $4='edit_project' THEN $6 ELSE description END,
  archived=($4='archive_project'),row_version=row_version+1
  WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND archived=($4='restore_project')
  AND ($4<>'archive_project' OR NOT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2
  AND (state='in_progress' OR session_id IS NOT NULL AND state NOT IN ('done','cancelled')))) RETURNING id`,
-			w, p, v, in.Kind, in.Title, in.Summary).Scan(&locked)
+			w, p, v, in.Kind, in.Title, in.Summary, in.Source).Scan(&locked)
+		var conflict *pgconn.PgError
+		if errors.As(err, &conflict) && conflict.Code == "23505" {
+			return Reply{}, nil, pgx.ErrNoRows
+		}
 	case "publish_spec", "publish_instruction":
 		if v == 0 || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 || in.Title != "" || len(in.Task) != 0 {
 			return bad()
