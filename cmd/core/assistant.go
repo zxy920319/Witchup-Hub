@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
+const codexReviewModel = "Codex (OpenAI)"
+
 type assistantInput struct {
+	ConfirmCodex                                        bool
 	TicketID, SnapshotID, ReviewID                      uuid.UUID
 	Report                                              json.RawMessage
 	ProjectID, DeviceID, InstanceID, RequestID, LeaseID uuid.UUID
@@ -168,7 +171,8 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 				gen++
 				lease = uuid.New()
 			}
-			if op != "unregister" && (in.Provider != "local" || in.Version != 1 || len(in.Model) > 160 || (in.Ready && (strings.TrimSpace(in.Model) == "" || len(in.Capabilities) != 1 || in.Capabilities[0] != "ticket.review"))) {
+			validProvider := (in.Provider == "local" && in.Model != codexReviewModel) || (in.Provider == "codex" && (!in.Ready || in.Model == codexReviewModel))
+			if op != "unregister" && (!validProvider || in.Version != 1 || len(in.Model) > 160 || (in.Ready && (strings.TrimSpace(in.Model) == "" || len(in.Capabilities) != 1 || in.Capabilities[0] != "ticket.review"))) {
 				w.WriteHeader(400)
 				return
 			}

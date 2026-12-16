@@ -136,6 +136,21 @@ func TestAssistant(t *testing.T) {
 	call("result", 200)
 	call("result", 200)
 	input.Report = nil
+
+	input.Model = codexReviewModel
+	input.RequestID = uuid.New()
+	call("renew", 400)
+	input.Provider = "codex"
+	call("renew", 200)
+	input.RequestID = uuid.New()
+	call("owner:review", 409)
+	input.ConfirmCodex = true
+	call("owner:review", 200)
+	body := call("take", 200)
+	if strings.Contains(body, "Instruction") || strings.Contains(body, "Specs") || !strings.Contains(body, "导出应该很快") {
+		t.Fatal("Codex scope")
+	}
+	input.RequestID = uuid.New()
 	input.ProjectID = uuid.New()
 	call("renew", 403)
 	input.ProjectID = p

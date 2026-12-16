@@ -802,6 +802,8 @@ export function OwnerBoard({
   const [destination, setDestination] = useState(0);
   const [anchor, setAnchor] = useState("");
   const settings = useRef<HTMLDialogElement>(null);
+  const assistantPanel=useRef<HTMLDialogElement>(null);
+  const [assistantOpen,setAssistantOpen]=useState(false);
   const [settingsOpen, showSettings] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const movable = !busy && !loading && !offline && !readError;
@@ -1197,6 +1199,7 @@ export function OwnerBoard({
             </a>
             {calendar}
             <p>{t("Project tools","项目工具")}</p>
+            <button type="button" className="project-shortcut" disabled={!project||offline} onClick={()=>{setAssistantOpen(true);assistantPanel.current?.showModal()}}>Assistant</button>
             {[[t("Overview","概览"),"overview"],["Spec","docs"],["Instructions","docs"],[t("Activity","活动记录"),"activity"],[t("Settings","设置"),"settings"]].map(([label,id])=><button type="button" className="project-shortcut" key={label} disabled={!project||offline||busy||!!title} onClick={()=>{setSection(id);manage(true)}}>{label}</button>)}
           </nav>
         </div>
@@ -1968,8 +1971,11 @@ export function OwnerBoard({
           }}
         />
       )}
-      <dialog
-        ref={settings}
+      <dialog className="settings-dialog" ref={assistantPanel} onClose={()=>setAssistantOpen(false)} aria-label="Assistant">
+        <header><h2>{t("Assistant devices","Assistant 设备管理")}</h2><button type="button" onClick={()=>assistantPanel.current?.close()}>{t("Close","关闭")}</button></header>
+        {assistantOpen && <AssistantReview key={project} csrf={csrf} project={project}/>}
+      </dialog>
+      <dialog ref={settings}
         className="settings-dialog"
         aria-labelledby="board-settings-title"
         onClose={() => showSettings(false)}
@@ -1980,6 +1986,7 @@ export function OwnerBoard({
             {t("Close", "关闭")}
           </button>
         </header>
+        {!offline&&<button type="button" onClick={()=>{settings.current?.close();setAssistantOpen(true);assistantPanel.current?.showModal()}}>{t("Assistant devices","Assistant 设备管理")}</button>}
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("witchup-notice-settings"))}}>{t("Notifications","通知")}</button>}
         {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
       </dialog>
