@@ -14,6 +14,11 @@ import (
 	"strings"
 )
 
+const ticketKeySQL = "SELECT ticket_key FROM ticket_numbers WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3"
+const resolveTicketSQL = `SELECT t.id FROM ticket_numbers n JOIN ticket_work t
+ ON (t.workspace_id,t.project_id,t.id)=(n.workspace_id,n.project_id,n.ticket_id)
+ WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_key=$3`
+
 func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Witchup-Version", remote.Version)
 	if !single(r, "Witchup-Version", remote.Version) {
@@ -73,7 +78,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		return
 	}
-	if !readLimited(w, r, &in, limit) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && action != "overview" && action != "manage" && action != "history" && in.Ticket == uuid.Nil {
+	if !readLimited(w, r, &in, limit) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && action != "overview" && action != "manage" && action != "history" && in.Ticket == uuid.Nil && in.TicketKey == "" {
 		w.WriteHeader(400)
 		return
 	}
@@ -153,6 +158,26 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
+	if in.TicketKey != "" {
+		if in.Ticket != uuid.Nil || in.Object != uuid.Nil || (action != "context" && action != "history" && action != "evidence") {
+			w.WriteHeader(400)
+			return
+		}
+		out.TicketKey = strings.ToUpper(strings.TrimSpace(in.TicketKey))
+		err = s.store.Pool.QueryRow(ctx, resolveTicketSQL, workspace, in.Project, out.TicketKey).Scan(&in.Ticket)
+		if err == pgx.ErrNoRows {
+			w.WriteHeader(404)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		if action == "history" {
+			in.Object = in.Ticket
+			out.Ticket = &in.Ticket
+		}
+	}
 	if action == "manage" && in.Kind == "delivery_status" {
 		ledger, e := q.DeliveryView(ctx, workspace, in.Project)
 		if e != nil {
@@ -258,6 +283,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Ticket = &in.Ticket
+	if in.Ticket != uuid.Nil && action != "manage" {
+		err = s.store.Pool.QueryRow(ctx, ticketKeySQL, workspace, in.Project, in.Ticket).Scan(&out.TicketKey)
+		if err != nil && err != pgx.ErrNoRows {
+			w.WriteHeader(503)
+			return
+		}
+	}
 	target := db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}
 	if action == "evidence" {
 		trace, err := q.Trace(ctx, workspace, in.Project, in.Ticket)
@@ -321,6 +353,28 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		if canContinue && current.State == "blocked" && !out.Assigned {
 			out.Continuable, err = q.ContinuableRun(ctx, target, current.RowVersion, sid)
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+		}
+		// Keep display references outside immutable, digest-bound execution snapshots.
+		var refs struct {
+			Ancestors, Dependencies []struct {
+				ID string `json:"ticket_id"`
+			}
+		}
+		if err = json.Unmarshal([]byte(current.CanonicalJson), &refs); err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		var ids []string
+		for _, ref := range append(refs.Ancestors, refs.Dependencies...) {
+			ids = append(ids, ref.ID)
+		}
+		if len(ids) > 0 {
+			err = s.store.Pool.QueryRow(ctx, `SELECT json_object_agg(ticket_id,ticket_key) FROM ticket_numbers
+ WHERE workspace_id=$1 AND project_id=$2 AND ticket_id::text=ANY($3::text[])`, workspace, in.Project, ids).Scan(&out.RelatedKeys)
 			if err != nil {
 				w.WriteHeader(503)
 				return
@@ -524,6 +578,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			receipt.Device, receipt.CodexDevice = session.DeviceID, id.Shared
+			if in.Kind == "task" {
+				receipt.Ticket = &in.Object
+				if err = s.store.Pool.QueryRow(ctx, ticketKeySQL, workspace, in.Project, in.Object).Scan(&receipt.TicketKey); err != nil {
+					w.WriteHeader(503)
+					return
+				}
+			}
 			_ = json.NewEncoder(w).Encode(receipt)
 			return
 		}

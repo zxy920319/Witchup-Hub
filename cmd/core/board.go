@@ -147,6 +147,14 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			w.WriteHeader(503)
 		default:
 			boardCommitted()
+			if e.Create {
+				var key string
+				if err := pool.QueryRow(ctx, ticketKeySQL, workspace, e.Project, e.ID).Scan(&key); err != nil {
+					w.WriteHeader(503)
+					return
+				}
+				w.Header().Set("Witchup-Ticket-Key", key)
+			}
 			w.WriteHeader(204)
 		}
 		return
@@ -167,6 +175,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		}
 		// Lock the project through the insert so archival cannot race capture.
 		// A retry with the same id must match the original owner and content.
+		var ticketKey string
 		accepted := false
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			var enabled bool
@@ -183,10 +192,14 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 				return err
 			}
 			if tag.RowsAffected() == 0 {
-				return tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM owner_captures WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND owner_id=$4 AND title=$5)`, workspace, req.Project, req.ID, owner, title).Scan(&accepted)
+				err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM owner_captures WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND owner_id=$4 AND title=$5)`, workspace, req.Project, req.ID, owner, title).Scan(&accepted)
+			} else {
+				_, err = tx.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title,task_type) SELECT $1,$2,$3,$4,$5,default_ticket_type FROM projects WHERE workspace_id=$1 AND id=$2`, workspace, req.Project, req.ID, owner, title)
+				accepted = err == nil
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title,task_type) SELECT $1,$2,$3,$4,$5,default_ticket_type FROM projects WHERE workspace_id=$1 AND id=$2`, workspace, req.Project, req.ID, owner, title)
-			accepted = err == nil
+			if err == nil && accepted {
+				err = tx.QueryRow(ctx, ticketKeySQL, workspace, req.Project, req.ID).Scan(&ticketKey)
+			}
 			return err
 		})
 		if err != nil {
@@ -195,6 +208,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			w.WriteHeader(409)
 		} else {
 			boardCommitted()
+			w.Header().Set("Witchup-Ticket-Key", ticketKey)
 			w.WriteHeader(204)
 		}
 		return
@@ -286,6 +300,17 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 	var ticket *uuid.UUID
 	if detail {
 		id, err := uuid.Parse(ticketPath)
+		if err != nil && strings.Contains(ticketPath, "-") {
+			err = pool.QueryRow(ctx, resolveTicketSQL, workspace, project, strings.ToUpper(ticketPath)).Scan(&id)
+			if err == pgx.ErrNoRows {
+				w.WriteHeader(404)
+				return
+			}
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+		}
 		if err != nil || id == uuid.Nil {
 			w.WriteHeader(400)
 			return
@@ -301,9 +326,9 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'spec_ids')::text,'null')::json,'[]'::json))),
  ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
- SELECT line FROM (
+ SELECT num.ticket_key||' · '||line FROM (
  SELECT at,concat_ws(' · ',at,'Owner',previous_state,state,nullif(note,'')) AS line FROM owner_board_moves WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
- UNION ALL SELECT recorded_at,concat_ws(' · ',recorded_at,source,previous_state,'in_progress',reason,descendant_id)
+ UNION ALL SELECT recorded_at,concat_ws(' · ',recorded_at,source,previous_state,'in_progress',reason,(SELECT ticket_key FROM ticket_numbers WHERE project_id=w.project_id AND ticket_id=descendant_id))
  FROM parent_backfills WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
  UNION ALL SELECT recorded_at AS at,concat_ws(' · ',recorded_at,kind,session_id,reason,nullif(previous_target,''),target,recipient,acknowledged) AS line FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
  UNION ALL SELECT ex.started_at AS at,concat_ws(' · ',ex.started_at,ai.provider,ex.state,ex.id) AS line FROM executions ex
@@ -317,7 +342,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  snap.canonical_json::json->'edit_record'->>'fields') FROM context_snapshots snap JOIN command_receipts cr ON cr.workspace_id=snap.workspace_id AND cr.project_id=snap.project_id AND cr.etag=snap.id::text AND cr.operation IN ('POST /app/board/edit/'||w.id::text,'POST /remote/v1/manage/task/'||w.id::text)
  WHERE (snap.workspace_id,snap.project_id,snap.ticket_id)=(w.workspace_id,w.project_id,w.id)
  ) events ORDER BY at DESC) END,w.id, l.parent_ticket_id,
- COALESCE(r.record->>'key', 'Inbox · '||left(w.id::text,8)),
+ num.ticket_key,
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'description',r.record->'definition'->>'description',''),
  CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
@@ -348,7 +373,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  (SELECT jsonb_build_object('closed',true,'items',st.criteria,'at',st.at,'note',st.note) FROM owner_stops st WHERE (st.workspace_id,st.project_id,st.ticket_id,st.version)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`)),
  CASE WHEN w.state NOT IN ('done','cancelled') THEN jsonb_build_object('closed',false,'items',coalesce(`+db.StopCriteria+`,'[]'::jsonb)) END
  ) END
- FROM ticket_work w JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
+ FROM ticket_work w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id) JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN edits ed ON ed.ticket_id=w.id `+db.PositionJoin+`
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
  AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
@@ -392,9 +417,9 @@ var homeBoardSQL = `SELECT coalesce(json_agg(json_build_object('ID',p.id,'Name',
  SELECT w.* FROM ticket_work w WHERE w.workspace_id=$1 AND w.project_id=p.id
  AND (w.id=ANY($3::uuid[]) OR w.state IN ('blocked','in_progress') OR (w.state NOT IN ('done','cancelled') AND w.due_date<=$2::date))
  ), edits AS MATERIALIZED (` + strings.ReplaceAll(db.BoardEdits, "$2", "p.id") + `)
- SELECT json_agg(json_build_object('ID',w.id,'Title',coalesce(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),
+ SELECT json_agg(json_build_object('ID',w.id,'Key',num.ticket_key,'Title',coalesce(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),
  'State',w.state,'Due',coalesce(to_char(w.due_date,'YYYY-MM-DD'),'')) ORDER BY ` + db.PositionOrder + `) cards
- FROM candidates w
+ FROM candidates w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits ed ON ed.ticket_id=w.id ` + db.PositionJoin + `
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)

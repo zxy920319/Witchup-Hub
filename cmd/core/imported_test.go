@@ -526,7 +526,20 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			must(err)
 			req := remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: version, Task: body}
 			send("manage", reader, req, 403)
-			return send("manage", token, req, status).Version
+			result := send("manage", token, req, status)
+			if status == 200 && version == 0 {
+				replay := send("manage", token, req, status)
+				if result.TicketKey == "" || replay.TicketKey != result.TicketKey {
+					t.Fatal("missing or unstable key")
+				}
+				lookup := send("history", token, remote.Request{TicketKey: strings.ToLower(result.TicketKey)}, 200)
+				if lookup.Ticket == nil || *lookup.Ticket != id || !strings.Contains(string(lookup.Context), result.TicketKey) {
+					t.Fatal("wrong key lookup")
+				}
+				send("history", token, remote.Request{TicketKey: result.TicketKey, Object: id}, 400)
+				send("context", token, remote.Request{TicketKey: "UNKNOWN-999999"}, 404)
+			}
+			return result.Version
 		}
 		read := func(id uuid.UUID, parent *uuid.UUID, version int64, state string, archived bool) {
 			var data struct {
@@ -615,6 +628,10 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			write(group, 0, map[string]any{"Plan": map[string]any{"Type": "general"}}, 200)
 			version := write(child, 0, map[string]any{"Move": true, "Parent": group, "State": "cancelled"}, 200)
 			current := send("context", token, remote.Request{Ticket: group}, 200)
+			keyed := send("context", token, remote.Request{TicketKey: current.TicketKey}, 200)
+			if keyed.Ticket == nil || *keyed.Ticket != group || *keyed.Snapshot != *current.Snapshot {
+				t.Fatal("key changed execution snapshot")
+			}
 			send("complete", token, remote.Request{Ticket: group, Key: uuid.New(), Version: current.Version, Snapshot: *current.Snapshot, Summary: "accepted group"}, 200)
 			write(dependent, 0, map[string]any{"Description": "dependent", "Plan": map[string]any{"Type": "general", "Prepared": true, "Criteria": []string{"ok"}, "Dependencies": []uuid.UUID{group}}}, 200)
 			before := send("context", token, remote.Request{Ticket: dependent}, 200)

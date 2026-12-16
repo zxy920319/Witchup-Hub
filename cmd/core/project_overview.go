@@ -10,17 +10,21 @@ import (
 )
 
 type overview struct {
-	Guidance   guidance
-	ID         uuid.UUID
-	Name, Goal string
-	Principles json.RawMessage
-	Repository json.RawMessage
-	Recent     []changeRow
+	Guidance               guidance
+	ID                     uuid.UUID
+	Name, Goal, ProjectKey string
+	TicketKeys             json.RawMessage
+	Principles             json.RawMessage
+	Repository             json.RawMessage
+	Recent                 []changeRow
 }
 
 func (s *ownerServer) overview(ctx context.Context, id uuid.UUID) (overview, error) {
 	var o overview
-	err := s.store.Pool.QueryRow(ctx, `SELECT p.id,p.name,p.description,
+	err := s.store.Pool.QueryRow(ctx, `SELECT p.id,p.name,p.description,p.project_key,
+ coalesce((SELECT json_object_agg(n.ticket_id,n.ticket_key) FROM ticket_numbers n JOIN ticket_work t
+ ON (t.workspace_id,t.project_id,t.id)=(n.workspace_id,n.project_id,n.ticket_id)
+ WHERE n.workspace_id=p.workspace_id AND n.project_id=p.id),'{}'),
  coalesce((SELECT json_agg(v ORDER BY v.slot) FROM (
  SELECT DISTINCT ON(c.slot) c.slot,c.version,c.source_project,c.document_id,c.revision,c.reason,d.title,d.body,d.body_sha256
  FROM project_charters c JOIN document_revisions d ON (d.workspace_id,d.project_id,d.document_id,d.revision)=(c.workspace_id,c.source_project,c.document_id,c.revision)
@@ -29,7 +33,7 @@ func (s *ownerServer) overview(ctx context.Context, id uuid.UUID) (overview, err
  'deferred',(SELECT count(*) FROM delivery_inbox i WHERE i.workspace_id=b.workspace_id AND i.github_id=b.github_id AND i.completed_at IS NULL AND i.next_attempt_at>statement_timestamp()),
  'retry',(SELECT count(*) FROM delivery_inbox i WHERE i.workspace_id=b.workspace_id AND i.github_id=b.github_id AND i.completed_at IS NULL))
  FROM active_repository_bindings b LEFT JOIN delivery_sync s USING(workspace_id,project_id,revision) WHERE b.workspace_id=p.workspace_id AND b.project_id=p.id ORDER BY b.revision DESC LIMIT 1),(SELECT json_build_object('canonical_url',canonical_url,'branch',integration_branch) FROM effective_repositories WHERE workspace_id=p.workspace_id AND project_id=p.id))
- FROM projects p WHERE p.workspace_id=$1 AND p.id=$2 AND NOT p.archived`, s.store.Workspace, id).Scan(&o.ID, &o.Name, &o.Goal, &o.Principles, &o.Repository)
+ FROM projects p WHERE p.workspace_id=$1 AND p.id=$2 AND NOT p.archived`, s.store.Workspace, id).Scan(&o.ID, &o.Name, &o.Goal, &o.ProjectKey, &o.TicketKeys, &o.Principles, &o.Repository)
 	if err != nil {
 		return o, err
 	}

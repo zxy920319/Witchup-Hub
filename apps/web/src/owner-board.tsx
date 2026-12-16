@@ -364,14 +364,14 @@ export function OwnerBoard({
         if (response.status === 403) throw Error("denied");
         if (!response.ok) throw Error();
         const rows: Card[] = await response.json();
-        if (!rows.some((c) => c.ID === data.ID && c.Title === data.Title))
-          return false;
+        const saved = rows.find((c) => c.ID === data.ID && c.Title === data.Title);
+        if (!saved) return false;
         display(rows);
         pending.current = null;
         uncertain(false);
         edit("");
         setCapturing(false);
-        notify(t("Task added", "已添加任务"));
+        notify(t("Task added", "已添加任务") + " · " + saved.Key);
         return true;
       }
       if (retry && (await reconcile())) return;
@@ -524,6 +524,10 @@ export function OwnerBoard({
     }
     return parents;
   }, [cards, byID]);
+  function ticketLabel(id: string) {
+    const card = byID.get(id);
+    return card ? card.Key + " · " + card.Title : id;
+  }
   const current = draft || byID.get(focus);
   useEffect(() => {
     if (project && synced && !loading && !readError && !draft)
@@ -532,7 +536,8 @@ export function OwnerBoard({
   useEffect(() => {
     if (!project || loading || readError || !synced) return;
     if (initial.current.has("ticket")) {
-      const target = byID.get(initial.current.get("ticket")!);
+      const ref = initial.current.get("ticket")!;
+      const target = byID.get(ref) ?? cards.find((c) => c.Key === ref.toUpperCase());
       initial.current.delete("ticket");
       if (target) {
         show(target, true);
@@ -667,7 +672,7 @@ export function OwnerBoard({
         }
         detail.current.close();
       } else if (id && !detail.current?.open) {
-        const card = cards.find((c) => c.ID === id);
+        const card = cards.find((c) => c.ID === id || c.Key === id.toUpperCase());
         if (card) show(card, true);
       }
     }
@@ -741,7 +746,8 @@ export function OwnerBoard({
           : "level",
     },
   );
-  const visible = scoped.filter(
+  const exact = cards.find((c) => c.Key === query.trim().toUpperCase());
+  const visible = exact ? [exact] : scoped.filter(
     (c) =>
       (!state || c.State === state) &&
       (!owner || name(c) === owner) &&
@@ -889,9 +895,9 @@ export function OwnerBoard({
             );
           }
           const reason = code === "defect"
-            ? t("Unresolved dependency defect", "依赖存在未复核缺陷") + " · " + (byID.get(dependency)?.Title || dependency) + " #" + seq
+            ? t("Unresolved dependency defect", "依赖存在未复核缺陷") + " · " + (ticketLabel(dependency)) + " #" + seq
             : reasons[code] || code;
-          return "• " + (byID.get(id)?.Title || id) + " · " + reason;
+          return "• " + (ticketLabel(id)) + " · " + reason;
         });
         if (!confirm([t("Move to ", "确认移动到") + labels[stages[i]] + "?", ...lines].join("\n"))) return;
         response = await submit(Warnings);
@@ -2065,7 +2071,7 @@ export function OwnerBoard({
             {!editing &&
               chain.map((c) => (
                 <button key={c.ID} onClick={() => show(c)}>
-                  <HubIcon name="ArrowUp" /> {c.Title}
+                  <HubIcon name="ArrowUp" /> {c.Key} · {c.Title}
                 </button>
               ))}
             <h1 id="board-detail-title">
@@ -2248,7 +2254,7 @@ export function OwnerBoard({
                   </a>
                   <button
                     onClick={() =>
-                      navigator.clipboard.writeText(location.href).then(
+                      navigator.clipboard.writeText(new URL(boardRoute(project, { ticket: current.Key }), location.href).href).then(
                         () => notify(t("Copied", "链接已复制")),
                         () =>
                           notify(t("Copy the address bar", "请复制地址栏链接")),
@@ -2332,7 +2338,7 @@ export function OwnerBoard({
                 disabled={editing || !byID.has(id)}
                 onClick={() => show(byID.get(id)!)}
               >
-                {t("Depends on", "依赖")} · {byID.get(id)?.Title || id} ·{" "}
+                {t("Depends on", "依赖")} · {ticketLabel(id)} ·{" "}
                 {labels[byID.get(id)?.State || ""]}
               </button>
             ))}
@@ -2425,7 +2431,7 @@ export function OwnerBoard({
             )}
             {children(current.ID).map((c) => (
               <button key={c.ID} className="card" onClick={() => show(c)}>
-                <HubIcon name="CornerDownRight" /> {c.Title} · {labels[c.State]}
+                <HubIcon name="CornerDownRight" /> {c.Key} · {c.Title} · {labels[c.State]}
               </button>
             ))}
           </>

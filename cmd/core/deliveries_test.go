@@ -431,6 +431,9 @@ func TestDeliveryPostgres(t *testing.T) {
 	if history != 2 || active != 0 {
 		t.Fatal(history, active)
 	}
+	// Release reservations only in this disposable downgrade fixture.
+	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
+	must(err)
 	if _, err = provider.DownTo(ctx, 29); err == nil {
 		t.Fatal("downgrade discarded code capture type")
 	}
