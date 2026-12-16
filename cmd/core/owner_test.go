@@ -334,6 +334,8 @@ func TestOwnerSessions(t *testing.T) {
 			if handler.app != nil {
 				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})
 				must(err)
+				_, err = pool.Exec(ctx, "DELETE FROM fulfillment_events WHERE workspace_id=$1 AND project_id=$2", store.Workspace, projectID)
+				must(err)
 				// Three distinct edits from v1. Neither replay should increment the version.
 				if updated.RowVersion != 4 || !strings.Contains(updated.CanonicalJson, "Revised ticket") || !strings.Contains(updated.CanonicalJson, "Later revision") || !strings.Contains(updated.CanonicalJson, "Board scope") || !strings.Contains(updated.CanonicalJson, "apps/web") || !strings.Contains(updated.CanonicalJson, "Show detail") {
 					t.Fatal("owner edit and CLI context differ")

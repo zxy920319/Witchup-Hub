@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
 import {followChanges,type Cursors} from "./live";
 import { HubIcon } from "./hub-icon";
 import "./owner-board.css";
@@ -182,6 +183,7 @@ export function OwnerBoard({
   const [error, warn] = useState("");
   const cursor = useRef<Cursors | undefined>(undefined);
   const [revision, reload] = useState(0);
+  const delivery = useDelivery(project, revision, csrf);
   const pending = useRef<{
     ID: string;
     Project: string;
@@ -686,6 +688,9 @@ export function OwnerBoard({
     (c) => c.Parent,
   );
   function reason(c: Card) {
+    return [otherReason(c), delivery.reason(c)].filter(Boolean).join(" · ");
+  }
+  function otherReason(c: Card) {
     if (c.Archived || ["done", "cancelled"].includes(c.State)) return "";
     if (c.State === "blocked") return labels.blocked;
     if (c.Attention === "connection" && !c.Historical)
@@ -849,7 +854,11 @@ export function OwnerBoard({
       if (response.status === 401) return logout();
       if (response.status === 422) {
         if (response.headers.get("content-type")?.includes("application/json")) {
-          const {Ticket, Reviews} = await response.json();
+          const {Ticket, Reviews, delivery: gap} = await response.json();
+          if (gap) {
+            explain(gap);
+            return;
+          }
           if (!dialog.current?.open) openMove(source, i, at);
           setDefects(previous => ({...previous, [Ticket]: Reviews}));
           setConfirmed(false);
@@ -1088,6 +1097,7 @@ export function OwnerBoard({
         >
           {labels[c.State] || c.State}
         </span>
+        {delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
         {c.Tags?.map((tag) => (
           <span key={tag} className="badge">
             {tag}
@@ -1418,6 +1428,7 @@ export function OwnerBoard({
           )}
           {project && (
             <>
+              <DeliverySummary key={project} d={delivery} cards={cards} open={show} />
               <section className="attention" id="queue">
                 <div className="attention-heading">
                   <span className="attention-icon">
@@ -2303,6 +2314,7 @@ export function OwnerBoard({
                 )}
               </>
             )}
+            <DeliveryDetail d={delivery} c={current} cards={cards} updated={() => { detail.current?.close(); reload(v => v + 1); }} />
             {current.Attention && !reason(current) && (
               <p>
                 {t("Imported notice", "迁移时的提示")} ·{" "}

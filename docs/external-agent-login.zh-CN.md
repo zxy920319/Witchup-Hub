@@ -8,6 +8,8 @@
 
 创建项目时选择目标工作区内 `project_create` 为真的连接，核对 `workspace_scopes` 中的 `project:create`。统一授权页可单独勾选此项，默认关闭。创建项目不会自动获得新项目的访问权。
 
+请在完成代码票前先按[交付协议](../api/delivery.zh-CN.md)登记影响、校验发布授权和证据、提交逐仓 PR 到 main 的完整链。
+
 代码卡准备时须先验证 GitHub 绑定。仅保存仓库地址不能用于交付验证。仓库改名时核对 GitHub 数字 ID，更新项目地址后在变更日志中重新连接。启动时 `workspace_report` 包含 `github_id`（数字）、`branch`、`target_branch`、`base_commit`、`checkout` 和 `dirty`（布尔值），并如实报告工作区状态。
 
 `manage` 的 JSON 请求含会话和项目字段最多 2 MiB，`complete` 最多 256 KiB，其他请求为 4096 字节。可先将相同 JSON 输入 `complete --check-size`，在本地计算包含会话字段的请求字节数、上限和剩余额度。此操作不提交、不校验验收内容。标准输入本身也必须在上限内，超限会拒绝整份请求，不截断。旧版 Hub 仍限制完成请求为 4096 字节。响应上限 32 MiB，默认推荐按页查询 history。旧请求 `{}` 和仅含 `object_id` 的请求保持原行为，长历史仍可能超限。

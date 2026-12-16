@@ -78,6 +78,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
+		case "delivery":
+			scope = authority.ExecutionReport
+		case "delivery_status":
+			scope = authority.Read
 		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
 		case "calendar", "occurrences":
@@ -148,6 +152,17 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "manage" && in.Kind == "delivery_status" {
+		ledger, e := q.DeliveryView(ctx, workspace, in.Project)
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Context, _ = json.Marshal(ledger)
+		out.Version = ledger.Revision
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if action == "manage" && in.Kind == "vault_status" {
 		out.Context, err = q.VaultStatus(ctx, workspace, in.Project, sid)
 		if err != nil {
@@ -322,7 +337,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	var check deliveryCheck
 	apply := func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		if action != "manage" {
-			if err := q.LockTicketProject(ctx, workspace, in.Project, action == "complete" && in.Execution == uuid.Nil); err != nil {
+			if err := q.LockTicketProject(ctx, workspace, in.Project, action == "complete"); err != nil {
 				return db.Reply{}, nil, err
 			}
 		}
@@ -330,6 +345,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return db.Reply{}, nil, err
 		}
 		if action == "manage" {
+			if in.Kind == "delivery" {
+				return q.ChangeDelivery(ctx, cmd, in.Version, in.Task)
+			}
 			if in.Kind == "offer_tickets" || in.Kind == "accept_tickets" {
 				return q.TransferTickets(ctx, cmd, in, id.Grant)
 			}
@@ -371,6 +389,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		if requirements.Ready != nil && (!*requirements.Ready || (!requirements.Leaf && action != "complete")) {
 			return db.Reply{}, nil, pgx.ErrNoRows
 		}
+		if action == "complete" {
+			if err = q.CheckDelivery(ctx, workspace, in.Project, in.Ticket, requirements.Ticket.Type == "code", false); err != nil {
+				return db.Reply{}, nil, err
+			}
+		}
 		var delivery *db.VerifiedDelivery
 		if requirements.Ticket.Type == "code" && (requirements.Leaf || action == "complete") && action != "report" {
 			delivery, err = s.codeGate(&check, ctx, q, target, requirements, action, in, sid)
@@ -389,6 +412,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				err = q.CloseGroups(ctx, target, current, sid, in.Summary, in.Evidence, delivery)
 			} else {
 				err = q.CompleteRemote(ctx, target, current, sid, in.Execution, in.Summary, in.Evidence, delivery)
+			}
+			if err == nil && delivery != nil {
+				err = q.RecordMain(ctx, cmd, in.Ticket, delivery)
 			}
 			out.Execution, out.State = &in.Execution, "done"
 			out.Version++
@@ -446,6 +472,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			defer cancel()
 			reply, _, err = db.ExecuteOnce(commitCtx, s.store.Pool, cmd, apply)
 		}
+	}
+	var gap db.DeliveryGap
+	if errors.As(err, &gap) {
+		w.WriteHeader(422)
+		_ = json.NewEncoder(w).Encode(map[string]string{"delivery": gap.Error()})
+		return
 	}
 	var impact *db.ReopenRequired
 	if errors.As(err, &impact) {

@@ -1,0 +1,190 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/witchup/internal/core/fulfillment"
+	"github.com/zxy920319/witchup/internal/remote"
+	"time"
+)
+
+type DeliveryEvent struct {
+	Actor   uuid.UUID
+	Session *uuid.UUID
+	At      time.Time
+	Change  fulfillment.Change
+}
+type DeliveryLedger struct {
+	fulfillment.Book
+	History []DeliveryEvent
+}
+
+func (q *Queries) Fulfillment(ctx context.Context, w, p uuid.UUID) (DeliveryLedger, error) {
+	var l DeliveryLedger
+	rows, err := q.db.Query(ctx, `SELECT revision,actor_id,session_id,recorded_at,change FROM fulfillment_events WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision`, w, p)
+	if err != nil {
+		return l, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e DeliveryEvent
+		if err = rows.Scan(&l.Revision, &e.Actor, &e.Session, &e.At, &e.Change); err != nil {
+			return l, err
+		}
+		if err = l.Apply(e.Change, e.Session == nil, e.At); err != nil {
+			return l, err
+		}
+		l.History = append(l.History, e)
+	}
+	return l, rows.Err()
+}
+func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data json.RawMessage) (Reply, []Message, error) {
+	var c fulfillment.Change
+	if json.Unmarshal(data, &c) != nil || c.Action == "verified" {
+		return Reply{}, nil, ErrInvalidCommand
+	}
+	w, p := cmd.WorkspaceID, cmd.ProjectID
+	if err := q.LockTicketProject(ctx, w, p, true); err != nil {
+		return Reply{}, nil, err
+	}
+	l, err := q.Fulfillment(ctx, w, p)
+	if err != nil {
+		return Reply{}, nil, err
+	}
+	if l.Revision != v {
+		return Reply{}, nil, pgx.ErrNoRows
+	}
+	if c.Action == "restore" {
+		c.Tickets = nil
+		for id, plan := range l.Plans {
+			if u, ok := plan.Units[c.Product]; ok && u.Target.Environment == c.Environment && u.Stage == "delivered" {
+				c.Tickets = append(c.Tickets, id)
+			}
+		}
+		if len(c.Tickets) == 0 {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+	}
+	if c.Action == "decision" || c.Action == "result" {
+		c.Tickets = l.Releases[c.Release].Tickets
+	}
+	seen := map[string]bool{}
+	for _, id := range c.Tickets {
+		t, err := uuid.Parse(id)
+		if err != nil || t.String() != id || seen[id] {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		seen[id] = true
+		var assigned *uuid.UUID
+		var state string
+		if err = q.db.QueryRow(ctx, "SELECT session_id,state FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, p, t).Scan(&assigned, &state); err != nil {
+			return Reply{}, nil, err
+		}
+		if c.Action == "history" && state != "done" {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		if cmd.SessionID != nil && (c.Action == "plan" || c.Action == "progress") && (assigned == nil || *assigned != *cmd.SessionID || state != "in_progress") {
+			// Group cards have no executing session. Only a group may use this route.
+			live, e := q.LiveContext(ctx, RemoteContextParams{WorkspaceID: w, ProjectID: p, ID: t})
+			var req Requirements
+			if e != nil || json.Unmarshal([]byte(live.CanonicalJson), &req) != nil || req.Leaf || assigned != nil || state == "done" || c.Action != "plan" {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+		}
+	}
+	now := time.Now().UTC()
+	if err = l.Apply(c, cmd.SessionID == nil, now); err != nil {
+		return Reply{}, nil, ErrInvalidCommand
+	}
+	_, err = q.db.Exec(ctx, "INSERT INTO fulfillment_events(workspace_id,project_id,revision,actor_id,session_id,recorded_at,change) VALUES($1,$2,$3,$4,$5,$6,$7)", w, p, v+1, cmd.ActorID, cmd.SessionID, now, c)
+	if err != nil {
+		return Reply{}, nil, err
+	}
+	if cmd.SessionID == nil {
+		return Reply{Status: 204}, nil, nil
+	}
+	body, _ := json.Marshal(remote.Response{Session: *cmd.SessionID, State: "delivery", Version: v + 1})
+	return Reply{Status: 200, Body: body}, nil, nil
+}
+
+// For active work after enablement show missing impact assessments, even when
+// the agent has never submitted a change. Do not materialize guessed history.
+func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLedger, error) {
+	l, err := q.Fulfillment(ctx, w, p)
+	if err != nil {
+		return l, err
+	}
+	if len(l.Plans) == 0 && len(l.Baseline) == 0 {
+		return l, nil
+	}
+	var first time.Time
+	for _, at := range l.Baseline {
+		if first.IsZero() || at.Before(first) {
+			first = at
+		}
+	}
+	rows, err := q.db.Query(ctx, `SELECT DISTINCT ON (e.ticket_id) e.ticket_id::text,e.started_at,t.state,
+ s.canonical_json::json->'ticket'->>'type' FROM executions e
+ JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(e.workspace_id,e.project_id,e.ticket_id)
+ JOIN context_snapshots s ON (s.workspace_id,s.project_id,s.id)=(e.workspace_id,e.project_id,e.snapshot_id)
+ WHERE e.workspace_id=$1 AND e.project_id=$2 ORDER BY e.ticket_id,e.started_at DESC`, w, p)
+	if err != nil {
+		return l, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, state, kind string
+		var at time.Time
+		if err = rows.Scan(&id, &at, &state, &kind); err != nil {
+			return l, err
+		}
+		plan, ok := l.Plans[id]
+		if !ok {
+			if kind != "code" || first.IsZero() || at.Before(first) || state == "cancelled" {
+				continue
+			}
+			plan = fulfillment.Plan{Git: "unknown", Next: "补充交付影响判断", Since: at}
+		} else if state == "done" && plan.Git != "" && plan.Git != "main" {
+			// Only a recorded system proof supersedes an agent's progress indication.
+			if plan.Verified {
+				plan.Git = "main"
+			}
+		}
+		l.Plans[id] = plan
+	}
+	return l, rows.Err()
+}
+
+func (q *Queries) RecordMain(ctx context.Context, cmd Command, id uuid.UUID, proof *VerifiedDelivery) error {
+	data, err := json.Marshal(proof)
+	if err != nil {
+		return err
+	}
+	c := fulfillment.Change{Action: "verified", Tickets: []string{id.String()}, Evidence: string(data)}
+	_, err = q.db.Exec(ctx, `INSERT INTO fulfillment_events(workspace_id,project_id,revision,actor_id,session_id,recorded_at,change)
+ SELECT $1,$2,coalesce(max(revision),0)+1,$3,$4,clock_timestamp(),$5 FROM fulfillment_events WHERE workspace_id=$1 AND project_id=$2`, cmd.WorkspaceID, cmd.ProjectID, cmd.ActorID, cmd.SessionID, c)
+	return err
+}
+
+type DeliveryGap string
+
+func (d DeliveryGap) Error() string { return string(d) }
+func (q *Queries) CheckDelivery(ctx context.Context, w, p, t uuid.UUID, code, archive bool) error {
+	l, err := q.Fulfillment(ctx, w, p)
+	if err != nil {
+		return err
+	}
+	plan, ok := l.Plans[t.String()]
+	if !ok && !code {
+		return nil
+	}
+	if gap := plan.Missing(archive); gap != "" {
+		return DeliveryGap(gap)
+	}
+	if archive && code && !plan.Verified {
+		return DeliveryGap("verify PR chain to main")
+	}
+	return nil
+}

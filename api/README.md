@@ -1,5 +1,7 @@
 # Core HTTP contract
 
+[Delivery events, release approvals and completion gates](delivery.zh-CN.md) cover migration 49 and the CLI and board contracts.
+
 See [P13 device consent](device-consent.md) for the Windows connect flow,
 cross-project grants, Vault sync trust and Memory read validation.
 

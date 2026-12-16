@@ -56,6 +56,11 @@ func (f mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
+func planAsPlanner(t *testing.T, send func(string, string, remote.Request, int) remote.Response, token string, id uuid.UUID) {
+	t.Helper()
+	v := send("manage", token, remote.Request{Kind: "delivery_status"}, 200).Version
+	send("manage", token, remote.Request{Kind: "delivery", Version: v, Key: uuid.New(), Task: json.RawMessage(`{"Action":"plan","Reason":"no additional delivery","Tickets":["` + id.String() + `"]}`)}, 200)
+}
 func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p uuid.UUID, send func(string, string, remote.Request, int) remote.Response, token string, owner uuid.UUID) {
 	t.Helper()
 	w := h.store.Workspace
@@ -155,20 +160,32 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		}
 	}
 	req.Key = uuid.New()
+	onward := []remote.Hop{{PR: 10, Target: "main", Head: strings.Repeat("e", 40), Result: strings.Repeat("f", 40)}}
+	plan := func(ticket uuid.UUID) {
+		status := send("manage", planner, remote.Request{Kind: "delivery_status"}, 200)
+		send("manage", token, remote.Request{Kind: "delivery", Version: status.Version, Key: uuid.New(), Task: json.RawMessage(`{"Action":"plan","Reason":"no additional delivery","Tickets":["` + ticket.String() + `"]}`)}, 200)
+	}
+	defer exec("DELETE FROM fulfillment_events WHERE workspace_id=$1 AND project_id=$2", w, p)
 	req.Summary = "Code delivery"
 	req.Evidence = map[string]string{"AC-1": "verified"}
+	send("complete", token, req, 422)
+	req.Key = uuid.New()
+	plan(id)
 	send("report", token, req, 200)
 	req.Key = uuid.New()
-	send("complete", token, req, 400)
+	send("complete", token, req, 422)
 	original := http.DefaultTransport
 	defer func() { http.DefaultTransport = original }()
 	http.DefaultTransport = mergeFixture{}
 	req.Key = uuid.New()
 	req.Merges = []remote.Merge{{PR: 7, Head: strings.Repeat("c", 40), Result: strings.Repeat("b", 40)}}
-	send("complete", token, req, 400)
+	send("complete", token, req, 422)
 	req.Key = uuid.New()
 	req.Merges[0].Contribution = "Implement delivery"
 	req.Merges[0].Head = strings.Repeat("a", 40)
+	send("complete", token, req, 422)
+	req.Key = uuid.New()
+	req.Merges[0].Onward = onward
 	shortGrant, shortToken, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.ExecutionComplete}, Expires: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +226,7 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	req.Key = uuid.New()
 	second := req.Merges[0]
 	second.PR = 8
+	req.Merges[0].Onward = nil
 	req.Merges = append(req.Merges, second)
 	calls = 0
 	http.DefaultTransport = mergeFixture{before: func() { calls++ }}
@@ -216,8 +234,8 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		t.Fatal("not done")
 	}
 	send("complete", token, req, 200)
-	if calls != 4 {
-		t.Fatalf("expected two PR and two ref lookups including replay, got %d", calls)
+	if calls != 8 {
+		t.Fatalf("expected PR, ref and ancestry checks once despite replay, got %d", calls)
 	}
 	checkTrace := func(ticket uuid.UUID, result string, group bool) {
 		t.Helper()
@@ -228,6 +246,8 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		}
 	}
 	checkTrace(id, req.Merges[len(req.Merges)-1].Result, false)
+	archived := send("manage", token, remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: req.Version + 1, Task: json.RawMessage(`{"Archived":true}`)}, 200)
+	send("manage", token, remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: archived.Version, Task: json.RawMessage(`{"Archived":false}`)}, 200)
 	proof := send("history", token, remote.Request{Object: id}, 200)
 	for _, value := range []string{"Implement delivery", "release", req.Merges[0].Result, id.String()} {
 		if !bytes.Contains(proof.Context, []byte(value)) {
@@ -254,6 +274,12 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		create(parent, "release", nil)
 		create(childIDs[0], "feature/demo", &parent)
 		create(childIDs[1], "feature/two", &parent)
+		rev := send("manage", planner, remote.Request{Kind: "delivery_status"}, 200).Version
+		// The parent has no active execution. Record its own requirements as owner.
+		_, _, err := db.New(h.store.Pool).ChangeDelivery(ctx, db.Command{WorkspaceID: w, ProjectID: p, ActorID: owner}, rev, json.RawMessage(`{"Action":"plan","Reason":"group integration","Tickets":["`+parent.String()+`"]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
 		summary := func(id uuid.UUID) remote.Request {
 			c := send("context", planner, remote.Request{Ticket: id}, 200)
 			return remote.Request{Ticket: id, Snapshot: *c.Snapshot, Version: c.Version, Key: uuid.New(), Summary: "verified layers", Evidence: map[string]string{"AC-1": "verified"}}
@@ -306,10 +332,12 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 				child.Version = send("ack", planner, child, 200).Version
 				child.Key = uuid.New()
 				child.Merges = []remote.Merge{{PR: 7, Head: strings.Repeat("a", 40), Result: strings.Repeat("b", 40)}}
+				planAsPlanner(t, send, planner, child.Ticket)
 				if pair[1] == "main" {
-					send("complete", planner, child, 400)
+					send("complete", planner, child, 422)
 					child.Merges = nil
 				} else {
+					child.Merges[0].Onward = onward
 					send("complete", planner, child, 200)
 				}
 			}
@@ -329,19 +357,21 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 			child.Version = run.Version
 			child.Key = uuid.New()
 			child.Merges = []remote.Merge{{PR: int64(7 + 2*i), Head: strings.Repeat("a", 40), Result: strings.Repeat([]string{"b", "d"}[i], 40)}}
+			child.Merges[0].Onward = onward
+			planAsPlanner(t, send, planner, child.Ticket)
 			send("complete", planner, child, 200)
 		}
 		stale.Key = uuid.New()
 		send("complete", planner, stale, 409)
 		closeReq := summary(parent)
-		send("complete", planner, closeReq, 400)
+		send("complete", planner, closeReq, 422)
 		closeReq.Key = uuid.New()
 		closeReq.Merges = req.Merges[:1]
-		send("complete", planner, closeReq, 400)
+		send("complete", planner, closeReq, 422)
 		closeReq.Key = uuid.New()
 		closeReq.Merges = parentMerge
 		http.DefaultTransport = mergeFixture{rejectChild: true}
-		send("complete", planner, closeReq, 400)
+		send("complete", planner, closeReq, 422)
 		closeReq.Key = uuid.New()
 		http.DefaultTransport = mergeFixture{}
 		for range 2 {
