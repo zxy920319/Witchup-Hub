@@ -711,3 +711,20 @@ Concatenate body without separators and verify UTF-8 length and SHA-256
 against the original reference. Never substitute a newer publication.
 On 404 refresh context and compare versions. Do not silently skip missing
 requirements. The 512 KiB snapshot budget still applies to metadata.
+
+## Owner 首页摘要
+
+`GET /app/board/home/YYYY-MM-DD[/id1,id2]` 使用当前工作区的 owner 会话和用户本地日期，最多携带 12 个最近访问的票据 UUID。日期或 ID 无效返回 400。仅返回未归档项目 ID、Name、Cards，卡片仅有 ID、Title、State、Due。保留进行中、阻塞、截至当天未完成且未取消的票据和最近访问的票据，排除归档。完整看板仍按项目读取。
+
+用 `WITCHUP_TEST_HOME_SCALE=1` 运行 TestHomeBoardPostgres 和 web 的 test:home。以下为隔离 PG17 合成票据（10% 进行中）的单次样本。字节按未压缩 JSON 计，排除未改变的议程。浏览器使用模拟响应，首卡与输入计时不含真实后端网络延迟。
+
+| 项目 | 总卡数 | 含议程请求数 | 原字节 | 摘要字节 | 摘要接口 ms | 首页首卡 / 输入 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1000 | 3 → 2 | 684732 | 12474 | 2.4 | 128 / 8 |
+| 1 | 10000 | 3 → 2 | 6846132 | 124074 | 13.4 | 83 / 6 |
+| 10 | 1000 | 12 → 2 | 685903 | 13123 | 2.2 | 75 / 8 |
+| 10 | 10000 | 12 → 2 | 6847303 | 124723 | 12.7 | 85 / 6 |
+| 100 | 1000 | 102 → 2 | 697694 | 19694 | 2.0 | 73 / 8 |
+| 100 | 10000 | 102 → 2 | 6859094 | 131294 | 13.5 | 69 / 7 |
+
+模拟看板 1000 和 10000 张卡首卡 / 输入分别为 99 / 11 和 172 / 12 ms。全部平级卡的子卡统计从逐卡扫描（100 万和 1 亿次 Parent 读取）改为一次遍历建索引。数据不代表 RP4 线上性能。

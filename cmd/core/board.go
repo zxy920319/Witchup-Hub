@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -169,6 +170,33 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		}
 		return
 	}
+	if day, ok := strings.CutPrefix(r.URL.Path, boardPath+"/home/"); ok && r.Method == "GET" {
+		date, raw, _ := strings.Cut(day, "/")
+		_, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		recent := []uuid.UUID{}
+		if raw != "" {
+			for _, part := range strings.Split(raw, ",") {
+				id, err := uuid.Parse(part)
+				if err != nil || len(recent) >= 12 {
+					w.WriteHeader(400)
+					return
+				}
+				recent = append(recent, id)
+			}
+		}
+		var data json.RawMessage
+		err = pool.QueryRow(ctx, homeBoardSQL, workspace, date, recent, s.app.project).Scan(&data)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(data)
+		return
+	}
 	if r.URL.Path == boardPath {
 		rows, err := pool.Query(ctx, `SELECT category,background,dimming,default_ticket_type,id,name FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id=$2 DESC,name,id`, workspace, s.app.project)
 		if err != nil {
@@ -280,3 +308,21 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
 	}
 	_ = json.NewEncoder(w).Encode(cards)
 }
+
+// The owner home page needs titles, dates and links, never plan or evidence
+// bodies. Keep the same edit precedence and lane ordering as the full board.
+var homeBoardSQL = `SELECT coalesce(json_agg(json_build_object('ID',p.id,'Name',p.name,'Cards',coalesce(summary.cards,'[]'::json))
+ ORDER BY p.id=$4 DESC,p.name,p.id),'[]'::json)
+ FROM projects p CROSS JOIN LATERAL (
+ WITH candidates AS MATERIALIZED (
+ SELECT w.* FROM ticket_work w WHERE w.workspace_id=$1 AND w.project_id=p.id
+ AND (w.id=ANY($3::uuid[]) OR w.state IN ('blocked','in_progress') OR (w.state NOT IN ('done','cancelled') AND w.due_date<=$2::date))
+ ), edits AS MATERIALIZED (` + strings.ReplaceAll(db.BoardEdits, "$2", "p.id") + `)
+ SELECT json_agg(json_build_object('ID',w.id,'Title',coalesce(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),
+ 'State',w.state,'Due',coalesce(to_char(w.due_date,'YYYY-MM-DD'),'')) ORDER BY ` + db.PositionOrder + `) cards
+ FROM candidates w
+ LEFT JOIN edits ed ON ed.ticket_id=w.id ` + db.PositionJoin + `
+ LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
+ WHERE NOT coalesce((r.record->>'archived')::boolean,false) AND NOT coalesce(ed.ticket->>'board_archive'='true',false)
+ ) summary WHERE p.workspace_id=$1 AND NOT p.archived`

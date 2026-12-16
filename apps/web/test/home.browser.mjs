@@ -115,6 +115,9 @@ try {
         ],
       });
     }
+    if (path.startsWith("/app/board/home/")) {
+      return r.fulfill({json:visibleProjects.map(p=>({...p,Cards:rows[projects.indexOf(p)]}))});
+    }
     if (path === "/app/board/" + projects[0].ID + "/" + rows[0][0].ID)
       return r.fulfill({ json: rows[0] });
     if (path === "/app/board") {
@@ -136,6 +139,52 @@ try {
     });
   });
   await page.clock.install({time:new Date("2026-03-11T15:59:00Z")});
+  if (process.env.WITCHUP_TEST_HOME_SCALE === "1") {
+    page.setDefaultTimeout(30000);
+    for (const count of [1,10,100]) {
+      for (const n of [1000,10000]) {
+        const summary = Array.from({length:count}, (_,i)=>({
+          ID:crypto.randomUUID(),Name:"Fixture " + i,
+          Cards:Array.from({length:n/count/10}, (_,j)=>({
+            ID:crypto.randomUUID(),Title:"Running "+i+"-"+j,State:"in_progress",Due:"",
+          })),
+        }));
+        let calls = 0;
+        const route = "**/app/board/home/**";
+        await page.route(route,r=>{calls++;return r.fulfill({json:summary});});
+        const start = performance.now();
+        await page.goto("https://fixture.invalid/app/#home");
+        await page.getByText("Running 0-0",{exact:true}).waitFor();
+        const loaded=performance.now();
+        const field=page.getByRole("textbox",{name:"新待办"});
+        await field.fill("test");
+        assert.equal(await field.inputValue(),"test");
+        const typed=performance.now();
+        assert.equal(calls,1);
+        console.log("HOME_BROWSER",count,n,Math.round(loaded-start),Math.round(typed-loaded));
+        await field.fill("");
+        await page.unroute(route);
+        await page.goto("about:blank");
+      }
+    }
+    for (const n of [1000,10000]) {
+      const fixture=Array.from({length:n},(_,i)=>({...rows[0][0],ID:crypto.randomUUID(),
+        State:"todo",Title:"Ticket "+i,Key:"WU-"+i,Parent:null}));
+      for (let i=100;i<n;i++) fixture[i].Parent=fixture[i%100].ID;
+      const path="**/app/board/"+projects[0].ID;
+      await page.route(path,r=>r.fulfill({json:fixture}));
+      const start=performance.now();
+      await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID);
+      await page.getByText("Ticket 0",{exact:true}).first().waitFor();
+      const loaded=performance.now();
+      await page.locator(".board-toolbar input").fill("Ticket "+(n-1));
+      await page.getByText("Ticket "+(n-1),{exact:true}).first().waitFor();
+      console.log("BOARD_BROWSER",n,Math.round(loaded-start),Math.round(performance.now()-loaded));
+      await page.unroute(path);
+      await page.goto("about:blank");
+    }
+    page.setDefaultTimeout(4000);
+  }
   await page.goto("https://fixture.invalid/app/");
   await page.getByText("检查日历同步").waitFor();
   const meeting = page.locator("a.wh-row").filter({hasText:"项目讨论"});

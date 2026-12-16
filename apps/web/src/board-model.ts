@@ -11,16 +11,22 @@ export function unfinishedParents<T, P>(
   );
 }
 
+export function childIndex<T extends {Parent:string|null}>(cards:T[]) {
+  const children = new Map<string,T[]>();
+  for (const card of cards) {
+    const parent=card.Parent;
+    if (!parent) continue;
+    const siblings=children.get(parent) ?? [];
+    siblings.push(card);
+    children.set(parent,siblings);
+  }
+  return children;
+}
+
 export function groupSnapshot<T extends { ID: string; Parent: string | null; Version: number; State: string }>(
   cards: T[], root: string,
 ) {
-  const children = new Map<string, T[]>();
-  for (const card of cards) {
-    if (!card.Parent) continue;
-    const siblings = children.get(card.Parent) ?? [];
-    siblings.push(card);
-    children.set(card.Parent, siblings);
-  }
+  const children = childIndex(cards);
   const versions: Record<string, number> = {};
   const queue = [root];
   let pending = 0;
