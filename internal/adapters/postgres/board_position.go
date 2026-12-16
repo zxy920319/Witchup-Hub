@@ -243,7 +243,7 @@ func (q *Queries) ownerWarnings(ctx context.Context, w uuid.UUID, e BoardEdit) (
  OR EXISTS(SELECT FROM legacy_records WHERE workspace_id=$1 AND collection='tickets' AND source_id=t.id::text AND record->>'archived'='true')),
  EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+BoardStateVersion+`,w.state)),
  EXISTS(SELECT FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json))
- OR EXISTS(SELECT FROM manual_reviews m WHERE m.workspace_id=$1 AND m.project_id=$2 AND m.ticket_id=w.id) OR coalesce(r.record->>'manual_acceptance'='true',false)
+ OR coalesce(r.record->>'manual_acceptance'='true',false)
  FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id
  LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
