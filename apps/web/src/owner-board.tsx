@@ -8,6 +8,7 @@ import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
+import { AssistantReview } from "./assistant-review";
 import { VaultTask } from "./vault-task";
 import mark from "./assets/witchup.svg?raw";
 import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
@@ -2078,6 +2079,7 @@ export function OwnerBoard({
               {draft ? t("New task", "新建任务") : current.Title}
             </h1>
             {meta(current)}
+            {!editing && !current.Archived && <AssistantReview key={project+current.ID} csrf={csrf} project={project} ticket={current.ID} />}
             {!editing && !current.Archived && (
               <VaultTask
                 key={current.ID}
