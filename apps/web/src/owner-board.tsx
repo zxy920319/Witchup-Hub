@@ -10,6 +10,7 @@ import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
+import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
 import { VaultTask } from "./vault-task";
 import mark from "./assets/witchup.svg?raw";
@@ -1259,6 +1260,7 @@ export function OwnerBoard({
             <ProjectSearch session={sessionID} projects={projects} choose={switchProject} disabled={loading||busy||retry||!!title||offline}/>
           </div>
           <div className="actions">
+            <AssistantStatus csrf={offline?undefined:csrf} project={project} manage={()=>{setAssistantOpen(true);assistantPanel.current?.showModal()}}/>
             {!offline&&<Inbox csrf={csrf}/>}
             <button
               className="change-shortcut"

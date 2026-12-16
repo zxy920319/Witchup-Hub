@@ -33,7 +33,7 @@ const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND m
 
 func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	var in assistantInput
-	if r.Method != "POST" || !readLimited(w, r, &in, 262144) || in.ProjectID == uuid.Nil {
+	if r.Method != "POST" || !readLimited(w, r, &in, 262144) || (in.ProjectID == uuid.Nil && (owner == uuid.Nil || in.Action != "presence")) {
 		w.WriteHeader(400)
 		return
 	}
@@ -60,6 +60,20 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		json.NewEncoder(w).Encode(value)
 	}
 	const key = "workspace_id=$1 AND project_id=$2 AND device_id=$3"
+	if !native && op == "presence" {
+		var rows json.RawMessage
+		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object(
+   'project',p.id,'name',p.name,'device',d.device_id,'model',d.model,
+   'online',coalesce(d.expires_at>clock_timestamp(),false)) ORDER BY p.name,d.device_id),'[]')
+   FROM assistant_devices d JOIN projects p ON p.workspace_id=d.workspace_id AND p.id=d.project_id
+   WHERE d.workspace_id=$1 AND d.revoked_at IS NULL AND NOT p.archived`, ws).Scan(&rows)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		respond(rows)
+		return
+	}
 	if !native && op == "list" {
 		rows, e := tx.Query(ctx, "SELECT device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
 		if e != nil {

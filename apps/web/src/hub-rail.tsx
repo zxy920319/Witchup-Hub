@@ -1,3 +1,4 @@
+import {AssistantStatus} from "./assistant-status";
 import { HubIcon } from "./hub-icon";
 import { t } from "./pwa-language";
 import {Inbox} from "./inbox";
@@ -29,6 +30,7 @@ export function HubRail({
       >
         <HubIcon name="CalendarDays" />{t("Calendar", "日历")}
       </a>
+      <AssistantStatus csrf={csrf}/>
       {csrf&&<Inbox csrf={csrf} attention={attention}/>}
       <a className="hub-account" href="/owner/">
         <HubIcon name="CircleUserRound" />{t("Account & sign out", "账户")}

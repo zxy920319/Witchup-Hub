@@ -49,7 +49,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
    return ()=>{active=false;sequence.current++;clearTimeout(timer)};
  },[refresh]);
  const current=devices.find(d=>d.deviceId===device);
- function choose(id:string){select(id);sessionStorage.setItem(key,id);setError("")}
+ function choose(id:string){select(id);sessionStorage.setItem(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
  async function submit(action:string,body:object){
    if(busy)return;
    setBusy(true);setError("");

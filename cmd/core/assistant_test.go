@@ -100,6 +100,9 @@ func TestAssistant(t *testing.T) {
 	if strings.Contains(call("owner:list", 200), "\"available\":true") {
 		t.Fatal("cold")
 	}
+	if !strings.Contains(call("owner:presence", 200), "\"online\":true") {
+		t.Fatal("connected even before model ready")
+	}
 	input.Generation = 1
 	input.LeaseID = lease.LeaseID
 	input.Ready = true
@@ -172,5 +175,8 @@ func TestAssistant(t *testing.T) {
 	}
 	input.RequestID = uuid.New()
 	call("owner:revoke", 200)
+	if strings.TrimSpace(call("owner:presence", 200)) != "[]" {
+		t.Fatal("revoked device visible")
+	}
 	call("reconcile", 403)
 }
