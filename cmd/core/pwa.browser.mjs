@@ -1098,6 +1098,7 @@ async function responsiveBoard(page, app) {
         .locator(".cards .card")
         .first()
         .evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight),
+      "First card should fit at width " + width,
     );
     if (process.env.WITCHUP_BOARD_SHOTS)
       await page.screenshot({

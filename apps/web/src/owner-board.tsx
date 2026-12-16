@@ -1225,7 +1225,7 @@ export function OwnerBoard({
         <div className="topbar">
           <strong className="mobile-brand">{logo("mob")}Witchup</strong>
           <div className="crumb">
-            <span>{t("Personal workspace", "个人工作区")} <HubIcon name="ChevronRight" /></span>
+            <span>{t("Personal workspace", "个人工作区")} <HubIcon name="ChevronRight" /> <a href="#projects">{t("Projects","项目")}</a> <HubIcon name="ChevronRight" /></span>
             <select
               aria-label={t("Project", "项目")}
               value={project}
@@ -1523,12 +1523,12 @@ export function OwnerBoard({
                 )}
               </section>
               <section className="work" id="work">
-                <nav className="project-path" aria-label={t("Project path","项目路径")}>
+                {scope && <nav className="project-path" aria-label={t("Project path","项目路径")}>
                   <span>{t("Personal workspace","个人工作区")}</span> /
                   <a href="#projects">{t("Projects","项目")}</a> /
                   <button aria-current={!scope?"page":undefined} onClick={()=>setScope("")}>{projects.find(p=>p.ID===project)?.Name}</button>
                   {trail.map(node=><span key={node.ID}> / <button aria-current={node.ID===scope?"page":undefined} onClick={()=>setScope(node.ID)}>{node.Title}</button></span>)}
-                </nav>
+                </nav>}
                 {scope && (
                   <button
                     className="scope-up"

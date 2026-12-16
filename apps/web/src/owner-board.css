@@ -1294,14 +1294,16 @@
 @media (max-width: 820px) {
   .board-page .mobile-hub {
     display: flex;
+    overflow-x: auto;
     align-items: center;
     background: var(--rail);
     color: var(--rail-ink);
     padding: 6px 10px;
     gap: 2px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .board-page .mobile-hub a {
+    white-space: nowrap;
     flex: auto;
     min-height: 44px;
     display: grid;
