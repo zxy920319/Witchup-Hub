@@ -303,6 +303,12 @@ export function EditTicket({
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
         body,
       });
+      if (response.status === 422) {
+        const { delivery } = await response.json();
+        keep("");
+        notify(t("Cannot archive: ", "暂不能归档 · ") + delivery);
+        return;
+      }
       if (response.status === 409) {
         keep("");
         notify(

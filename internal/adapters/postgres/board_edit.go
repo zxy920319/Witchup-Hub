@@ -103,7 +103,13 @@ func (e BoardEdit) moveOnly() bool {
 		e.State == "" && e.Title == "" && e.Description == "" && e.Priority == "" && e.Tags == nil
 }
 
+func (e BoardEdit) archiveOnly() bool {
+	return e.Archived != nil && !e.Create && !e.Move && e.Parent == nil && e.Placement == nil && e.Plan == nil && e.Rank == nil && e.Due == nil && len(e.Reopen) == 0 && e.State == "" && e.Title == "" && e.Description == "" && e.Priority == "" && e.Tags == nil
+}
 func (e BoardEdit) Valid() bool {
+	if e.archiveOnly() {
+		return e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0
+	}
 	if e.moveOnly() {
 		return e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 &&
 			((e.Parent == nil && len(e.Reopen) == 0) || (e.Parent != nil && *e.Parent != uuid.Nil && *e.Parent != e.ID))
@@ -246,12 +252,14 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	}
 	contentOnly := !e.Create && !e.Move && e.Placement == nil && e.State == "" && e.Archived == nil && e.Rank == nil
 	predicate := BoardEditable
-	if e.moveOnly() {
+	if e.archiveOnly() {
+		predicate = BoardContentEditable + " AND w.state='done' AND NOT coalesce((r.record->>'archived')::boolean,false)"
+	} else if e.moveOnly() {
 		predicate = BoardContentEditable + " AND NOT coalesce((r.record->>'archived')::boolean,false)"
 	} else if contentOnly {
 		predicate = BoardContentEditable
 	}
-	if (e.Move && !e.moveOnly()) || e.Placement != nil || e.State == "cancelled" || (e.Archived != nil && *e.Archived) {
+	if (e.Move && !e.moveOnly()) || e.Placement != nil || e.State == "cancelled" || (e.Archived != nil && *e.Archived && !e.archiveOnly()) {
 		predicate += ` AND NOT EXISTS(SELECT FROM board_links child WHERE child.workspace_id=w.workspace_id AND child.project_id=w.project_id AND child.parent_ticket_id=w.id)`
 	}
 	if e.State == "todo" {
@@ -289,6 +297,15 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	ticket := map[string]json.RawMessage{}
 	if err = json.Unmarshal(base["ticket"], &ticket); err != nil || ticket == nil {
 		return Reply{}, nil, ErrInvalidCommand
+	}
+	if e.Archived != nil && *e.Archived && state != "cancelled" {
+		code := string(ticket["type"]) == "\"code\""
+		if err = q.CheckDelivery(ctx, w, e.Project, e.ID, code, true); err != nil {
+			return Reply{}, nil, err
+		}
+		if code && state != "done" {
+			return Reply{}, nil, DeliveryGap("complete after verified PR merge to main")
+		}
 	}
 	definition := map[string]json.RawMessage{}
 	if raw := ticket["definition"]; len(raw) > 0 && string(raw) != "null" {
@@ -470,7 +487,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		ticket["board_state"], _ = json.Marshal(e.State)
 	}
 
-	if !e.moveOnly() {
+	if !e.moveOnly() && !e.archiveOnly() {
 		definition["description"], _ = json.Marshal(e.Description)
 		ticket["definition"], _ = json.Marshal(definition)
 		ticket["title"], _ = json.Marshal(strings.TrimSpace(e.Title))
@@ -489,13 +506,13 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	}
 	// Keep the version of the last lifecycle event across consecutive edits.
 	origin := e.Version
-	if contentOnly || e.moveOnly() {
+	if contentOnly || e.moveOnly() || e.archiveOnly() {
 		var row, prior int64
 		if json.Unmarshal(ticket["board_row_version"], &row) == nil && row == e.Version && json.Unmarshal(ticket["board_state_version"], &prior) == nil && prior > 0 {
 			origin = prior
 		}
-		// Only consecutive pure moves preserve a completed group's decision.
-		if e.moveOnly() && state == "done" {
+		// Neither a move nor archiving changes the accepted result.
+		if (e.moveOnly() || e.archiveOnly()) && state == "done" {
 			var result int64
 			if row != e.Version || json.Unmarshal(ticket["board_result_version"], &result) != nil || result <= 0 {
 				result = e.Version

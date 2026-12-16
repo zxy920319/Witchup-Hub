@@ -96,6 +96,12 @@ func (p profile) callWithClient(client *http.Client, action string, in remote.Re
 	if res.Header.Get("Witchup-Version") != remote.Version {
 		return out, errors.New("incompatible Core version")
 	}
+	if res.StatusCode == 422 {
+		var gap struct{ Delivery string }
+		if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&gap) == nil && gap.Delivery != "" {
+			return out, fmt.Errorf("delivery: %s", gap.Delivery)
+		}
+	}
 	if res.StatusCode == 409 && action == "manage" && in.Kind == "task" {
 		var preview struct {
 			Preview   string

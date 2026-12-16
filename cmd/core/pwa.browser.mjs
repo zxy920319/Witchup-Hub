@@ -29,6 +29,33 @@ export async function testApp(browser, origin, password) {
   }
   await page.getByText("Parent item", { exact: true }).waitFor();
   await responsiveBoard(page, app);
+  // One owner-authorized exception, with a stale revision replay.
+  const deliveryProject = await page.evaluate(async () => {
+    const {csrf}=await (await fetch("/owner/sessions")).json();
+    const projects=await (await fetch("/app/board")).json();
+    const project=projects.find(p=>p.Name==="Home").ID;
+    const cards=await (await fetch("/app/board/"+project)).json();
+    const id=cards.find(c=>c.Title==="Parent item").ID;
+    async function set(Revision,Change){
+      return (await fetch("/app/board/delivery",{method:"POST",
+        headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
+        body:JSON.stringify({Project:project,Request:crypto.randomUUID(),Revision,Change})})).status;
+    }
+    const plan={Action:"plan",Version:"v1",Tickets:[id],Targets:{Skill:{Kind:"install",Environment:"test laptop"}}};
+    if(await set(0,plan)!==204||await set(0,plan)!==409)throw Error("delivery revision");
+    return project;
+  });
+  await page.reload();
+  const summary=page.locator(".delivery-summary");
+  await summary.locator("summary").first().click();
+  await summary.locator(".queue-row").filter({hasText:"Parent item"}).click();
+  page.once("dialog", dialog=>dialog.accept("browser fixture"));
+  await page.getByRole("button",{name:"永久豁免"}).click();
+  await page.locator("dialog[open]").getByText(/Skill · 已豁免/).first().waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(async id=>(await (await fetch("/app/board/"+id+"/delivery")).json()).Revision,deliveryProject),2);
+  await page.reload();
+  await page.locator(".card-title").filter({hasText:"Parent item"}).first().waitFor();
   await page.getByRole("button", { name: "Menu" }).click();
   await page.getByText("Projects & documents").click();
   const panel = page.locator(".workspace-panel");

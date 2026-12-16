@@ -4,6 +4,8 @@ Current development starts with [Witchup Hub](../README.md), [Core and deploymen
 
 [Read-only receipt inventory](receipt-inventory.md) covers ticket definitions, replay and delivery references.
 
+[交付物与发布门禁](../api/delivery.zh-CN.md) 说明交付影响判断、批量授权、完成和归档。
+
 ## Historical product records
 
 The sections below describe prior releases and decisions. Resolve archived code, prototype and evidence paths in the [pre-retirement tree](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final). Earlier execution boundaries apply to the historical rounds they describe.

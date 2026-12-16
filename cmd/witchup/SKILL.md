@@ -89,6 +89,33 @@ Before completion reread context and verify actual evidence, tests and gaps.
 Distinguish acceptance, merge and deployment. During outages preserve factual
 progress and reconcile before retrying. Never claim new work offline.
 
+## Delivery and release
+
+Check manage {"kind":"delivery_status"} with read access. On supported Hubs
+submit manage with kind=delivery, fresh request_id, row_version from Revision,
+and task with Action, Tickets (UUID array), Version, Targets keyed by product.
+Use Action=plan before completing code. With no extra delivery submit a
+Reason and empty Targets. For a project template use an empty object as its
+value. Record Commits and PRs. Use progress with Stage, Branch, Reason, Next
+and Handler. Mark parent integration ready at Stage=parent without waiting
+for complete. Include onward on the last merge for subsequent PRs to main,
+and additional by product for other repositories. Each hop supplies PR,
+Head, Target and Result. Never claim verified merges from progress alone.
+
+Use Action=request for a new Release with Product, Version, Previous, Scope
+and Tickets. Show actual changes, target, ticket list and any abandoned
+changes before requesting batch approval. Check matching approvals first.
+Do not release without authorization. Scope expansion needs new approval.
+An owner may pause, waive remaining obligations or defer while permitting
+completion. None authorizes release. Never self-approve. Authorized sessions
+can continue with Action=result, Release, Stage, Scope (actual step),
+Included (confirmed ticket IDs) and Evidence. Record failed/unknown with
+Reason and Next. Check the actual version and runtime, including invoking
+an installed Skill. Report rollback without rewriting acceptance. Read back
+the ledger and report per-repository PR and main proof, per-product stages,
+checks, missing items, next steps and owners. Check all remaining acceptance
+conditions separately. See api/delivery.zh-CN.md in Witchup Hub.
+
 ## Vault and Memory
 
 For authorized Vault control use manage with vault:manage and vault_status

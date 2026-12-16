@@ -22,11 +22,17 @@ func RequestLimit(action string) int64 {
 	return 4096
 }
 
+type Hop struct {
+	PR                   int64
+	Head, Result, Target string
+}
 type Merge struct {
-	Contribution string `json:"contribution,omitempty"`
-	PR           int64  `json:"pr"`
-	Head         string `json:"head"`
-	Result       string `json:"result"`
+	Onward       []Hop            `json:"onward,omitempty"`
+	Additional   map[string][]Hop `json:"additional,omitempty"`
+	Contribution string           `json:"contribution,omitempty"`
+	PR           int64            `json:"pr"`
+	Head         string           `json:"head"`
+	Result       string           `json:"result"`
 }
 type Request struct {
 	HistoryPage    string            `json:"history_page,omitempty"`

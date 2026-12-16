@@ -66,6 +66,29 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		s.workspacePanel(w, r, owner)
 		return
 	}
+	if r.URL.Path == boardPath+"/delivery" && r.Method == "POST" {
+		var input struct {
+			Project, Request uuid.UUID
+			Revision         int64
+			Change           json.RawMessage
+		}
+		if !readLimited(w, r, &input, 262144) || input.Project == uuid.Nil || input.Request == uuid.Nil {
+			w.WriteHeader(400)
+			return
+		}
+		data, _ := json.Marshal(input)
+		cmd := db.Command{WorkspaceID: workspace, ProjectID: input.Project, ActorID: owner, Key: input.Request, Operation: "POST /app/board/delivery", Payload: data}
+		_, _, err := db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+			return q.ChangeDelivery(ctx, cmd, input.Revision, input.Change)
+		})
+		if err != nil {
+			w.WriteHeader(409)
+			return
+		}
+		boardCommitted()
+		w.WriteHeader(204)
+		return
+	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/edit" {
 		var e db.BoardEdit
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 262144))
@@ -90,6 +113,12 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			}
 			return q.ApplyBoardEdit(ctx, workspace, e)
 		})
+		var gap db.DeliveryGap
+		if errors.As(err, &gap) {
+			w.WriteHeader(422)
+			_ = json.NewEncoder(w).Encode(map[string]string{"delivery": gap.Error()})
+			return
+		}
 		var impact *db.ReopenRequired
 		if errors.As(err, &impact) {
 			w.Header().Set("Content-Type", "application/json")
@@ -197,6 +226,33 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		_ = json.NewEncoder(w).Encode(data)
 		return
 	}
+	if r.URL.Path == boardPath+"/delivery-summary" && r.Method == "GET" {
+		rows, e := pool.Query(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND NOT archived", workspace)
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		ids, e := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		result := map[uuid.UUID][]string{}
+		for _, id := range ids {
+			l, e := db.New(pool).DeliveryView(ctx, workspace, id)
+			if e != nil {
+				w.WriteHeader(503)
+				return
+			}
+			for ticket, plan := range l.Plans {
+				if plan.Pending() {
+					result[id] = append(result[id], ticket)
+				}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(result)
+		return
+	}
 	if r.URL.Path == boardPath {
 		rows, err := pool.Query(ctx, `SELECT category,background,dimming,default_ticket_type,id,name FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id=$2 DESC,name,id`, workspace, s.app.project)
 		if err != nil {
@@ -215,6 +271,15 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 	project, err := uuid.Parse(projectPath)
 	if err != nil {
 		w.WriteHeader(400)
+		return
+	}
+	if detail && ticketPath == "delivery" && r.Method == "GET" {
+		l, e := db.New(pool).DeliveryView(ctx, workspace, project)
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(l)
 		return
 	}
 	// Only fetch the full recorded evidence on explicit drill-down.

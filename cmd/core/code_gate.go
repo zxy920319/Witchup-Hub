@@ -8,8 +8,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/witchup/internal/adapters/githubapp"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core/fulfillment"
 	"github.com/zxy920319/witchup/internal/core/repository"
 	"github.com/zxy920319/witchup/internal/remote"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +30,7 @@ var errVerifyDelivery = errors.New("delivery requires provider verification")
 
 type deliveryCheck struct {
 	children       []string
+	extra          map[string]fulfillment.Target
 	binding        repository.Binding
 	branch, target string
 	verified       bool
@@ -42,22 +45,63 @@ func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, 
 	for _, m := range merges {
 		err := s.github.VerifyMerged(ctx, githubapp.PRSource{Remote: check.binding.Remote, Number: m.PR}, check.branch, check.target, m.Head, m.Result)
 		if errors.Is(err, githubapp.ErrInvalid) {
-			return db.ErrInvalidCommand
+			return db.DeliveryGap("verify merged PR head, target and reachable result")
 		}
 		if err != nil {
+			return err
+		}
+	}
+	last := merges[len(merges)-1]
+	if err := s.verifyChain(ctx, check.binding.Remote, check.target, merges, last.Onward); err != nil {
+		return err
+	}
+	for product, t := range check.extra {
+		if err := s.verifyChain(ctx, repository.Remote{ID: t.Repository, FullName: t.FullName}, t.Branch, nil, last.Additional[product]); err != nil {
 			return err
 		}
 	}
 	for _, child := range check.children {
 		if err := s.github.VerifyAncestor(ctx, check.binding.Remote, child, merges[len(merges)-1].Head); err != nil {
 			if errors.Is(err, githubapp.ErrInvalid) {
-				return db.ErrInvalidCommand
+				return db.DeliveryGap("parent PR must contain every child merge")
 			}
 			return err
 		}
 	}
 	check.verified = true
 	return ctx.Err()
+}
+
+// Each successive PR must actually contain the preceding merge results.
+func (s *ownerServer) verifyChain(ctx context.Context, repo repository.Remote, branch string, prior []remote.Merge, hops []remote.Hop) error {
+	if len(hops) > 10 {
+		return db.ErrInvalidCommand
+	}
+	for _, hop := range hops {
+		if branch == "main" || hop.PR <= 0 {
+			return db.ErrInvalidCommand
+		}
+		err := s.github.VerifyMerged(ctx, githubapp.PRSource{Remote: repo, Number: hop.PR}, branch, hop.Target, hop.Head, hop.Result)
+		if errors.Is(err, githubapp.ErrInvalid) {
+			return db.ErrInvalidCommand
+		}
+		if err != nil {
+			return err
+		}
+		for _, m := range prior {
+			if err = s.github.VerifyAncestor(ctx, repo, m.Result, hop.Head); errors.Is(err, githubapp.ErrInvalid) {
+				return db.DeliveryGap("PR head does not contain preceding merge")
+			} else if err != nil {
+				return err
+			}
+		}
+		prior = []remote.Merge{{Result: hop.Result}}
+		branch = hop.Target
+	}
+	if branch != "main" {
+		return db.DeliveryGap("supply merged PR chain from " + branch + " to main")
+	}
+	return nil
 }
 
 func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.Queries, t db.RemoteContextParams, r db.Requirements, action string, in remote.Request, sid uuid.UUID) (*db.VerifiedDelivery, error) {
@@ -77,6 +121,9 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 	}
 	if action == "claim" {
 		return nil, nil
+	}
+	if action == "complete" && len(in.Merges) == 0 {
+		return nil, db.DeliveryGap("submit verified merged PRs through main")
 	}
 	if !r.Leaf {
 		if action != "complete" || in.Execution != uuid.Nil || r.Ready == nil || !*r.Ready || len(in.Merges) == 0 || len(in.Merges) > 10 || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 {
@@ -126,11 +173,40 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 		}
 		seen[m.PR] = true
 	}
+	ledger, err := q.Fulfillment(ctx, t.WorkspaceID, t.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	plan, ok := ledger.Plans[t.ID.String()]
+	if !ok {
+		return nil, db.DeliveryGap("record affected products or a no-release reason")
+	}
+	extra := map[string]fulfillment.Target{}
+	for k, u := range plan.Units {
+		if u.Target.Repository != 0 && u.Target.Repository != b.Remote.ID {
+			extra[k] = u.Target
+		}
+	}
+	for _, m := range in.Merges[:len(in.Merges)-1] {
+		if len(m.Onward)+len(m.Additional) != 0 {
+			return nil, db.ErrInvalidCommand
+		}
+	}
+	last := in.Merges[len(in.Merges)-1]
+	if len(last.Additional) != len(extra) {
+		return nil, db.DeliveryGap("provide PR chains for all additional repositories")
+	}
+	for k := range extra {
+		if len(last.Additional[k]) == 0 {
+			return nil, db.DeliveryGap(k + ": supply PR chain to main")
+		}
+	}
 	if !check.verified {
+		check.extra = extra
 		check.binding, check.branch, check.target = b, branch, target
 		return nil, errVerifyDelivery
 	}
-	if b != check.binding || branch != check.branch || target != check.target {
+	if !reflect.DeepEqual(extra, check.extra) || b != check.binding || branch != check.branch || target != check.target {
 		return nil, pgx.ErrNoRows
 	}
 	if time.Now().After(check.deadline) {
