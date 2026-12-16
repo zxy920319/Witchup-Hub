@@ -73,7 +73,10 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				return
 			}
 			err = pool.QueryRow(ctx, `SELECT json_build_object(
- 'sessions',coalesce((SELECT json_agg(json_build_object('provider',ai.provider,'profile',ai.profile_label,'session',cs.id,'started',cs.started_at,'ended',cs.ended_at,'branch',b.branch,'path',b.local_path,'bound',live.id IS NOT NULL,'tickets',ARRAY(SELECT id FROM ticket_work t WHERE (t.workspace_id,t.project_id,t.session_id)=(cs.workspace_id,cs.project_id,cs.id) AND state NOT IN ('done','cancelled'))) ORDER BY cs.started_at DESC)
+ 'sessions',coalesce((SELECT json_agg(json_build_object('provider',ai.provider,'profile',ai.profile_label,'session',cs.id,'started',cs.started_at,'ended',cs.ended_at,'branch',b.branch,'path',b.local_path,'bound',live.id IS NOT NULL,'ticket_keys',(SELECT json_object_agg(t.id,n.ticket_key) FROM ticket_work t
+ JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(t.workspace_id,t.project_id,t.id)
+ WHERE (t.workspace_id,t.project_id,t.session_id)=(cs.workspace_id,cs.project_id,cs.id) AND state NOT IN ('done','cancelled')),
+ 'tickets',ARRAY(SELECT id FROM ticket_work t WHERE (t.workspace_id,t.project_id,t.session_id)=(cs.workspace_id,cs.project_id,cs.id) AND state NOT IN ('done','cancelled'))) ORDER BY cs.started_at DESC)
  FROM collaboration_sessions cs LEFT JOIN agent_instances ai ON ai.workspace_id=cs.workspace_id AND ai.actor_id=cs.actor_id
  LEFT JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.id)=(cs.workspace_id,cs.project_id,cs.binding_id)
  LEFT JOIN live_device_sessions live ON (live.workspace_id,live.project_id,live.id)=(cs.workspace_id,cs.project_id,cs.id)

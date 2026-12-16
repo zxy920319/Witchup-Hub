@@ -26,6 +26,8 @@ SELECT workspace_id,(record->>'id')::uuid,record->>'key',record->>'name',record-
        (record->>'created_at')::timestamptz
 FROM legacy_records WHERE collection='projects';
 
+SELECT seed_ticket_numbers();
+
 -- Keep the source card in legacy_records. Project started work onto
 -- visible ancestors without manufacturing an owner decision or closure.
 WITH RECURSIVE cards AS (

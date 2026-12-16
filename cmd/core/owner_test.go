@@ -202,6 +202,9 @@ func TestOwnerSessions(t *testing.T) {
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
 	testWorkspaceDrill(t, schema)
+	// Release reservations only in this disposable downgrade fixture.
+	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
+	must(err)
 	if _, err := provider.DownTo(ctx, 45); err == nil {
 		t.Fatal("lost group delivery")
 	}
@@ -225,6 +228,9 @@ func TestOwnerSessions(t *testing.T) {
 		testParentBackfill(t, ctx, h, b, provider)
 	})
 	t.Run("unified device consent", func(t *testing.T) { testUnified(t, h, a, first.CSRF, call) })
+	// Release reservations only in this disposable downgrade fixture.
+	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
+	must(err)
 	if _, err = provider.DownTo(ctx, 43); err == nil {
 		t.Fatal("lost device consent")
 	}
@@ -370,6 +376,9 @@ func TestOwnerSessions(t *testing.T) {
 				}
 				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title=ANY($2)", projectID, groups)
 				must(err)
+				// Release reservations only in this disposable downgrade fixture.
+				_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
+				must(err)
 				if _, err = provider.DownTo(ctx, 33); err == nil {
 					t.Fatal("lost appearance")
 				}
@@ -392,6 +401,10 @@ func TestOwnerSessions(t *testing.T) {
 		})
 	}
 	t.Run("Tailscale owner", func(t *testing.T) { testTailnetSession(t, h) })
+	if os.Getenv("WITCHUP_TEST_OWNER_BROWSER") != "1" || os.Getenv("WITCHUP_TEST_CALENDAR_BROWSER") != "1" {
+		_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
+		must(err)
+	}
 	_, err = provider.DownTo(ctx, 0)
 	must(err)
 }

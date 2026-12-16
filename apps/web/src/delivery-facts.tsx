@@ -147,7 +147,7 @@ export function DeliveryFacts({
           </small>
           {f.Kind === "link" && (
             <p>
-              v{f.Version} · {f.Ticket}
+              v{f.Version} · {tickets.find((x) => x.ID === f.Ticket)?.Key || f.Subject || f.Ticket}
             </p>
           )}
           {f.Kind === "rollback" && (

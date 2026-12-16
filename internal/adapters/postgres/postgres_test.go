@@ -79,7 +79,9 @@ func TestPostgres(t *testing.T) {
 	check(t, err)
 	verifyLegacy()
 	defer func() {
-		_, err := provider.DownTo(ctx, 0)
+		_, err := db.Exec(ctx, "TRUNCATE ticket_numbers")
+		check(t, err)
+		_, err = provider.DownTo(ctx, 0)
 		check(t, err)
 		var count int
 		check(t, sqlDB.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='actors'").Scan(&count))

@@ -71,6 +71,7 @@ type Activity = {
     branch: string;
     bound: boolean;
     tickets: string[];
+    ticket_keys?: Record<string, string>;
   }[];
   repos: {
     success?: string;
@@ -685,7 +686,7 @@ export function WorkspacePanel({
                                 target="_blank"
                                 rel="noopener"
                               >
-                                {id}
+                                {x.ticket_keys?.[id] || id}
                               </a>
                             ))}
                           </article>
