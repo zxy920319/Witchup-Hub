@@ -547,6 +547,27 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				t.Fatalf("unexpected readback %+v", card)
 			}
 		}
+		t.Run("cancel parent after all descendants are cancelled", func(t *testing.T) {
+			root, child, leaf := uuid.New(), uuid.New(), uuid.New()
+			defer exec("DELETE FROM owner_captures WHERE id=ANY($1)", []uuid.UUID{root, child, leaf})
+			vr := write(root, 0, map[string]any{}, 200)
+			vc := write(child, 0, map[string]any{"Move": true, "Parent": root}, 200)
+			vl := write(leaf, 0, map[string]any{"Move": true, "Parent": child}, 200)
+			cancel := func(id uuid.UUID, version int64, status int) int64 {
+				return write(id, version, map[string]any{"State": "cancelled"}, status)
+			}
+			cancel(root, vr, 409)
+			exec("UPDATE ticket_work SET state='cancelled' WHERE id=$1", child)
+			exec("UPDATE ticket_work SET state='in_progress' WHERE id=$1", leaf)
+			cancel(root, vr, 409)
+			exec("UPDATE ticket_work SET state='todo' WHERE id=ANY($1)", []uuid.UUID{child, leaf})
+			vl = cancel(leaf, vl, 200)
+			vc = cancel(child, vc, 200)
+			vr = cancel(root, vr, 200)
+			read(root, nil, vr, "cancelled", false)
+			read(child, &root, vc, "cancelled", false)
+			read(leaf, &child, vl, "cancelled", false)
+		})
 		t.Run("parent only", func(t *testing.T) {
 			dest, root, leaf := uuid.New(), uuid.New(), uuid.New()
 			defer exec("DELETE FROM owner_captures WHERE id=ANY($1)", []uuid.UUID{dest, root, leaf})
