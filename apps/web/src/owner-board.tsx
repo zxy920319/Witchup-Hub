@@ -3,7 +3,7 @@ import {Inbox} from "./inbox";
 import {ProjectSearch} from "./projects";
 import { TicketSession } from "./ticket-sessions";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
-import {followChanges,type Cursors} from "./live";
+import {useLive} from "./live";
 import { HubIcon } from "./hub-icon";
 import "./owner-board.css";
 import { ResultReviews } from "./result-reviews";
@@ -186,9 +186,10 @@ export function OwnerBoard({
   const [notice, notify] = useState("");
   const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
-  const cursor = useRef<Cursors | undefined>(undefined);
+  const [dragActive, drag] = useState(false);
+  const [updates, background] = useState(0);
   const [revision, reload] = useState(0);
-  const delivery = useDelivery(project, revision, csrf);
+  const delivery = useDelivery(project, revision + updates, csrf);
   const pending = useRef<{
     ID: string;
     Project: string;
@@ -234,7 +235,7 @@ export function OwnerBoard({
     const controller = new AbortController();
     const read = (path: string) =>
       readBoard(path, controller.signal, logout);
-    wait(true);
+    if (!synced || (requested && requested !== project)) wait(true);
     readWarn("");
     (async () => {
       const rows: Project[] = await read("");
@@ -312,7 +313,7 @@ export function OwnerBoard({
         if (!controller.signal.aborted) wait(false);
       });
     return () => controller.abort();
-  }, [requested, offline, revision, csrf]);
+  }, [requested, offline, revision, updates, csrf]);
   function abandon() {
     if (
       !window.confirm(
@@ -600,41 +601,8 @@ export function OwnerBoard({
     priority,
     tag,
   ]);
-  useEffect(() => {
-    if (
-      !project ||
-      offline ||
-      editing ||
-      title ||
-      busy ||
-      loading ||
-      focus ||
-      menu ||
-      moving ||
-      panel ||
-      readError
-    )
-      return;
-    const stop=followChanges(cursor,(old,next)=>{
-      if(old.board!==next.board && !dragging.current)reload(v=>v+1);
-    });
-    const id = setInterval(() => {
-      if (!document.hidden) reload((v) => v + 1);
-    }, 60000);
-    return () => {stop();clearInterval(id)};
-  }, [
-    project,
-    offline,
-    editing,
-    title,
-    busy,
-    loading,
-    focus,
-    menu,
-    moving,
-    panel,
-    readError,
-  ]);
+  useLive("board projects", () => background(v => v + 1),
+    !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline);
 
   const [record, setRecord] = useState<Card | null>(null);
   const [failed, setFailed] = useState(false);
@@ -642,7 +610,7 @@ export function OwnerBoard({
     if (draft || !focus || !project || offline) return;
     const controller = new AbortController();
     setFailed(false);
-    setRecord(null);
+    setRecord(old => old?.ID === focus ? old : null);
     async function readEvidence() {
       const res = await fetch(
         url + "/" + project + "/" + encodeURIComponent(focus),
@@ -657,7 +625,7 @@ export function OwnerBoard({
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, [project, focus, offline, revision]);
+  }, [project, focus, offline, revision, updates]);
   useEffect(() => {
     if (!title) return;
     const guard = (e: BeforeUnloadEvent) => {
@@ -808,7 +776,7 @@ export function OwnerBoard({
   const laneOf = (card: Card) =>
     columns.findIndex((states) => states.includes(card.State));
   function finishDrag() {
-    dragging.current = "";
+    dragging.current = ""; drag(false);
     setDrop("");
   }
   function destinationAt(el: Element | null, y: number) {
@@ -1798,7 +1766,7 @@ export function OwnerBoard({
                                 "拖动移位 · Alt + ↑/↓ 排序",
                               )}
                               onDragStart={(e) => {
-                                dragging.current = c.ID;
+                                drag(true); dragging.current = c.ID;
                                 e.dataTransfer.setData("text/plain", c.Key);
                                 e.dataTransfer.effectAllowed = "move";
                               }}
@@ -1861,7 +1829,7 @@ export function OwnerBoard({
                                   e.currentTarget.setPointerCapture(
                                     e.pointerId,
                                   );
-                                  dragging.current = c.ID;
+                                  drag(true); dragging.current = c.ID;
                                 }}
                                 onPointerMove={(e) => {
                                   if (

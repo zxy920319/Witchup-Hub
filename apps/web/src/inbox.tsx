@@ -156,7 +156,7 @@ export function Inbox({
     void refresh();
   }
   useEffect(() => {
-    let stopped = false,
+    let stopped = false, healthy = false,
       socket: WebSocket | undefined,
       retry = 0,
       delay = 1500;
@@ -169,11 +169,13 @@ export function Inbox({
       );
       socket.onmessage = (e) => {
         if (e.data === "refresh") {
+          healthy = true;
           delay = 1500;
           void refresh();
         }
       };
       socket.onclose = () => {
+        healthy = false;
         if (!stopped) {
           retry = window.setTimeout(connect, delay);
           delay = Math.min(30000, delay * 2);
@@ -198,7 +200,9 @@ export function Inbox({
       open();
     } else resync();
     connect();
-    const timer = setInterval(resync, 30000);
+    const resume = () => { if (!document.hidden) resync() };
+    document.addEventListener("visibilitychange", resume);
+    const timer = setInterval(() => { if (!healthy) resume() }, 30000);
     return () => {
       stopped = true;
       generation.current++;
@@ -206,6 +210,7 @@ export function Inbox({
       window.removeEventListener("witchup-pending", show);
       window.removeEventListener("online", resync);
       navigator.serviceWorker?.removeEventListener?.("message", push);
+      document.removeEventListener("visibilitychange", resume);
       clearInterval(timer);
       clearTimeout(retry);
       socket?.close();

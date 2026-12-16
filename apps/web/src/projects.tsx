@@ -1,3 +1,4 @@
+import {useLive} from "./live";
 import { useState, useEffect } from "react";
 import { HubRail } from "./hub-rail";
 import { WorkspacePanel } from "./workspace-panel";
@@ -131,9 +132,10 @@ export function Projects({
       create?: boolean;
     }>(),
     [template, setTemplate] = useState("");
+  useLive("projects board", () => reload(v => v + 1), !!panel, !offline);
   useEffect(() => {
     const ctrl = new AbortController();
-    load(undefined);
+    if (offline) load(undefined);
     warn(false);
     if (!offline)
       readBoard("/workspace/catalog", ctrl.signal, () => location.reload())

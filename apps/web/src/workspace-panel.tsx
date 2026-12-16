@@ -1,3 +1,4 @@
+import {useLive} from "./live";
 import { HubIcon } from "./hub-icon";
 import { ProjectRecords } from "./project-records";
 import { ProjectCharter } from "./project-charter";
@@ -137,6 +138,32 @@ export function WorkspacePanel({
   const exit = () => {
     if (!busy && discard()) close();
   };
+  const [updates, background] = useState(0);
+  const paused = !!(busy || dirty || note || revision || !p?.row_version);
+  useLive("projects", () => background(v => v + 1), paused);
+  useEffect(() => {
+    if (!updates || paused || !p) return;
+    let active = true;
+    async function reconcile(id: string, doc?: string) {
+      const rows = await read<Project[]>("");
+      const next = rows.find(x => x.id === id);
+      if (!next) throw Error();
+      const documents = await read<Doc[]>("/" + id);
+      const activity = await read<Activity>("/activity/" + id);
+      const detail = doc && documents.some(x => x.id === doc)
+        ? (await read<Doc[]>("/" + id + "/" + doc))[0] : undefined;
+      if (!active) return;
+      list(rows);
+      select(next);
+      show(documents);
+      observe(activity);
+      open(detail);
+    }
+    void reconcile(p.id, d?.id).catch(() => {
+      if (active) warn(t("Project refresh failed", "项目刷新失败"));
+    });
+    return () => { active = false; };
+  }, [updates, paused, p?.id, d?.id]);
   async function load(id: string, doc = "") {
     wait(true);
     warn("");

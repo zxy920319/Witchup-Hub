@@ -49,6 +49,7 @@ var sessionDraftsJS []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	liveTabs         atomic.Int32
 	launches         launchStore
 	messengerRunning atomic.Bool
 	github           *githubapp.App
@@ -346,6 +347,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if messengerRoute(r) {
 			serveMessenger(w, r)
+			return
+		}
+		if boardRead && r.URL.Path == boardPath+"/stream" {
+			s.hubStream(w, r, token)
 			return
 		}
 		if boardRead {

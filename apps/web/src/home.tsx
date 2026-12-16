@@ -1,3 +1,4 @@
+import {useLive} from "./live";
 import { readSession } from "./board-drafts";
 
 import { HubIcon } from "./hub-icon";
@@ -93,6 +94,7 @@ export function Home({
   useEffect(() => {
     persist(project, title, pending);
   }, [project, title, pending, storageKey]);
+  useLive("calendar board projects", () => reload(v => v + 1), busy, !offline);
   useEffect(() => {
     const refresh = () => reload(v => v + 1);
     window.addEventListener("focus", refresh);
@@ -105,7 +107,7 @@ export function Home({
     const error = () => {
       if (!signal.aborted) fail(true);
     };
-    wait(true);
+    if (!revision) wait(true);
     fail(false);
     async function boards() {
       const ids = recent.map(v => v.ticket).filter(id =>
@@ -120,7 +122,7 @@ export function Home({
       set(rows);
     }
     async function calendar() {
-      agenda([]);
+
       const r = await fetch("/app/data/agenda/" + today, {
         signal,
         cache: "no-store",

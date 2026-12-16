@@ -14,7 +14,7 @@ export function VaultTask({ csrf, project, task, title }: TaskProps) {
     [busy, lock] = useState(false),
     [message, say] = useState("");
   const key = useRef("");
-  const list = useVaultRows<Device>("", csrf, open, 4000);
+  const list = useVaultRows<Device>("", csrf, open);
   const devices = list.rows;
   const eligible = devices.filter(
     (d) => d.Project === project && !d.Revoked && d.Online && d.Codex,
