@@ -242,6 +242,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.feed(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/assistant/v1/") {
+		s.assistant(w, r, uuid.Nil)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, remote.Prefix) {
 		s.remote(w, r)
 		return
@@ -294,7 +298,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.login(w, r)
 		return
-	case "POST /owner/consent":
+	case "POST /owner/assistant", "POST /owner/consent":
 	case "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		if !(s.app != nil && messengerRoute(r)) && !appRead && !appWrite && !boardRead && !boardWrite {
@@ -373,6 +377,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if messengerRoute(r) {
 		serveMessenger(w, r)
+		return
+	}
+	if r.URL.Path == "/owner/assistant" {
+		s.assistant(w, r, uuid.MustParse(event.ActorID))
 		return
 	}
 	if boardWrite {
