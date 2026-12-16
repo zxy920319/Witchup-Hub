@@ -122,7 +122,11 @@ func (q *Queries) ControlRun(ctx context.Context, t RemoteContextParams, sid uui
 	default:
 		return "", ErrInvalidCommand
 	}
-	return state, q.recordRunEvent(ctx, t, sid, in, kind, state, previous, target, nil, ack)
+	err = q.recordRunEvent(ctx, t, sid, in, kind, state, previous, target, nil, ack)
+	if err == nil && kind == "resume" {
+		err = q.StartAncestors(ctx, w, p, id)
+	}
+	return state, err
 }
 
 func (q *Queries) handoffRun(ctx context.Context, t RemoteContextParams, sid uuid.UUID, in remote.Request, kind string, recipient uuid.UUID, previous string) error {

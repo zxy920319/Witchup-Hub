@@ -175,6 +175,11 @@ func (q *Queries) ArrangeOwnerCard(ctx context.Context, w, actor uuid.UUID, e Bo
 				return Reply{}, nil, err
 			}
 		}
+		if p.Lane == "in_progress" {
+			if err := q.StartAncestors(ctx, w, e.Project, e.ID); err != nil {
+				return Reply{}, nil, err
+			}
+		}
 	}
 	_, err = q.db.Exec(ctx, `INSERT INTO board_positions(workspace_id,project_id,ticket_id,position)
  SELECT $1,$2,id,ord FROM unnest($3::uuid[]) WITH ORDINALITY t(id,ord)
@@ -260,7 +265,14 @@ func (q *Queries) ownerWarnings(ctx context.Context, w uuid.UUID, e BoardEdit) (
 	warn(archived, "archived")
 	warn(lockedParent, "parent")
 	warn(assigned, "assigned")
-	warn(group && p.Lane != "done", "group")
+	warn(group && p.Lane == "in_progress", "group")
+	if group && p.Lane == "todo" {
+		active, err := q.activeDescendants(ctx, w, e.Project, e.ID)
+		if err != nil {
+			return "", nil, err
+		}
+		warn(active, "active_descendants")
+	}
 	warn(state == "cancelled", "cancelled")
 	warn(state == "done", "reopen")
 	warn(state != "todo" && state != "backlog" && state != "done" && state != "cancelled" && !manual && !(group && state == "in_progress"), "lifecycle")

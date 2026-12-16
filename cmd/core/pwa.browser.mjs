@@ -592,16 +592,44 @@ export async function testApp(browser, origin, password) {
     await page.getByLabel("Task title").fill(subtask);
     await page.getByRole("button", { name: "Save changes" }).click();
     await destination(0).getByText(subtask, { exact: true }).waitFor();
+    const drag = (name, lane) => page.locator(".cards .card")
+      .filter({hasText:name}).dragTo(destination(lane), {targetPosition:{x:12,y:12}});
+    await drag(subtask, 1);
+    await destination(1).getByText(subtask, {exact:true}).waitFor();
     if (alreadyDone) {
-      await page.locator(".cards .card").filter({hasText:subtask}).dragTo(destination(2), {targetPosition:{x:12,y:12}});
+      await drag(subtask, 0);
+      await destination(0).getByText(subtask, {exact:true}).waitFor();
+      await drag(subtask, 2);
       await destination(2).getByText(subtask, { exact:true }).waitFor();
     }
     await page.getByRole("button", { name: /Up one level/ }).click();
+    await destination(1).getByText(title, {exact:true}).waitFor();
+    if (!alreadyDone) {
+      const cancelled = page.waitForEvent("dialog").then(async dialog => {
+        assert.match(dialog.message(), /Subtasks are still in progress/);
+        await dialog.dismiss();
+      });
+      await drag(title, 0);
+      await cancelled;
+      await page.reload();
+      await destination(1).getByText(title, {exact:true}).waitFor();
+      page.once("dialog", async dialog => {
+        assert.match(dialog.message(), /Subtasks are still in progress/);
+        await dialog.accept();
+      });
+    }
+    await drag(title, 0);
+    await destination(0).getByText(title, {exact:true}).waitFor();
+    const childState = await page.evaluate(async ({ project, subtask }) => {
+      const cards = await (await fetch("/app/board/" + project)).json();
+      return cards.find(card => card.Title === subtask)?.State;
+    }, { project: deliveryProject, subtask });
+    assert.equal(childState, alreadyDone ? "done" : "in_progress");
     if (!alreadyDone) page.once("dialog", async dialog => {
       assert.match(dialog.message(), /close 1 open subtask/);
       await dialog.accept();
     });
-    await page.locator(".cards .card").filter({hasText:title}).dragTo(destination(2), {targetPosition:{x:12,y:12}});
+    await drag(title, 2);
     await destination(2).getByText(title, { exact:true }).waitFor();
     await page.reload();
     await destination(2).getByText(title, { exact:true }).waitFor();
@@ -870,8 +898,15 @@ async function responsiveBoard(page, app) {
     Reason:
       i === 4 ? "Evidence submitted" : i === 6 ? "Waiting for connection" : "",
   }));
+  rows[6].Parent = rows[4].ID;
   await page.route(route, (r) => r.fulfill({ json: rows }));
   await page.goto(app + "#board");
+  await page.reload();
+  await page.locator(".queue-row").first().waitFor();
+  await page.locator(".stages button").nth(1).click();
+  await page.locator(".cards .card").filter({hasText:"Reconcile changes"})
+    .getByText("Blocked subtask").waitFor();
+  rows[6].Parent = null;
   await page.reload();
   await page.locator(".queue-row").first().waitFor();
   assert.equal(await page.locator(".queue-row").count(), 2);
