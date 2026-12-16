@@ -1,3 +1,4 @@
+import {useLive} from "./live";
 import { useState, useEffect } from "react";
 import { t } from "./pwa-language";
 type Entry = {
@@ -46,6 +47,7 @@ export function ProjectRecords({
   useEffect(() => {
     load().catch(() => warn(true));
   }, [project]);
+  useLive("projects", () => { void load().catch(() => warn(true)); }, busy);
   async function save() {
     wait(true);
     warn(false);

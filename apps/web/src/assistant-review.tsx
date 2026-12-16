@@ -1,3 +1,4 @@
+import {useLive} from "./live";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { t } from "./pwa-language";
 
@@ -33,11 +34,10 @@ export function AssistantReview({csrf,project,ticket}:{csrf:string;project:strin
    }
  },[api,ticket]);
  useEffect(()=>{
-   let active=true, timer:number;
-   async function poll(){await refresh();if(active)timer=window.setTimeout(poll,3000)}
-   void poll();
-   return ()=>{active=false;sequence.current++;clearTimeout(timer)};
+   void refresh();
+   return ()=>{sequence.current++};
  },[refresh]);
+ useLive("assistant board",()=>void refresh(),busy);
  const current=devices.find(d=>d.deviceId===device);
  function choose(id:string){select(id);sessionStorage.setItem(key,id);setError("")}
  async function submit(action:string,body:object){

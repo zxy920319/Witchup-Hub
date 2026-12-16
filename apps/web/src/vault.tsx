@@ -1,3 +1,4 @@
+import {useLive} from "./live";
 import { useEffect, useState, useRef } from "react";
 import { t } from "./pwa-language";
 export type Device = {
@@ -22,7 +23,7 @@ export async function vaultAPI(path: string, csrf: string, data?: unknown, signa
   if (!res.ok) throw Error(String(res.status));
   return res.json();
 }
-export function useVaultRows<T>(path: string, csrf: string, enabled: boolean, delay: number) {
+export function useVaultRows<T>(path: string, csrf: string, enabled: boolean) {
   const [rows, set] = useState<T[]>([]);
   const [loaded, ready] = useState(false);
   const [lost, offline] = useState(false);
@@ -30,10 +31,8 @@ export function useVaultRows<T>(path: string, csrf: string, enabled: boolean, de
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    let next: number | undefined;
     let request: AbortController | undefined;
     const load = async () => {
-      clearTimeout(next);
       request?.abort();
       const current = new AbortController();
       request = current;
@@ -50,7 +49,6 @@ export function useVaultRows<T>(path: string, csrf: string, enabled: boolean, de
         if (active && request === current) offline(true);
       } finally {
         clearTimeout(timeout);
-        if (active && request === current) next = window.setTimeout(load, delay);
       }
     };
     refresh.current = load;
@@ -58,10 +56,10 @@ export function useVaultRows<T>(path: string, csrf: string, enabled: boolean, de
     return () => {
       active = false;
       refresh.current = () => {};
-      clearTimeout(next);
       request?.abort();
     };
-  }, [path, csrf, enabled, delay]);
+  }, [path, csrf, enabled]);
+  useLive("vault", () => refresh.current(), false, enabled);
   return { rows, set, loaded, lost, retry: () => refresh.current() };
 }
 
@@ -77,7 +75,7 @@ export function DeviceRead({loaded,lost,retry}: {loaded:boolean;lost:boolean;ret
 export function Devices({ csrf, project }: { csrf: string; project: string }) {
   const [open, toggle] = useState(false),
     [error, fail] = useState(false);
-  const list = useVaultRows<Device>("", csrf, open, 4000);
+  const list = useVaultRows<Device>("", csrf, open);
   const { rows: devices, set, retry } = list;
   async function revoke(device: string) {
     fail(false);

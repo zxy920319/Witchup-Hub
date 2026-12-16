@@ -1,3 +1,4 @@
+import {useLive} from "./live";
 import { HubIcon } from "./hub-icon";
 import "../../../cmd/core/session-drafts.js";
 declare global {
@@ -480,6 +481,11 @@ function Calendar() {
   const requestedKey =
     new URLSearchParams(route.split("?")[1]).get("project") || "";
   const projectKey = /^[a-f0-9-]{36}$/i.test(requestedKey) ? requestedKey : "";
+  const [updates, background] = useState(0);
+  const [catalogUpdates, catalogRefresh] = useState(0);
+  const watching = !!(installed && session && !offline && !onBoard);
+  useLive("projects", () => catalogRefresh(v => v + 1), !!edit || busy, watching);
+  useLive("calendar board projects", () => background(v => v + 1), !!edit || busy, watching);
   const [choices, projects] = useState<{ ID: string; Name: string }[]>([]);
   useEffect(() => {
     if (!installed || !session || offline || onBoard) return;
@@ -496,7 +502,7 @@ function Calendar() {
       .then(projects)
       .catch(() => {});
     return () => c.abort();
-  }, [onBoard, session, offline]);
+  }, [onBoard, session, offline, catalogUpdates]);
   useEffect(() => {
     open(null);
   }, [projectKey, onBoard]);
@@ -592,8 +598,7 @@ function Calendar() {
   useEffect(() => {
     if (installed ? !session || offline || onBoard : !token) return;
     const ctrl = new AbortController();
-    setLoaded("");
-    show([]);
+    if (loading) show([]);
     fetch((installed ? "/app/data/" : "/calendar/data?from=") + first, {
       headers: {
         ...auth,
@@ -628,7 +633,7 @@ function Calendar() {
         if (!ctrl.signal.aborted) setLoaded(requestKey);
       });
     return () => ctrl.abort();
-  }, [first, token, reload, session, offline, onBoard, projectKey, route]);
+  }, [first, token, reload, updates, session, offline, onBoard, projectKey, route]);
   async function save(Action: string, Row: Entry, adopt?: Adopt) {
     const round = editorRound.current;
     const submitted = revision.current;

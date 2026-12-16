@@ -51,7 +51,7 @@ function label(state: string) {
   return t(observations[state] ?? state, names[state] ?? state);
 }
 export function History({ task, csrf }: { task: string; csrf: string }) {
-  const {rows:runs,set,lost,retry,loaded} = useVaultRows<Run>("/history/" + task, csrf, true, 3000);
+  const {rows:runs,set,lost,retry,loaded} = useVaultRows<Run>("/history/" + task, csrf, true);
   const [error, fail] = useState(false);
   async function control(id: string, action: string) {
     fail(false);

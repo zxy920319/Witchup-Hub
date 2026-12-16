@@ -162,7 +162,10 @@ try {
         const typed=performance.now();
         assert.equal(calls,1);
         console.log("HOME_BROWSER",count,n,Math.round(loaded-start),Math.round(typed-loaded));
-        await field.fill("");
+        const visible = page.waitForRequest(r => r.url().includes("/app/board/home/"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await visible;
+  await field.fill("");
         await page.unroute(route);
         await page.goto("about:blank");
       }
@@ -185,6 +188,13 @@ try {
     }
     page.setDefaultTimeout(4000);
   }
+  let stream, available = true;
+  let homeReads = 0;
+  page.on("request", r => { if (r.url().includes("/app/board/home/")) homeReads++; });
+  await page.routeWebSocket("**/app/board/stream", ws => {
+    stream = ws;
+    if (available) ws.send("sync");
+  });
   await page.goto("https://fixture.invalid/app/");
   await page.getByText("检查日历同步").waitFor();
   const meeting = page.locator("a.wh-row").filter({hasText:"项目讨论"});
@@ -198,6 +208,14 @@ try {
   await page.locator("dialog[open]").waitFor();
   assert.ok(page.url().includes("project=" + projects[1].ID));
   assert.equal(await page.locator("dialog input").first().inputValue(), "项目讨论");
+  const calendarRead = () => page.waitForRequest(r => r.url().includes("/app/data/") && !r.url().includes("/agenda/"));
+  await page.locator("dialog input").first().fill("未保存日程");
+  stream.send("calendar");
+  await page.clock.runFor(350);
+  assert.equal(await page.locator("dialog input").first().inputValue(), "未保存日程");
+  const calendarUpdate = calendarRead();
+  await page.keyboard.press("Escape");
+  await calendarUpdate;
   emptyDay = true;
   await page.goto("https://fixture.invalid/app/#home");
   await page.getByText("今天暂无日程").waitFor();
@@ -205,6 +223,35 @@ try {
   await page.reload();
   await meeting.waitFor();
   await checkRail();
+  // Count actual projection reads, including the fallback interval, under a virtual clock.
+  await page.clock.runFor(400);
+  const field = page.getByRole("textbox", { name: "新待办" });
+  await field.fill("未提交");
+  const idle = homeReads;
+  stream.send("vault");
+  await page.clock.fastForward(16000);
+  await page.clock.runFor(300);
+  assert.equal(homeReads, idle);
+  available = false;
+  const previous = stream;
+  await previous.close();
+  await page.waitForTimeout(100);
+  const fallback = page.waitForRequest(r => r.url().includes("/app/board/home/"));
+  await page.clock.fastForward(16000);
+  await page.clock.runFor(400);
+  await fallback;
+  assert.notEqual(stream, previous);
+  available = true;
+  const catchup = page.waitForRequest(r => r.url().includes("/app/board/home/"));
+  stream.send("sync");
+  await catchup;
+  const healthy = homeReads;
+  await page.clock.fastForward(16000);
+  await page.clock.runFor(300);
+  assert.equal(homeReads, healthy);
+  assert.equal(await field.inputValue(), "未提交");
+  assert.ok(await field.evaluate(e => e === document.activeElement));
+  await field.fill("");
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 840 });
     assert(
@@ -296,6 +343,21 @@ try {
       .evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(97, 66, 184)",
   );
+  const detail = page.locator("dialog.detail[open]");
+  const task = rows[0][0];
+  const before = {...task};
+  for (const [State, Progress, Summary] of [
+    ["in_progress", "Agent started", ""],
+    ["in_progress", "Agent reported", ""],
+    ["done", "", "Agent finished"],
+  ]) {
+    Object.assign(task, {State, Progress, Summary});
+    stream.send("board");
+    await detail.getByText(Progress || Summary, {exact:true}).waitFor();
+  }
+  Object.assign(task, before);
+  stream.send("board");
+  await detail.getByText("Agent finished").waitFor({state:"detached"});
   await page.locator("dialog.detail[open] .detail-header button").click();
   const quick = page.locator(".capture input");
   await quick.fill("未提交草稿");
@@ -307,7 +369,7 @@ try {
   await quick.fill("");
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.locator(".vault-panel").count(), 0);
-  await vaultPolling(page);
+  await vaultLive(page, () => stream);
   const search = page.locator(".board-toolbar input");
   await search.fill("同步");
   await page.locator(".column[data-active] .card").waitFor();
@@ -367,16 +429,16 @@ try {
   await browser.close();
 }
 
-async function vaultPolling(page) {
+async function vaultLive(page, stream) {
   // Mock only the Vault API. A delayed response deliberately ignores abort.
   await page.evaluate(() => {
     const original = window.fetch;
     const device = {Device:"Fixture Vault",Online:true,Revoked:false,Codex:true};
     const timer = window.setTimeout;
     const fixture = window.vaultFixture = {original, timer, count:0};
-    // Drive the Vault timeout and poll ticks explicitly in this fixture.
+    // Drive the Vault timeout explicitly in this fixture.
     window.setTimeout = (fn, delay, ...args) => {
-      if (delay === 8000 || delay === 4000) {
+      if (delay === 8000) {
         fixture[delay] = () => { void fn(...args); };
         return timer(() => {}, delay);
       }
@@ -432,7 +494,7 @@ async function vaultPolling(page) {
   assert.equal(await page.evaluate(() => window.vaultFixture.post), undefined);
   assert.equal(await revoke.count(), 1);
   assert.equal(await page.evaluate(() => window.vaultFixture.count), 3);
-  await page.evaluate(() => window.vaultFixture[4000]());
+  stream().send("vault");
   await page.waitForFunction(() => window.vaultFixture.count === 4);
   page.once("dialog", dialog => dialog.accept());
   await revoke.click();
@@ -440,7 +502,7 @@ async function vaultPolling(page) {
   assert.deepEqual(await page.evaluate(() => window.vaultFixture.post), {action:"revoke",device:"Fixture Vault"});
   await page.evaluate(() => window.vaultFixture.release());
   await panel.getByText(/已撤销.*本机停止未确认/).waitFor();
-  await page.evaluate(() => window.vaultFixture[4000]());
+  stream().send("vault");
   await page.waitForFunction(() => window.vaultFixture.count === 6);
   await reopen();
   await panel.getByText(/设备刷新失败/).waitFor();

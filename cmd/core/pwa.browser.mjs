@@ -278,6 +278,15 @@ export async function testApp(browser, origin, password) {
   await panel.getByText("Published text").waitFor();
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Parent item", { exact: true }).click();
+  const observer = await context.newPage();
+  observer.setDefaultTimeout(9000);
+  const frames = [];
+  observer.on("websocket", ws => {
+    if (ws.url().endsWith("/app/board/stream"))
+      ws.on("framereceived", ({payload}) => frames.push(payload));
+  });
+  await observer.goto(page.url());
+  await observer.getByText("Add subtask").waitFor();
   await page.getByText("Add subtask").click();
   const prepare = page.getByLabel(/Prepare task for agents/);
   assert.equal((await prepare.boundingBox()).width, 18);
@@ -299,6 +308,9 @@ export async function testApp(browser, origin, password) {
     .selectOption({ label: "Decision record" });
   await page.getByLabel("Due date").fill("2026-12-15");
   await page.getByRole("button", { name: "Save changes" }).click();
+  await observer.locator("dialog[open] .card").filter({hasText:"Nested capture"}).first().waitFor();
+  assert.ok(frames.includes("sync") && frames.includes("board"), JSON.stringify(frames));
+  await observer.close();
   await page.getByText("Nested capture", { exact: true }).click();
   await page.reload();
   await page
