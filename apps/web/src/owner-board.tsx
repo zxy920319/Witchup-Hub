@@ -804,6 +804,15 @@ export function OwnerBoard({
   const settings = useRef<HTMLDialogElement>(null);
   const assistantPanel=useRef<HTMLDialogElement>(null);
   const [assistantOpen,setAssistantOpen]=useState(false);
+  const [pairing,setPairing]=useState("");
+  useEffect(()=>{
+    const request=initial.current.get("assistant");
+    if(!request || !projectName || project!==initial.current.get("project") || !csrf || offline)return;
+    initial.current.delete("assistant");
+    setPairing(request);
+    setAssistantOpen(true);
+    assistantPanel.current?.showModal();
+  },[project,projectName,csrf,offline]);
   const [settingsOpen, showSettings] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const movable = !busy && !loading && !offline && !readError;
@@ -1971,9 +1980,10 @@ export function OwnerBoard({
           }}
         />
       )}
-      <dialog className="settings-dialog" ref={assistantPanel} onClose={()=>setAssistantOpen(false)} aria-label="Assistant">
+      <dialog className="settings-dialog" ref={assistantPanel} onClose={()=>{setAssistantOpen(false);setPairing("")}} aria-label="Assistant">
         <header><h2>{t("Assistant devices","Assistant 设备管理")}</h2><button type="button" onClick={()=>assistantPanel.current?.close()}>{t("Close","关闭")}</button></header>
-        {assistantOpen && <AssistantReview key={project} csrf={csrf} project={project}/>}
+        <strong>{projectName}</strong>
+        {assistantOpen && <AssistantReview key={project} csrf={csrf} project={project} pairing={pairing}/>}
       </dialog>
       <dialog ref={settings}
         className="settings-dialog"

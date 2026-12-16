@@ -6,7 +6,17 @@ type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:stri
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
 
-export function AssistantReview({csrf,project,ticket}:{csrf:string;project:string;ticket?:string}){
+export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;project:string;ticket?:string;pairing?:string}){
+ const [incoming,fingerprint]=(pairing||"").split(".");
+ const [code,setCode]=useState("");
+ useEffect(()=>{
+   if(!/^[a-f0-9-]{36}$/.test(incoming)||!/^[a-f0-9]{64}$/.test(fingerprint))return;
+   const bytes=new TextEncoder().encode([location.origin,project,incoming,fingerprint].join("|"));
+   void crypto.subtle.digest("SHA-256",bytes).then(hash=>{
+     const text=Array.from(new Uint8Array(hash).slice(0,6),n=>n.toString(16).padStart(2,"0")).join("").toUpperCase();
+     setCode(text.match(/.{4}/g)!.join(" "));
+   });
+ },[incoming,fingerprint,project]);
  const key="assistant-device:"+project;
  const [device,select]=useState(()=>sessionStorage.getItem(key)||"");
  const [devices,setDevices]=useState<Device[]>([]);
@@ -64,21 +74,18 @@ export function AssistantReview({csrf,project,ticket}:{csrf:string;project:strin
        void submit("review",{deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:{})});
      }}>{t("Review ticket","审核该 Ticket")}</button>}
    </div>
-   {!ticket && <details open={!devices.length}><summary>{t("Pair or revoke","配对或撤权")}</summary>
-     <p>{t("Verify the device ID and fingerprint from your local pair command.","在 Windows 开始菜单打开 Witchup Assistant - Pair，核对设备 ID 和完整指纹。")}<br/>{project}</p>
-     <form onSubmit={e=>{
-       e.preventDefault();
-       const data=new FormData(e.currentTarget);
-       const deviceId=String(data.get("deviceId")).trim(),fingerprint=String(data.get("fingerprint")).trim();
-       if(confirm([t("Pair this device for ticket reviews? Codex requires separate confirmation.","为本项目配对审核设备？使用 Codex 时还需单独确认。"),project,deviceId,fingerprint].join("\n")))
-         void submit("pair",{deviceId,fingerprint});
-     }}>
-       <input required name="deviceId" placeholder="Device UUID" maxLength={36}/>
-       <input required name="fingerprint" placeholder="SHA-256" pattern="[a-f0-9]{64}"/>
-       <button disabled={busy}>{t("Pair","配对")}</button>
-     </form>
+   {!ticket && <>
+     {pairing && code && !devices.some(d=>d.deviceId===incoming) ?
+       <div className="assistant-pair">
+         <strong>{t("Connect this PC","连接这台电脑")}</strong>
+         <p>{t("Only continue if you opened Assistant on this PC and the codes match.","请确认是你刚刚在这台电脑发起了配对，且两边的短码一致。")}</p>
+         <output>{code}</output>
+         <p>{t("Allows review requests in this project. Sending a ticket to OpenAI requires a separate confirmation.","允许此设备接收本项目的审核请求。每次发送给 OpenAI 前会另行确认。")}</p>
+         <button type="button" disabled={busy} onClick={()=>submit("pair",{deviceId:incoming,fingerprint})}>{t("Codes match, connect","短码一致，确认连接")}</button>
+       </div> :
+       <p>{devices.some(d=>d.deviceId===incoming)?t("Already paired. Start Assistant to go online.","这台电脑已配对。启动 Assistant 即可上线。"):t("On the Windows PC, open Start → Witchup Assistant → Connect Hub. Compare the code in the browser to the code on the PC.","在要连接的电脑上打开「开始 → Witchup Assistant → 连接 Hub」，然后核对两边的短码。")}</p>}
      {current && <button type="button" disabled={busy} onClick={()=>{if(confirm(t("Revoke device?","撤销设备授权？")+" "+device))void submit("revoke",{deviceId:device})}}>{t("Revoke","撤权")}</button>}
-   </details>}
+   </>}
    {error && <p role="alert">{error}</p>}
    {entries.map(e=><details key={e.reviewId}>
      <summary>{e.model} · {e.report?t("Review report","审核报告"):statuses[e.state]||e.state}
