@@ -56,9 +56,9 @@ try {
   await a.getByText('This browser',{exact:false}).waitFor();
   for(const page of [a,b]) {
     await page.locator('#trace-project').selectOption({label:'HOME · Home'});
-    await page.locator('#trace-ticket').selectOption({label:'Trace fixture'});
+    await page.locator('#trace-ticket').selectOption({label:'HOME-001 · Trace fixture'});
     await page.locator('.trace-panel').waitFor();
-    assert.equal(await page.locator('#trace-ticket option:checked').textContent(),'Trace fixture');
+    assert.equal(await page.locator('#trace-ticket option:checked').textContent(),'HOME-001 · Trace fixture');
     assert.equal(await page.locator('.trace-missing').count(),5);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
