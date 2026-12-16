@@ -259,8 +259,20 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	} else if contentOnly {
 		predicate = BoardContentEditable
 	}
-	if (e.Move && !e.moveOnly()) || e.Placement != nil || e.State == "cancelled" || (e.Archived != nil && *e.Archived && !e.archiveOnly()) {
+	if (e.Move && !e.moveOnly()) || e.Placement != nil || (e.Archived != nil && *e.Archived && !e.archiveOnly()) {
 		predicate += ` AND NOT EXISTS(SELECT FROM board_links child WHERE child.workspace_id=w.workspace_id AND child.project_id=w.project_id AND child.parent_ticket_id=w.id)`
+	}
+	if e.State == "cancelled" {
+		// Moving a subtree can leave active work below a cancelled child.
+		// Check the full tree without changing any descendant or its history.
+		predicate += ` AND NOT EXISTS(
+ WITH RECURSIVE descendants(id) AS (
+ SELECT ticket_id FROM board_links WHERE parent_ticket_id=w.id
+ UNION
+ SELECT l.ticket_id FROM board_links l JOIN descendants d ON l.parent_ticket_id=d.id)
+ SELECT FROM descendants d LEFT JOIN ticket_work t
+ ON t.workspace_id=w.workspace_id AND t.project_id=w.project_id AND t.id=d.id
+ WHERE t.state IS DISTINCT FROM 'cancelled')`
 	}
 	if e.State == "todo" {
 		predicate = strings.Replace(predicate, "w.state IN ('todo','backlog')", "(w.state IN ('todo','backlog') OR (w.state='cancelled' AND EXISTS(SELECT FROM edits WHERE ticket_id=w.id AND ticket->>'board_state'='cancelled')))", 1)
