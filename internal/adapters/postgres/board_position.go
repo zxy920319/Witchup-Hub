@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -140,6 +141,7 @@ func (q *Queries) ArrangeOwnerCard(ctx context.Context, w, actor uuid.UUID, e Bo
 		}
 		// Inspect the entire locked subtree before writing any decisions.
 		var warnings []string
+		var reopen *ReopenRequired
 		if len(children) > 0 {
 			warnings = append(warnings, e.ID.String()+":subtasks")
 		}
@@ -155,12 +157,27 @@ func (q *Queries) ArrangeOwnerCard(ctx context.Context, w, actor uuid.UUID, e Bo
 				warnings = append(warnings, m.ID.String()+":"+reason)
 			}
 		}
+		if states[len(states)-1] == "done" && p.Lane != "done" {
+			impact, err := q.lockReopenChain(ctx, w, e, nil)
+			if err != nil {
+				return Reply{}, nil, err
+			}
+			for _, item := range impact.Ancestors {
+				warnings = append(warnings, item.ID.String()+":reopen_ancestor:"+strconv.FormatInt(item.Version, 10))
+			}
+			reopen = impact
+		}
 		sort.Strings(warnings)
 		if !slices.Equal(p.ConfirmedWarnings, warnings) {
 			if len(warnings) == 0 {
 				return Reply{}, nil, pgx.ErrNoRows
 			}
 			return Reply{}, nil, &MoveWarning{Warnings: warnings}
+		}
+		if reopen != nil {
+			if err := q.reopenAncestors(ctx, w, e.Project, reopen); err != nil {
+				return Reply{}, nil, err
+			}
 		}
 		for i, m := range moves {
 			note := strings.TrimSpace(p.Note)

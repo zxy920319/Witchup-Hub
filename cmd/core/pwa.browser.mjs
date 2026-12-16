@@ -637,6 +637,39 @@ export async function testApp(browser, origin, password) {
     await destination(2).getByText(title, { exact:true }).waitFor();
     await page.reload();
     await destination(2).getByText(title, { exact:true }).waitFor();
+    if (alreadyDone) {
+      await destination(2).getByText(title, {exact:true}).click();
+      await page.getByRole("button", {name:"Browse subtasks"}).click();
+      for (const accept of [false, true]) {
+        const warning = page.waitForEvent("dialog").then(async dialog => {
+          assert.match(dialog.message(), /Finished group · .* v[0-9]+ .*Previous acceptance becomes historical/);
+          if (accept) await dialog.accept();
+          else await dialog.dismiss();
+        });
+        await drag(subtask, 0);
+        await warning;
+        await destination(accept ? 0 : 2).getByText(subtask, {exact:true}).waitFor();
+        const states = await page.evaluate(async ({project,title,subtask}) => {
+          const cards = await (await fetch("/app/board/" + project)).json();
+          return [title,subtask].map(name => cards.find(c => c.Title === name).State);
+        }, {project:deliveryProject,title,subtask});
+        assert.deepEqual(states, accept ? ["in_progress","todo"] : ["done","done"]);
+      }
+      await drag(subtask, 2);
+      await destination(2).getByText(subtask, {exact:true}).waitFor();
+      await page.getByRole("button", { name: /Up one level/ }).click();
+      await destination(1).getByText(title, {exact:true}).waitFor();
+      await drag(title, 2);
+      await destination(2).getByText(title, {exact:true}).waitFor();
+      const history = await page.evaluate(async ({project,title}) => {
+        const path = "/app/board/" + project;
+        const cards = await (await fetch(path)).json();
+        const parent = cards.find(c => c.Title === title);
+        const [detail] = await (await fetch(path + "/" + parent.ID)).json();
+        return detail.Activity;
+      }, {project:deliveryProject,title});
+      assert.equal(history.filter(line => line.includes("Owner ·") && line.includes(" · done")).length, 2);
+    }
   }
   // Simulate the conflict response only. The real move follows cancellation.
   await page.route("**/app/board/edit", route => route.fulfill({
