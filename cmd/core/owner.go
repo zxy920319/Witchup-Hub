@@ -301,7 +301,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /owner/assistant", "POST /owner/consent":
 	case "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
-		if !(s.app != nil && messengerRoute(r)) && !appRead && !appWrite && !boardRead && !boardWrite {
+		if !(s.app != nil && (messengerRoute(r) || (r.Method == "GET" && r.URL.Path == messengerPath+"stream"))) && !appRead && !appWrite && !boardRead && !boardWrite {
 			w.WriteHeader(404)
 			return
 		}
@@ -340,6 +340,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
+		if r.URL.Path == messengerPath+"stream" {
+			s.noticeStream(w, r, token)
+			return
+		}
 		if messengerRoute(r) {
 			serveMessenger(w, r)
 			return

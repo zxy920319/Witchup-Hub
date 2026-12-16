@@ -1,13 +1,14 @@
 import { HubIcon } from "./hub-icon";
 import { t } from "./pwa-language";
+import {Inbox} from "./inbox";
 import logo from "./assets/witchup.svg";
 
 export function HubRail({
-  page,
+  page, csrf, attention,
   project,
 }: {
   page: "home" | "calendar" | "projects";
-  project?: string;
+  project?: string; csrf?:string; attention?:(n:number)=>void;
 }) {
   return (
     <div role="navigation" aria-label="Witchup" className="hub-rail">
@@ -28,6 +29,7 @@ export function HubRail({
       >
         <HubIcon name="CalendarDays" />{t("Calendar", "日历")}
       </a>
+      {csrf&&<Inbox csrf={csrf} attention={attention}/>}
       <a className="hub-account" href="/owner/">
         <HubIcon name="CircleUserRound" />{t("Account & sign out", "账户")}
       </a>

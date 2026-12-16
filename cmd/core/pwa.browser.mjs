@@ -28,10 +28,22 @@ export async function testApp(browser, origin, password) {
     await page.locator(".stages button").nth(2).click();
   }
   await page.getByText("Parent item", { exact: true }).waitFor();
+  async function checkDrawer(target){
+    const before=target.url();
+    const bell=target.locator(".notice-bell");
+    await bell.click();
+    await target.locator(".notice-drawer[open]").waitFor();
+    await target.keyboard.press("Escape");
+    await target.locator(".notice-drawer").waitFor({state:"hidden"});
+    assert.equal(target.url(),before);
+    assert.ok(await bell.evaluate(el=>document.activeElement===el));
+  }
   await responsiveBoard(page, app);
+  await checkDrawer(page);
   await page.locator(".mobile-hub a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
   const catalog=page.locator(".library");
   const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
+  await checkDrawer(page);
   await sourceCard.getByRole("button",{name:"Favorite Home"}).click();
   await catalog.getByRole("button",{name:"List",exact:true}).click();
   await page.reload();
@@ -945,6 +957,8 @@ export async function testApp(browser, origin, password) {
   await other.getByText("Open board").click();
   await other.getByText("Confirm shipment", { exact: true }).waitFor();
   await other.getByRole("link", { name: "Calendar", exact: true }).click();
+  await other.getByText("Walking", { exact: true }).waitFor();
+  await checkDrawer(other);
   await other.getByText("Walking", { exact: true }).click();
   await other.getByLabel("Title").fill("Changed");
   await other.getByRole("button", { name: "Save", exact: true }).click();

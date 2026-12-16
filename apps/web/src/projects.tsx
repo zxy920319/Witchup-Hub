@@ -218,7 +218,7 @@ export function Projects({
   const title = t("Projects", "项目");
   return (
     <div className="hub-shell">
-      <HubRail page="projects" />
+      <HubRail page="projects" csrf={offline?undefined:csrf} />
       <main className="library">
         <header>
           <div>

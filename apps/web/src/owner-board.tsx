@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {Inbox} from "./inbox";
 import {ProjectSearch} from "./projects";
 import { TicketSession } from "./ticket-sessions";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
@@ -1245,6 +1246,7 @@ export function OwnerBoard({
             <ProjectSearch session={sessionID} projects={projects} choose={switchProject} disabled={loading||busy||retry||!!title||offline}/>
           </div>
           <div className="actions">
+            {!offline&&<Inbox csrf={csrf}/>}
             <button
               className="change-shortcut"
               disabled={!project || busy || offline || loading || !!title}
@@ -1977,6 +1979,7 @@ export function OwnerBoard({
             {t("Close", "关闭")}
           </button>
         </header>
+        {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("witchup-notice-settings"))}}>{t("Notifications","通知")}</button>}
         {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
       </dialog>
       <dialog

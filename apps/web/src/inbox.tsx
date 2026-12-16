@@ -1,31 +1,492 @@
-import { useState, useEffect, useRef } from "react";
-import { t } from "./pwa-language";
-import { mountCentre } from "./centre.js";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Bell, X, Settings } from "lucide-react";
+import { language, t } from "./pwa-language";
+import { boardRoute } from "./board-route";
+import { Preferences, type Pref } from "./notice-settings";
 import "./centre.css";
-import {followChanges} from "./live";
 
-export function Inbox({csrf}:{csrf:string}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [count, setCount] = useState<number>();
-  const [available, setAvailable] = useState(true);
-  useEffect(() => {
-    const controller = new AbortController();
-    const centre = mountCentre(ref.current!, async (name, body) => {
-      const res = await fetch("/app/messenger/" + name, {
-        signal: controller.signal, cache: "no-store", redirect: "error",
-        ...(body ? {method:"POST", headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body:JSON.stringify(body)} : {})
-      });
-      if (!res.ok) {
-        if (res.status===404 || res.status===503) setAvailable(false);
-        throw Error();
+export type Notice = {
+  id: string;
+  revision: number;
+  source: string;
+  title: string;
+  message: string;
+  type: string;
+  priority: string;
+  updated: number;
+  read: number;
+  acknowledged: number;
+  dismissed: number;
+  state: string;
+  project?: string;
+  ticket?: string;
+  result?: boolean;
+  actions: { id: string; label: string }[];
+  outcome?: string;
+  expires_at: string;
+};
+type Group = Notice & { members: Notice[] };
+export type RequestJSON = (name: string, body?: unknown) => Promise<any>;
+function grouped(items: Notice[]) {
+  const result = new Map<string, Group>();
+  for (const n of items) {
+    const key =
+      n.ticket && n.project && n.type.endsWith(".progress") && !n.actions.length
+        ? JSON.stringify([n.source, n.project, n.ticket])
+        : n.id;
+    const existing = result.get(key);
+    if (existing) existing.members.push(n);
+    else result.set(key, { ...n, members: [n] });
+  }
+  return [...result.values()];
+}
+function pending(n: Notice) {
+  return (
+    !n.acknowledged &&
+    (n.actions.length > 0 ||
+      n.priority === "high" ||
+      /block|approval|decision|acceptance|authorization/.test(n.type))
+  );
+}
+const tabs = [
+  t("All", "全部"),
+  t("Unread", "未读"),
+  t("Needs action", "待处理"),
+  t("History", "历史"),
+];
+export function Inbox({
+  csrf,
+  attention,
+}: {
+  csrf: string;
+  attention?: (n: number) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null),
+    bell = useRef<HTMLButtonElement>(null);
+  const [active, set] = useState<Notice[]>([]),
+    [past, history] = useState<Notice[]>([]),
+    [tab, view] = useState(0),
+    [settings, configure] = useState(false),
+    [error, warn] = useState(""),
+    [busy, wait] = useState(false),
+    [names, projects] = useState<Record<string, string>>({});
+  const [initial, preferences] = useState<Pref>();
+  const generation = useRef(0),
+    popups = useRef(new Map<string, { rev: number; popup: Notification }>());
+  const request: RequestJSON = async (name, body) => {
+    const response = await fetch("/app/messenger/" + name, {
+      method: body ? "POST" : "GET",
+      cache: "no-store",
+      redirect: "error",
+      ...(body
+        ? {
+            headers: {
+              "X-CSRF-Token": csrf,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+          }
+        : {}),
+    });
+    if (!response.ok) throw Error(String(response.status));
+    return response.json();
+  };
+  async function refresh() {
+    const version = ++generation.current;
+    try {
+      const rows = await request("active");
+      if (version !== generation.current) return;
+      if (!Array.isArray(rows)) throw Error();
+      set(rows);
+      attention?.(grouped(rows.filter(pending)).length);
+      warn("");
+      if (dialog.current?.open) {
+        const [archive, available] = await Promise.all([
+          request("history"),
+          fetch("/app/board", { cache: "no-store" }).then((r) => r.json()),
+        ]);
+        if (version !== generation.current) return;
+        history(archive);
+        projects(
+          Object.fromEntries(
+            available.map((p: { ID: string; Name: string }) => [p.ID, p.Name]),
+          ),
+        );
       }
-      return res.json();
-    }, n=>{setAvailable(true); setCount(n);});
-    const stop=followChanges({},(old,next)=>{if(old.notices!==next.notices)void centre.refresh()});
-    return () => { stop(); controller.abort(); centre.destroy(); };
-  },[csrf]);
-  return <details className="wh-inbox" hidden={!available}>
-    <summary>{t("Notifications","通知")}{count ? " · "+count : ""}</summary>
-    <div ref={ref} />
-  </details>;
+      if (globalThis.Notification?.permission === "granted") {
+        const notices: Notice[] = await request("desktop");
+        if (version !== generation.current) return;
+        for (const [id, entry] of popups.current)
+          if (!notices.some((n) => n.id === id && n.revision === entry.rev)) {
+            entry.popup.close();
+            popups.current.delete(id);
+          }
+        for (const n of notices)
+          if (
+            !popups.current.has(n.id) &&
+            Date.parse(n.expires_at) > Date.now()
+          ) {
+            try {
+              const popup = new Notification(n.title, {
+                body: n.message,
+                tag: "witchup_" + n.id,
+              });
+              popups.current.set(n.id, { rev: n.revision, popup });
+            } catch {}
+          }
+      }
+    } catch {
+      if (version !== generation.current) return;
+      set([]);
+      history([]);
+      projects({});
+      preferences(undefined);
+      configure(false);
+      attention?.(0);
+      warn(t("Notifications unavailable. Retry.", "通知暂不可用，请重试。"));
+      for (const entry of popups.current.values()) entry.popup.close();
+      popups.current.clear();
+    }
+  }
+  function open(index = 0) {
+    configure(false);
+    view(index);
+    if (!dialog.current?.open) dialog.current?.showModal();
+    void refresh();
+  }
+  useEffect(() => {
+    let stopped = false,
+      socket: WebSocket | undefined,
+      retry = 0,
+      delay = 1500;
+    const connect = () => {
+      if (stopped || !window.WebSocket) return;
+      socket = new WebSocket(
+        (location.protocol === "https:" ? "wss://" : "ws://") +
+          location.host +
+          "/app/messenger/stream",
+      );
+      socket.onmessage = (e) => {
+        if (e.data === "refresh") {
+          delay = 1500;
+          void refresh();
+        }
+      };
+      socket.onclose = () => {
+        if (!stopped) {
+          retry = window.setTimeout(connect, delay);
+          delay = Math.min(30000, delay * 2);
+        }
+      };
+    };
+    const show = () => open(2);
+    const openSettings = () => {
+      open();
+      void options();
+    };
+    const push = (e: MessageEvent) => {
+      if (e.data === "witchup-inbox") open();
+    };
+    const resync = () => void refresh();
+    window.addEventListener("witchup-notice-settings", openSettings);
+    window.addEventListener("witchup-pending", show);
+    window.addEventListener("online", resync);
+    navigator.serviceWorker?.addEventListener?.("message", push);
+    if (location.hash === "#notifications") {
+      window.history.replaceState(null, "", "#home");
+      open();
+    } else resync();
+    connect();
+    const timer = setInterval(resync, 30000);
+    return () => {
+      stopped = true;
+      generation.current++;
+      window.removeEventListener("witchup-notice-settings", openSettings);
+      window.removeEventListener("witchup-pending", show);
+      window.removeEventListener("online", resync);
+      navigator.serviceWorker?.removeEventListener?.("message", push);
+      clearInterval(timer);
+      clearTimeout(retry);
+      socket?.close();
+      for (const e of popups.current.values()) e.popup.close();
+      popups.current.clear();
+    };
+  }, [csrf]);
+  async function act(rows: Notice[], action: string, choice?: string | number) {
+    wait(true);
+    try {
+      for (const n of rows)
+        await request("state", {
+          id: n.id,
+          revision: n.revision,
+          action,
+          choice,
+        });
+      await refresh();
+    } catch {
+      await refresh();
+      warn(
+        t(
+          "Change unconfirmed. Check the latest state.",
+          "更改未确认，请核对最新状态。",
+        ),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  async function options() {
+    wait(true);
+    try {
+      const prefs = await request("preferences");
+      preferences(prefs);
+      configure(true);
+    } catch {
+      warn(t("Settings unavailable", "无法读取设置"));
+    } finally {
+      wait(false);
+    }
+  }
+  const unread = active.filter((n) => !n.read);
+  const items = grouped(
+    tab === 3
+      ? past
+      : tab === 2
+        ? active.filter(pending)
+        : tab === 1
+          ? unread
+          : active,
+  );
+  const day = (n: Notice) =>
+    n.updated
+      ? new Date(n.updated * 1000).toLocaleDateString(language(), {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        })
+      : t("Earlier", "此前");
+  const count = grouped(unread).length;
+  return (
+    <>
+      <button
+        type="button"
+        ref={bell}
+        className="notice-bell"
+        onClick={() => open()}
+        aria-label={t("Notifications", "通知") + (count ? " · " + count : "")}
+      >
+        <Bell size={19} aria-hidden="true" />
+        {count > 0 && <b>{count}</b>}
+      </button>
+      {createPortal(
+        <dialog
+          className="notice-drawer"
+          ref={dialog}
+          onClose={() => {
+            configure(false);
+            bell.current?.focus();
+          }}
+          aria-label={t("Notifications", "通知")}
+        >
+          <header>
+            <strong>
+              {settings
+                ? t("Settings / Notifications", "设置 / 通知")
+                : t("Notifications", "通知")}
+            </strong>
+            {settings ? (
+              <button
+                onClick={() => {
+                  configure(false);
+                  void refresh();
+                }}
+              >
+                {t("Back", "返回")}
+              </button>
+            ) : (
+              <button
+                aria-label={t("Notification settings", "通知设置")}
+                disabled={busy}
+                onClick={options}
+              >
+                <Settings size={18} />
+              </button>
+            )}
+            <button
+              aria-label={t("Close notifications", "关闭通知")}
+              onClick={() => dialog.current?.close()}
+            >
+              <X size={20} />
+            </button>
+          </header>
+          {error && (
+            <p role="alert">
+              {error}{" "}
+              <button onClick={() => void refresh()}>
+                {t("Retry", "重试")}
+              </button>
+            </p>
+          )}
+          {settings && initial ? (
+            <Preferences
+              initial={initial}
+              request={request}
+              names={names}
+              events={[...new Set([...active, ...past].map((n) => n.type))]}
+              saved={() => void refresh()}
+            />
+          ) : (
+            <>
+              <nav>
+                {tabs.map((name, i) => (
+                  <button
+                    key={i}
+                    aria-pressed={tab === i}
+                    onClick={() => view(i)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </nav>
+              {unread.length > 0 && tab !== 3 && (
+                <button disabled={busy} onClick={() => act(unread, "read")}>
+                  {t("Mark all read", "全部已读")}
+                </button>
+              )}
+              {!items.length && !error && (
+                <p>{t("No notifications here", "暂无通知")}</p>
+              )}
+              {items.map((n, i) => {
+                const link = n.project
+                  ? boardRoute(n.project, { ticket: n.ticket })
+                  : undefined;
+                const fresh = n.members.filter((m) => !m.read);
+                return (
+                  <div key={n.id}>
+                    {(!i || day(n) !== day(items[i - 1])) && <h3>{day(n)}</h3>}
+                    <article data-new={!!fresh.length && tab !== 3}>
+                      <small>
+                        {n.project
+                          ? (names[n.project] || n.project) + " · "
+                          : ""}
+                        {n.source}{" "}
+                        {n.updated &&
+                          new Date(n.updated * 1000).toLocaleTimeString(
+                            language(),
+                            { hour: "2-digit", minute: "2-digit" },
+                          )}
+                      </small>
+                      <h4>
+                        {n.title}{" "}
+                        {n.members.length > 1 && "×" + n.members.length}
+                      </h4>
+                      <p>{n.message}</p>
+                      {n.members.length > 1 && (
+                        <details>
+                          <summary>{t("Previous updates", "此前进展")}</summary>
+                          {n.members.slice(1).map((m) => (
+                            <p key={m.id}>{m.message}</p>
+                          ))}
+                        </details>
+                      )}
+                      {link && (
+                        <a
+                          href={link}
+                          onClick={(e) => {
+                            dialog.current?.close();
+                            if (location.hash.startsWith("#board")) {
+                              e.preventDefault();
+                              location.assign(link);
+                              location.reload();
+                            }
+                          }}
+                        >
+                          {n.result
+                            ? t("View result", "查看成果")
+                            : n.ticket
+                              ? t("Open task", "查看任务")
+                              : t("Open project", "查看项目")}
+                        </a>
+                      )}
+                      {tab === 3 ? (
+                        <small>
+                          {n.dismissed
+                            ? t("Archived", "已归档")
+                            : (
+                                {
+                                  active: t("Active", "有效"),
+                                  resolved: t("Resolved", "已解决"),
+                                  decided: t("Decided", "已决定"),
+                                  cancelled: t("Cancelled", "已取消"),
+                                  expired: t("Expired", "已过期"),
+                                } as Record<string, string>
+                              )[n.state] || n.state}{" "}
+                          {n.outcome &&
+                            ((
+                              {
+                                executed: t("Executed", "已执行"),
+                                rejected: t("Rejected", "已拒绝"),
+                                failed: t("Failed", "失败"),
+                                unknown: t("Unknown", "未知"),
+                                snoozed: t("Snoozed", "稍后提醒"),
+                                ignored: t("Ignored", "已忽略"),
+                              } as Record<string, string>
+                            )[n.outcome] ||
+                              n.outcome)}
+                        </small>
+                      ) : (
+                        <fieldset disabled={busy}>
+                          <button
+                            onClick={() =>
+                              act(
+                                fresh.length ? fresh : n.members,
+                                fresh.length ? "read" : "unread",
+                              )
+                            }
+                          >
+                            {fresh.length
+                              ? t("Mark read", "已读")
+                              : t("Mark unread", "标为未读")}
+                          </button>
+                          <button
+                            onClick={() => act(n.members, "snooze", 15)}
+                            disabled={n.members.some(
+                              (m) =>
+                                Date.parse(m.expires_at) <= Date.now() + 900000,
+                            )}
+                          >
+                            {t("Remind in 15 min", "15 分钟后提醒")}
+                          </button>
+                          <button onClick={() => act(n.members, "dismissed")}>
+                            {t("Archive", "归档")}
+                          </button>
+                          {!n.acknowledged && (
+                            <button
+                              onClick={() => act(n.members, "acknowledged")}
+                            >
+                              {t("Acknowledge", "确认收到")}
+                            </button>
+                          )}
+                          {n.actions.map((a) => (
+                            <button
+                              key={a.id}
+                              onClick={() => act([n], "respond", a.id)}
+                            >
+                              {a.label}
+                            </button>
+                          ))}
+                        </fieldset>
+                      )}
+                    </article>
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </dialog>,
+        document.body,
+      )}
+    </>
+  );
 }
