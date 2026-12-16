@@ -46,8 +46,8 @@ export async function testApp(browser, origin, password) {
   assert.equal(await copy.getByLabel("Primary repository URL").inputValue(),"");
   await copyName.fill("ZZ Library copy");
   await copy.getByLabel("Project key").fill((await page.evaluate(async ()=>(await (await fetch("/app/board/workspace")).json()).find(p=>p.name==="Home").project_key)));
-  await copy.getByText("Save project").click();
-  await copy.getByRole("alert").waitFor();
+  await copy.getByText("This project key is already in use.").waitFor();
+  assert.ok(await copy.getByText("Save project").isDisabled());
   await copy.getByLabel("Project key").fill("ZLIB");
   await copy.getByText("Save project").click();
   await copy.waitFor({state:"hidden"});
