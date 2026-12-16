@@ -21,7 +21,16 @@ node scripts/ticket-key-preview.mjs | psql -X -v ON_ERROR_STOP=1
 
 ## 备份、验证与恢复
 
-1. 按 [Pi 发布说明](../deploy/pi/README.md) 冻结所有写入，重跑预览。使用 [workspace-transfer.sh](../deploy/pi/workspace-transfer.sh) 的 export 在加密存储创建独立备份，记录摘要，用 preview 核对摘要和清单。按 [恢复手册](../deploy/pi/RECOVERY.md) 保留对应版本、配置和文件。
+1. 按 [Pi 发布说明](../deploy/pi/README.md) 冻结所有写入，重跑预览。在加密存储创建独立备份。标准 public schema 使用整库导出，避免单独导出 public 后与空库原有 schema 冲突。在受保护环境指定 PGDATABASE 和全新绝对路径 DUMP。用 [workspace-transfer.sh](../deploy/pi/workspace-transfer.sh) 核对摘要和清单。
+
+   ```sh
+   umask 077
+   test ! -e "$DUMP" && pg_dump --format=custom --no-owner --no-acl -f "$DUMP" "$PGDATABASE"
+   sha256sum "$DUMP"
+   sh deploy/pi/workspace-transfer.sh preview "$DUMP"
+   ```
+
+   按 [恢复手册](../deploy/pi/RECOVERY.md) 保留对应版本、配置和文件。
 2. 先用 import 将可信备份还原到隔离的 witchup_review 数据库，验证历史表行数与摘要。只在已授权的目标环境中执行 `docker compose run --rm --no-deps core migrate`。迁移事务锁定 ticket_work，现有执行、评论、依赖、父子关系和历史快照均不改写。
 3. 下列查询应无结果。将实际编号与预览样例比对，复核原表摘要，再验证按 UUID 与编号查询返回同一任务。后续备份必须包含 ticket_numbers 和 ticket_counters。
 
