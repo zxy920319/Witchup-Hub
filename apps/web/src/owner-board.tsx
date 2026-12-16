@@ -763,6 +763,8 @@ export function OwnerBoard({
 
   const [destination, setDestination] = useState(0);
   const [anchor, setAnchor] = useState("");
+  const settings = useRef<HTMLDialogElement>(null);
+  const [settingsOpen, showSettings] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const movable = !busy && !loading && !offline && !readError;
   const laneOf = (card: Card) =>
@@ -1216,6 +1218,16 @@ export function OwnerBoard({
             </button>
             {menu && (
               <div className="pop">
+                <button
+                  disabled={!project || offline || loading}
+                  onClick={() => {
+                    toggle(false);
+                    showSettings(true);
+                    settings.current?.showModal();
+                  }}
+                >
+                  {t("Settings", "设置")}
+                </button>
                 <small>{t("Project", "项目")}</small>
                 <button
                   disabled={offline || busy || !!title}
@@ -1369,9 +1381,6 @@ export function OwnerBoard({
               <HubIcon name="Plus" /> {t("Add task", "添加任务")}
             </button>
           </div>
-          {project && !offline && (
-            <Devices key={project} csrf={csrf} project={project} />
-          )}
           {offline && (
             <p role="status">
               {t(
@@ -1899,6 +1908,20 @@ export function OwnerBoard({
           }}
         />
       )}
+      <dialog
+        ref={settings}
+        className="settings-dialog"
+        aria-labelledby="board-settings-title"
+        onClose={() => showSettings(false)}
+      >
+        <header>
+          <h2 id="board-settings-title">{t("Settings", "设置")}</h2>
+          <button type="button" onClick={() => settings.current?.close()}>
+            {t("Close", "关闭")}
+          </button>
+        </header>
+        {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
+      </dialog>
       <dialog
         ref={dialog}
         className="move-dialog"

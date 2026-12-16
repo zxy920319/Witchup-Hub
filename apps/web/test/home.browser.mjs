@@ -305,6 +305,7 @@ try {
   );
   await quick.fill("");
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.locator(".vault-panel").count(), 0);
   await vaultPolling(page);
   const search = page.locator(".board-toolbar input");
   await search.fill("同步");
@@ -383,6 +384,7 @@ async function vaultPolling(page) {
     window.fetch = async (path, options) => {
       if (path !== "/app/board/vault") return original(path, options);
       if (options.method === "POST") {
+        fixture.post = JSON.parse(options.body);
         device.Revoked = true;
         return Response.json(true);
       }
@@ -390,6 +392,7 @@ async function vaultPolling(page) {
         case 1:
           return new Promise((_, reject) => options.signal.addEventListener("abort", () => reject(Error("timeout"))));
         case 2: return Response.json([]);
+        case 3: return Response.json([device, {...device, Device:"Spare", Online:false}]);
         case 4:
         case 6:
           return new Promise(resolve => {
@@ -400,7 +403,11 @@ async function vaultPolling(page) {
       }
     };
   });
-  const panel = page.locator(".vault-panel");
+  await page.getByRole("button", {name:"菜单",exact:true}).click();
+  await page.getByRole("button", {name:"设置",exact:true}).click();
+  const settings = page.getByRole("dialog",{name:"设置"});
+  const panel = settings.locator(".vault-panel");
+  await panel.getByText(/设备管理/).waitFor();
   const toggle = panel.locator("summary");
   await toggle.click();
   await panel.getByText("正在读取设备…").waitFor();
@@ -415,13 +422,21 @@ async function vaultPolling(page) {
     await toggle.click();
   };
   await reopen();
-  const revoke = panel.getByRole("button",{name:"撤销 Vault 访问权限"});
+  await panel.getByText(/离线/).waitFor();
+  const revoke = panel.locator("p").filter({hasText:"Fixture Vault"}).getByRole("button",{name:"撤销 Vault 访问权限"});
   await revoke.waitFor();
+  await panel.getByText(/在线/).waitFor();
+  page.once("dialog", dialog => dialog.dismiss());
+  await revoke.click();
+  assert.equal(await page.evaluate(() => window.vaultFixture.post), undefined);
+  assert.equal(await revoke.count(), 1);
+  assert.equal(await page.evaluate(() => window.vaultFixture.count), 3);
   await page.evaluate(() => window.vaultFixture[4000]());
   await page.waitForFunction(() => window.vaultFixture.count === 4);
   page.once("dialog", dialog => dialog.accept());
   await revoke.click();
   await page.waitForFunction(() => window.vaultFixture.count === 5);
+  assert.deepEqual(await page.evaluate(() => window.vaultFixture.post), {action:"revoke",device:"Fixture Vault"});
   await page.evaluate(() => window.vaultFixture.release());
   await panel.getByText(/已撤销.*本机停止未确认/).waitFor();
   await page.evaluate(() => window.vaultFixture[4000]());
@@ -439,4 +454,6 @@ async function vaultPolling(page) {
     window.fetch = window.vaultFixture.original;
     delete window.vaultFixture;
   });
+  await settings.getByRole("button",{name:"关闭"}).click();
+  await panel.waitFor({state:"detached"});
 }

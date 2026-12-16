@@ -15,7 +15,7 @@ The board works without Vault. For local analysis, use the same Windows account 
 
 3. **Already authorized.** Reuse the matching unified device. If multiple devices are available, specify the returned UUID in the JSON field `device`. Never request a pairing code. If the result is `already_configured`, inspect the saved connection with `vault hub_status` and preserve it.
 4. **First consent only.** Only after `consent_required`, and with the owner's intent to authorize, add `"authorize":true` to that same JSON object and repeat the command. Verify the 12-character fingerprint locally and in Hub, then select the intended projects, Vault and the expiry. See [device consent](device-consent.md). Stop on denial. After interrupted redemption check the owner page for an orphaned device before trying again.
-5. Repeat `witchup projects --access`. When `use_device_flag` is true use `witchup --device <device_id> --project <project_id> status`. Otherwise use `witchup --project <project_id> status`. Check the device, project, scopes and expiry. A project grant alone does not establish Vault access. Check `vault hub_status` and **Local devices · Witchup Vault** on the board for the project, online status and last heartbeat. No file dispatch is needed.
+5. Repeat `witchup projects --access`. When `use_device_flag` is true use `witchup --device <device_id> --project <project_id> status`. Otherwise use `witchup --project <project_id> status`. Check the device, project, scopes and expiry. A project grant alone does not establish Vault access. Check `vault hub_status` and **Menu → Settings → Device management** on the board for the project, online status and last heartbeat. No file dispatch is needed.
 
 ### Legacy connections and migration
 

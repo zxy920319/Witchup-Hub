@@ -78,8 +78,8 @@ export function VaultTask({ csrf, project, task, title }: TaskProps) {
       {!eligible.length ? list.loaded && !list.lost && (
         <p>
           {t(
-            "Open Local devices, connect Vault, select this project’s repository and enable Codex.",
-            "请在看板「本地设备」连接 Vault，绑定此项目仓库并启用 Codex。",
+            "Connect Vault, bind this project’s repository and enable Codex in Vault. Check status in the board menu → Settings → Device management.",
+            "请在 Vault 中连接设备、绑定此项目仓库并启用 Codex。在看板菜单 → 设置 → 设备管理查看状态。",
           )}{" "}
           {project}
         </p>
