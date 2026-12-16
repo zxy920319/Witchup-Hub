@@ -88,8 +88,11 @@ type Activity = {
 export function WorkspacePanel({
   project,
   csrf,
-  close,
+  close, seed, created, section,
 }: {
+  section?:string;
+  seed?: Pick<Project,"name"|"description"|"category"|"background"|"dimming"|"default_ticket_type">;
+  created?:(id:string)=>void;
   project: string;
   csrf: string;
   close: () => void;
@@ -140,18 +143,24 @@ export function WorkspacePanel({
     try {
       expose("");
       const rows = await read<Project[]>("");
-      const next = rows.find((x) => x.id === id) || rows[0];
+      const next = id ? rows.find((x) => x.id === id) : seed ? undefined : rows[0];
+      if(id&&!next)throw Error("Unavailable project");
       const data = next ? await read<Doc[]>("/" + next.id) : [];
       observe(next ? await read<Activity>("/activity/" + next.id) : undefined);
       list(rows);
-      select(next);
+      if(seed && !id){
+        select({id:crypto.randomUUID(),name:seed.name,project_key:seed.name?suggestProject(seed.name,rows.map(x=>x.project_key)).key:"",
+          description:seed.description,category:seed.category,background:seed.background,dimming:seed.dimming,
+          default_ticket_type:seed.default_ticket_type,archived:false,row_version:0,
+          repository:{URL:"",Branch:"main",Strategy:"merge",Version:0}});
+      }else select(next);
       show(data);
       open(
         doc && next && data.some((x) => x.id === doc)
           ? (await read<Doc[]>("/" + next.id + "/" + doc))[0]
           : undefined,
       );
-      mark(false);
+      mark(Boolean(seed?.name && !id));
       change("");
       compare(0);
     } catch {
@@ -167,7 +176,13 @@ export function WorkspacePanel({
   }
   useEffect(() => {
     ref.current?.showModal();
-    void load(project);
+    void load(project).then(()=>{
+      if(section) requestAnimationFrame(()=>{
+        const target=ref.current?.querySelector<HTMLElement>('[data-area="'+section+'"]');
+        if(target instanceof HTMLDetailsElement)target.open=true;
+        target?.scrollIntoView({block:"start"});
+      });
+    });
   }, []);
   useEffect(() => {
     if (!dirty) return;
@@ -257,6 +272,7 @@ export function WorkspacePanel({
         return;
       }
       if (!res.ok) throw Error();
+      if (!p.row_version && created) {created(p.id);return;}
       await load(p.id, d?.id);
     } catch {
       warn(
@@ -287,7 +303,7 @@ export function WorkspacePanel({
       }}
     >
       <div className="detail-header">
-        <strong>{t("Projects & documents", "项目与文档")}</strong>
+        <strong data-area="overview">{t("Projects & documents", "项目与文档")}</strong>
         <button disabled={busy} onClick={exit}>
           {t("Close", "关闭")}
         </button>
@@ -448,7 +464,7 @@ export function WorkspacePanel({
                   : t("This key is the ticket prefix.", "项目编号将用作任务编号前缀。"))}
               </small>
               <label>
-                {t("Project name", "项目名称")}
+                <span data-area="settings">{t("Project name", "项目名称")}</span>
                 <input
                   maxLength={200}
                   value={p.name}
@@ -663,7 +679,7 @@ export function WorkspacePanel({
                   </button>
                   {activity && (
                     <>
-                      <details>
+                      <details data-area="activity">
                         <summary>
                           {t("Agents & checkouts", "Agent 与工作区")} ·{" "}
                           {activity.sessions.length}
@@ -857,7 +873,7 @@ export function WorkspacePanel({
                     reports={activity?.reports || []}
                     disabled={p.archived || dirty}
                   />
-                  <h3>Instructions · Specs</h3>
+                  <h3 data-area="docs">Instructions · Specs</h3>
                   {docs.map((doc) => (
                     <button
                       key={doc.id}

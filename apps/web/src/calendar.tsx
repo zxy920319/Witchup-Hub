@@ -397,14 +397,16 @@ function Editor({
   );
 }
 
+import { Projects } from "./projects";
 import { Home } from "./home";
 import { Install, OwnerBoard } from "./owner-board.js";
 
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
   const home = installed && (!route || route === "#home");
+  const catalog=installed && route==="#projects";
   const onBoard =
-    installed && (route === "#board" || route.startsWith("#board?") || home);
+    installed && (route === "#board" || route.startsWith("#board?") || home || catalog);
   useLayoutEffect(() => {
     const page = home ? "home-page" : onBoard ? "board-page" : "calendar-page";
     document.documentElement.classList.add(page);
@@ -797,6 +799,7 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
+  if(session && catalog) return <Projects key={session.current} session={session.current} csrf={session.csrf} offline={offline}/>;
   if (session && home) return <Home key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
   if (session && onBoard)
     return (

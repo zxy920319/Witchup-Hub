@@ -105,6 +105,25 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			}
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Disposition", "attachment; filename="+id.String())
+		} else if path == "/catalog" {
+			// One owner-scoped summary per project. Never expose repository or device credentials.
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.name,t.id),'[]') FROM (
+  SELECT p.id,p.name,p.project_key,p.description,p.category,p.background,p.dimming,p.default_ticket_type,p.archived,
+    (SELECT count(*) FROM ticket_work w WHERE w.workspace_id=p.workspace_id AND w.project_id=p.id AND w.state='in_progress') running,
+    (SELECT count(*) FROM ticket_work w WHERE w.workspace_id=p.workspace_id AND w.project_id=p.id AND
+     (w.state='blocked' OR (w.state NOT IN ('done','cancelled') AND w.due_date<=current_date))) attention,
+    (SELECT count(DISTINCT s.actor_id) FROM executions e JOIN collaboration_sessions s
+     ON (s.workspace_id,s.project_id,s.id)=(e.workspace_id,e.project_id,e.session_id)
+     WHERE e.workspace_id=p.workspace_id AND e.project_id=p.id AND e.state='active') agents,
+    greatest(p.created_at,
+      (SELECT max(published_at) FROM document_revisions WHERE workspace_id=p.workspace_id AND project_id=p.id),
+      (SELECT max(started_at) FROM executions WHERE workspace_id=p.workspace_id AND project_id=p.id),
+      (SELECT max(created_at) FROM context_snapshots WHERE workspace_id=p.workspace_id AND project_id=p.id),
+      (SELECT max(at) FROM owner_board_moves WHERE workspace_id=p.workspace_id AND project_id=p.id),
+      (SELECT max(recorded_at) FROM run_events WHERE workspace_id=p.workspace_id AND project_id=p.id),
+      (SELECT max(recorded_at) FROM remote_progress WHERE workspace_id=p.workspace_id AND project_id=p.id),
+      (SELECT max(recorded_at) FROM execution_results WHERE workspace_id=p.workspace_id AND project_id=p.id)) updated
+  FROM projects p WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 		} else if path == "" {
 			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'Strategy',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 			if err == nil {

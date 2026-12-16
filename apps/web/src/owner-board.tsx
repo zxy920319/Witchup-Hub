@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {ProjectSearch} from "./projects";
 import { TicketSession } from "./ticket-sessions";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
 import {followChanges,type Cursors} from "./live";
@@ -132,6 +133,7 @@ export function OwnerBoard({
   );
   const [synced, sync] = useState(0);
   const [draft, newDraft] = useState<Card | null>(null);
+  const [section, setSection]=useState("");
   const [panel, manage] = useState(initial.current.has("change"));
   const [outline, tree] = useState(initial.current.has("tree"));
   const [dense, compact] = useState(initial.current.has("compact"));
@@ -529,6 +531,19 @@ export function OwnerBoard({
     return card ? card.Key + " · " + card.Title : id;
   }
   const current = draft || byID.get(focus);
+  const trail:Card[]=[];
+  const seen=new Set<string>();
+  for(let node=byID.get(scope);node&&!seen.has(node.ID);node=byID.get(node.Parent||"")){
+    seen.add(node.ID);
+    trail.unshift(node);
+  }
+  function switchProject(id:string){
+    reset();
+    display([]);
+    notify("");
+    select(id);
+    choose(id);
+  }
   useEffect(() => {
     if (project && synced && !loading && !readError && !draft)
       remember(sessionID, project, focus);
@@ -1154,6 +1169,7 @@ export function OwnerBoard({
           </div>
           <nav>
             <a href="#home"><HubIcon name="House" />{t("Home", "首页")}</a>
+            <a href="#projects"><HubIcon name="Layers" />{t("Projects","项目")}</a>
             <p>{t("Project", "项目")}</p>
             <a
               className="selected"
@@ -1178,6 +1194,8 @@ export function OwnerBoard({
               <span className="rail-count">{count}</span>
             </a>
             {calendar}
+            <p>{t("Project tools","项目工具")}</p>
+            {[[t("Overview","概览"),"overview"],["Spec","docs"],["Instructions","docs"],[t("Activity","活动记录"),"activity"],[t("Settings","设置"),"settings"]].map(([label,id])=><button type="button" className="project-shortcut" key={label} disabled={!project||offline||busy||!!title} onClick={()=>{setSection(id);manage(true)}}>{label}</button>)}
           </nav>
         </div>
         <div className="rail-bottom">
@@ -1189,6 +1207,7 @@ export function OwnerBoard({
       </aside>
       <section>
         <nav className="mobile-hub">
+          <a href="#projects">{t("Projects","项目")}</a>
           <a href="#home">{t("Home", "首页")}</a>
           <a
             href="#board"
@@ -1206,18 +1225,12 @@ export function OwnerBoard({
         <div className="topbar">
           <strong className="mobile-brand">{logo("mob")}Witchup</strong>
           <div className="crumb">
-            <span>{t("Personal workspace", "个人工作区")} <HubIcon name="ChevronRight" /></span>
+            <span>{t("Personal workspace", "个人工作区")} <HubIcon name="ChevronRight" /> <a href="#projects">{t("Projects","项目")}</a> <HubIcon name="ChevronRight" /></span>
             <select
               aria-label={t("Project", "项目")}
               value={project}
               disabled={loading || busy || retry || !!title || offline}
-              onChange={(e) => {
-                reset();
-                display([]);
-                notify("");
-                select(e.target.value);
-                choose(e.target.value);
-              }}
+              onChange={(e) => switchProject(e.target.value)}
             >
               {project && !projects.some((p) => p.ID === project) && (
                 <option value={project}>{t("Unavailable", "不可用")}</option>
@@ -1229,6 +1242,7 @@ export function OwnerBoard({
                 </option>
               ))}
             </select>
+            <ProjectSearch session={sessionID} projects={projects} choose={switchProject} disabled={loading||busy||retry||!!title||offline}/>
           </div>
           <div className="actions">
             <button
@@ -1509,6 +1523,12 @@ export function OwnerBoard({
                 )}
               </section>
               <section className="work" id="work">
+                {scope && <nav className="project-path" aria-label={t("Project path","项目路径")}>
+                  <span>{t("Personal workspace","个人工作区")}</span> /
+                  <a href="#projects">{t("Projects","项目")}</a> /
+                  <button aria-current={!scope?"page":undefined} onClick={()=>setScope("")}>{projects.find(p=>p.ID===project)?.Name}</button>
+                  {trail.map(node=><span key={node.ID}> / <button aria-current={node.ID===scope?"page":undefined} onClick={()=>setScope(node.ID)}>{node.Title}</button></span>)}
+                </nav>}
                 {scope && (
                   <button
                     className="scope-up"
@@ -1936,10 +1956,11 @@ export function OwnerBoard({
       </section>
       {panel && (
         <WorkspacePanel
+          section={section}
           csrf={csrf}
           project={project}
           close={() => {
-            manage(false);
+            setSection("");manage(false);
             reload((v) => v + 1);
           }}
         />
