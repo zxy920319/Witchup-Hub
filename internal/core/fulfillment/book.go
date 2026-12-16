@@ -234,13 +234,20 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 		}
 		return nil
 	}
-	if c.Action == "decision" || c.Action == "result" {
+	agent := c.Action == "agent_approve"
+	if agent || c.Action == "decision" || c.Action == "result" {
 		r, ok := b.Releases[c.Release]
 		if !ok {
 			return ErrInvalid
 		}
-		if c.Action == "decision" {
-			if !owner || r.Decision == "approved" || !slices.Contains([]string{"approved", "paused"}, c.Stage) {
+		if agent || c.Action == "decision" {
+			if agent {
+				if owner || c.Stage != "approved" || r.Decision != "pending" || strings.TrimSpace(c.Evidence) == "" ||
+					c.Product != r.Product || c.Version != r.Version || c.Environment != r.Target.Environment || c.Scope != r.Scope ||
+					!slices.Equal(c.Tickets, r.Tickets) || len(r.Tickets) == 0 {
+					return ErrInvalid
+				}
+			} else if !owner || r.Decision == "approved" || !slices.Contains([]string{"approved", "paused"}, c.Stage) {
 				return ErrInvalid
 			}
 			r.Decision = c.Stage
@@ -276,8 +283,8 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 			if !ok || u.Release != c.Release || !u.Target.same(r.Target) || u.Version != r.Version || p.Abandoned || u.Exception == "waive" {
 				return ErrInvalid
 			}
-			if c.Action == "decision" {
-				if u.Step >= len(u.Target.Sequence()) {
+			if agent || c.Action == "decision" {
+				if agent && u.Stage != "pending" || u.Step >= len(u.Target.Sequence()) {
 					return ErrInvalid
 				}
 				u.Stage = r.Decision

@@ -311,7 +311,7 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		}
 		action = "status"
 	case "status", "overview":
-	case "manage", "history", "evidence", "context", "claim", "start", "report", "complete", "block", "resume", "ack", "handoff", "retarget":
+	case "approve-delivery", "manage", "history", "evidence", "context", "claim", "start", "report", "complete", "block", "resume", "ack", "handoff", "retarget":
 		limit := remote.RequestLimit(action)
 		b, err := io.ReadAll(io.LimitReader(stdin, limit+1))
 		if int64(len(b)) > limit {
@@ -324,6 +324,12 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		dec.DisallowUnknownFields()
 		if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Native != "" || in.Project != uuid.Nil {
 			return invalid
+		}
+		if action == "approve-delivery" {
+			if err := approvalRequest(&in); err != nil {
+				return err
+			}
+			action = "manage"
 		}
 	default:
 		return invalid
@@ -399,4 +405,21 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func approvalRequest(in *remote.Request) error {
+	var c struct {
+		Release, Product, Version, Environment, Scope, Evidence string
+		Tickets                                                 []string
+		Action, Stage                                           string
+	}
+	dec := json.NewDecoder(bytes.NewReader(in.Task))
+	dec.DisallowUnknownFields()
+	if in.Key == uuid.Nil || in.Version < 1 || in.Kind != "" || dec.Decode(&c) != nil || c.Action != "" || c.Stage != "" || c.Release == "" || c.Product == "" || c.Version == "" || c.Environment == "" || c.Scope == "" || len(c.Tickets) == 0 || strings.TrimSpace(c.Evidence) == "" {
+		return invalid
+	}
+	c.Action, c.Stage = "agent_approve", "approved"
+	in.Kind = "delivery"
+	in.Task, _ = json.Marshal(c)
+	return nil
 }

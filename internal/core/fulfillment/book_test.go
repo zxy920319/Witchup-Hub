@@ -136,3 +136,38 @@ func TestPartialWaiver(t *testing.T) {
 		t.Fatal("remaining reminders")
 	}
 }
+
+func TestScopedReleaseApproval(t *testing.T) {
+	ids := []string{"A", "B"}
+	approve := Change{Action: "agent_approve", Stage: "approved", Release: "r", Product: "Vault", Environment: "local", Version: "v1", Scope: "desktop", Tickets: ids, Evidence: "explicit project authorization"}
+	fresh := func() *Book {
+		b := new(Book)
+		apply(t, b, Change{Action: "plan", Version: "v1", Targets: map[string]Target{"Vault": {Kind: "desktop", Environment: "local"}}, Tickets: ids}, false)
+		apply(t, b, Change{Action: "request", Tickets: ids, Version: "v1", Product: "Vault", Release: "r", Scope: "desktop"}, false)
+		return b
+	}
+	for _, mutate := range []func(*Change){
+		func(c *Change) { c.Environment = "production" }, func(c *Change) { c.Product = "Hub" },
+		func(c *Change) { c.Stage = "paused" }, func(c *Change) { c.Scope = "publish" },
+		func(c *Change) { c.Tickets = ids[:1] }, func(c *Change) { c.Version = "v2" }, func(c *Change) { c.Evidence = "" },
+	} {
+		c := approve
+		mutate(&c)
+		if fresh().Apply(c, false, time.Now()) == nil {
+			t.Fatal("out of scope", c)
+		}
+	}
+	b := fresh()
+	apply(t, b, Change{Action: "decision", Release: "r", Stage: "paused"}, true)
+	if b.Apply(approve, false, time.Now()) == nil {
+		t.Fatal("overrode pause")
+	}
+	b = fresh()
+	apply(t, b, approve, false)
+	if b.Releases["r"].Decision != "approved" || b.Apply(approve, false, time.Now()) == nil {
+		t.Fatal("bad approval or replay")
+	}
+	for _, stage := range []string{"build", "verify"} {
+		apply(t, b, Change{Action: "result", Release: "r", Stage: "passed", Scope: stage, Included: ids, Evidence: "tested"}, false)
+	}
+}
