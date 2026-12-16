@@ -82,6 +82,9 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 		if err = q.db.QueryRow(ctx, "SELECT session_id,state FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, p, t).Scan(&assigned, &state); err != nil {
 			return Reply{}, nil, err
 		}
+		if c.Action == "agent_approve" && (cmd.SessionID == nil || assigned == nil || *assigned != *cmd.SessionID || state != "in_progress") {
+			return Reply{}, nil, ErrInvalidCommand
+		}
 		if c.Action == "history" && state != "done" {
 			return Reply{}, nil, ErrInvalidCommand
 		}

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/witchup/internal/core/fulfillment"
 	"github.com/zxy920319/witchup/internal/remote"
 	"net/http"
 	"strings"
@@ -346,6 +347,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		if action == "manage" {
 			if in.Kind == "delivery" {
+				var change fulfillment.Change
+				if json.Unmarshal(in.Task, &change) != nil {
+					return db.Reply{}, nil, db.ErrInvalidCommand
+				}
+				if change.Action == "agent_approve" {
+					for _, extra := range []authority.Scope{authority.ProjectManage, authority.ExecutionComplete} {
+						checkOp := op
+						checkOp.Scope = extra
+						if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), checkOp, id.Grant, in.Project, sid); err != nil {
+							return db.Reply{}, nil, err
+						}
+					}
+				}
 				return q.ChangeDelivery(ctx, cmd, in.Version, in.Task)
 			}
 			if in.Kind == "offer_tickets" || in.Kind == "accept_tickets" {

@@ -107,7 +107,15 @@ and Tickets. Show actual changes, target, ticket list and any abandoned
 changes before requesting batch approval. Check matching approvals first.
 Do not release without authorization. Scope expansion needs new approval.
 An owner may pause, waive remaining obligations or defer while permitting
-completion. None authorizes release. Never self-approve. Authorized sessions
+completion. None authorizes release. For explicitly authorized in-scope
+delivery, approve pending batches directly with approve-delivery on the
+existing device and project. Requires project:manage, execution:report and
+execution:complete, all tickets in progress assigned to this session.
+Pass request_id, row_version from delivery_status, task with Release,
+Product, Version, Environment (from Target), Scope, ordered Tickets exactly
+as recorded, plus Evidence of authorization. Never override pause or expand
+scope. Re-read Decision before proceeding. No web click is needed.
+This exception applies only to release approval. Authorized sessions
 can continue with Action=result, Release, Stage, Scope (actual step),
 Included (confirmed ticket IDs) and Evidence. Record failed/unknown with
 Reason and Next. Check the actual version and runtime, including invoking

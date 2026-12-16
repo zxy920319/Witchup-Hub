@@ -35,6 +35,9 @@
 
 ## 用户决定和汇总
 
-用户看板 GET /app/board/{project}/delivery 读取同一份记录。POST /app/board/delivery 受 Owner 会话及 CSRF 保护，传 Project、Request、Revision 和 Change。只有用户可以设置 template、decision（approved 或 paused）、waive 或 defer。两种例外均须提供原因，按产品、版本、目标及 Steps 下标生效，未指定下标覆盖剩余阶段。waive 永久豁免，defer 仅允许先完成，补交前仍提醒并拒绝归档。两者不授予发布权限，不豁免 Git 和其他验收。取消后可登记 abandon，后续发布检查误带。历史状态未知默认不计入，可据可靠记录补录 history，不能替代 Git 核验。
+用户看板 GET /app/board/{project}/delivery 读取同一份记录。POST /app/board/delivery 受 Owner 会话及 CSRF 保护，传 Project、Request、Revision 和 Change。已明确授权的 Agent 可使用独立的 agent_approve 批准待授权交付。只有用户可以设置 template、decision（approved 或 paused）、waive 或 defer。两种例外均须提供原因，按产品、版本、目标及 Steps 下标生效，未指定下标覆盖剩余阶段。waive 永久豁免，defer 仅允许先完成，补交前仍提醒并拒绝归档。两者不授予发布权限，不豁免 Git 和其他验收。取消后可登记 abandon，后续发布检查误带。历史状态未知默认不计入，可据可靠记录补录 history，不能替代 Git 核验。
 
 用户 GET /app/board/delivery-summary 返回本工作区可见且未归档项目中的待交付票 ID，按项目分组、按票去重。已完成及已归档的欠交付票仍在其中。新版首页可复用此接口。
+## 授权范围内自行批准
+
+在原设备与项目下执行 witchup approve-delivery。标准输入为 request_id、row_version 和 task。task 逐项复制 delivery_status 批次的 Release（键）、Product、Version、Scope、Tickets（原顺序）、Target 中的 Environment，另填 Evidence 记录授权依据。CLI 生成独立的 agent_approve 事件，保留真实会话及审计。必须同时具备 project:manage、execution:report、execution:complete，且全部票在该会话执行中。只允许 pending，拒绝暂停、重复、版本冲突及批次不匹配。成功后回读 approved 再报告实际结果。设备授权、豁免和延期规则保持不变。

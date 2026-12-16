@@ -92,3 +92,13 @@ func TestCompleteBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveryApprovalRequest(t *testing.T) {
+	in := remote.Request{Version: 3, Key: uuid.New(), Task: json.RawMessage(`{"Release":"r","Product":"Vault","Version":"v1","Scope":"build","Environment":"local","Tickets":["A"],"Evidence":"authorized"}`)}
+	if approvalRequest(&in) != nil || in.Kind != "delivery" || !strings.Contains(string(in.Task), "agent_approve") {
+		t.Fatal("approval encoding")
+	}
+	if approvalRequest(&in) == nil {
+		t.Fatal("accepted injected action")
+	}
+}
