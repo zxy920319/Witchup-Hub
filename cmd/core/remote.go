@@ -290,7 +290,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Assigned, out.Execution, err = q.CurrentRun(ctx, target, current.RowVersion, sid)
+		out.Assigned, out.Execution, out.ContextChanged, err = q.CurrentRun(ctx, target, current.RowVersion, sid, current.SnapshotID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(409)
 			return

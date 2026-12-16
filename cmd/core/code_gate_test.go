@@ -268,6 +268,23 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 			child.Version = run.Version
 			child.Workspace = nil
 			child.Key = uuid.New()
+			// Removing the grandparent changes context but preserves the running checkout.
+			middleVersion := summary(mid).Version
+			send("manage", planner, remote.Request{Kind: "task", Object: mid, Version: middleVersion, Key: uuid.New(), Task: json.RawMessage(`{"Move":true,"Parent":null}`)}, 200)
+			moved := send("context", planner, remote.Request{Ticket: leaf}, 200)
+			if !moved.ContextChanged || moved.Execution == nil || *moved.Execution != child.Execution {
+				t.Fatal("missing active context change")
+			}
+			send("report", planner, child, 409)
+			child.Snapshot = *moved.Snapshot
+			child.Key = uuid.New()
+			child.Version = send("ack", planner, child, 200).Version
+			if send("context", planner, remote.Request{Ticket: leaf}, 200).ContextChanged {
+				t.Fatal("ack did not clear notice")
+			}
+			child.Key = uuid.New()
+			send("report", planner, child, 200)
+			child.Key = uuid.New()
 			child.Target = "release"
 			send("retarget", planner, child, 400)
 			for _, pair := range [][2]string{{"release", "main"}, {"main", "release"}} {

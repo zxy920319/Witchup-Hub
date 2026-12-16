@@ -547,6 +547,64 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				t.Fatalf("unexpected readback %+v", card)
 			}
 		}
+		t.Run("parent only", func(t *testing.T) {
+			dest, root, leaf := uuid.New(), uuid.New(), uuid.New()
+			defer exec("DELETE FROM owner_captures WHERE id=ANY($1)", []uuid.UUID{dest, root, leaf})
+			vd := write(dest, 0, map[string]any{}, 200)
+			vr := write(root, 0, map[string]any{}, 200)
+			vl := write(leaf, 0, map[string]any{"Move": true, "Parent": root}, 200)
+			move := func(id uuid.UUID, version int64, parent *uuid.UUID) remote.Request {
+				raw, err := json.Marshal(map[string]any{"Move": true, "Parent": parent})
+				must(err)
+				return remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: version, Task: raw}
+			}
+			send("manage", token, move(root, vr, &leaf), 409)
+			for _, state := range []string{"backlog", "in_progress", "blocked", "done", "cancelled", "todo"} {
+				exec("UPDATE ticket_work SET state=$2 WHERE id=$1", root, state)
+				req := move(root, vr, &dest)
+				send("manage", reader, req, 403)
+				vr = send("manage", token, req, 200).Version
+				send("manage", token, req, 200)
+				req.Key = uuid.New()
+				send("manage", token, req, 409)
+				read(root, &dest, vr, state, false)
+				read(leaf, &root, vl, "todo", false)
+				vr = send("manage", token, move(root, vr, nil), 200).Version
+				read(root, nil, vr, state, false)
+			}
+			exec("UPDATE ticket_work SET state='done' WHERE id=$1", dest)
+			req := move(root, vr, &dest)
+			var preview db.ReopenRequired
+			must(json.Unmarshal(send("manage", token, req, 409).Context, &preview))
+			if preview.Preview == "" || len(preview.Ancestors) != 1 || preview.Ancestors[0].ID != dest {
+				t.Fatal("missing move impact")
+			}
+			read(root, nil, vr, "todo", false)
+			read(dest, nil, vd, "done", false)
+			req.Task, _ = json.Marshal(map[string]any{"Move": true, "Parent": dest, "Reopen": map[uuid.UUID]int64{dest: vd}})
+			send("manage", token, req, 409)
+			req.Source, req.Summary = preview.Preview, "Confirmed move and reopening"
+			vr = send("manage", token, req, 200).Version
+			read(dest, nil, vd+1, "in_progress", false)
+			read(root, &dest, vr, "todo", false)
+		})
+		t.Run("last child leaves accepted group", func(t *testing.T) {
+			group, child, dependent := uuid.New(), uuid.New(), uuid.New()
+			defer exec("DELETE FROM owner_captures WHERE id=ANY($1)", []uuid.UUID{group, child, dependent})
+			write(group, 0, map[string]any{"Plan": map[string]any{"Type": "general"}}, 200)
+			version := write(child, 0, map[string]any{"Move": true, "Parent": group, "State": "cancelled"}, 200)
+			current := send("context", token, remote.Request{Ticket: group}, 200)
+			send("complete", token, remote.Request{Ticket: group, Key: uuid.New(), Version: current.Version, Snapshot: *current.Snapshot, Summary: "accepted group"}, 200)
+			write(dependent, 0, map[string]any{"Description": "dependent", "Plan": map[string]any{"Type": "general", "Prepared": true, "Criteria": []string{"ok"}, "Dependencies": []uuid.UUID{group}}}, 200)
+			before := send("context", token, remote.Request{Ticket: dependent}, 200)
+			send("manage", token, remote.Request{Kind: "task", Object: child, Version: version, Key: uuid.New(), Task: json.RawMessage(`{"Move":true,"Parent":null}`)}, 200)
+			after := send("context", token, remote.Request{Ticket: dependent}, 200)
+			var req db.Requirements
+			must(json.Unmarshal(after.Context, &req))
+			if req.Ready == nil || !*req.Ready || *before.Snapshot != *after.Snapshot {
+				t.Fatal("lost accepted group proof")
+			}
+		})
 		t.Run("combined wait cycles", func(t *testing.T) {
 			x, y, i, j := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 			defer exec("DELETE FROM owner_captures WHERE id=ANY($1)", []uuid.UUID{x, y, i, j})
@@ -782,8 +840,18 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			check(k == "verified")
 			testMove(id, k == "defect")
 		}
+		// Consecutive moves of a completed group retain its dependency proof.
+		dest := uuid.New()
+		defer exec("DELETE FROM owner_captures WHERE id=$1", dest)
+		send("manage", token, remote.Request{Kind: "task", Object: dest, Key: uuid.New(), Task: json.RawMessage(`{"Title":"Destination","Tags":[]}`)}, 200)
+		for _, target := range []*uuid.UUID{&dest, nil} {
+			current := send("context", token, remote.Request{Ticket: parent}, 200)
+			raw, _ := json.Marshal(map[string]any{"Move": true, "Parent": target})
+			send("manage", token, remote.Request{Kind: "task", Object: parent, Version: current.Version, Key: uuid.New(), Task: raw}, 200)
+			check(true)
+		}
 		old := check(true)
-		forged, err := json.Marshal(db.BoardEdit{Title: "No self approval", Tags: []string{}, Parent: &parent, Move: true, Reopen: map[uuid.UUID]int64{parent: 2}})
+		forged, err := json.Marshal(db.BoardEdit{Title: "No self approval", Tags: []string{}, Parent: &parent, Move: true, Reopen: map[uuid.UUID]int64{parent: send("context", token, remote.Request{Ticket: parent}, 200).Version}})
 		must(err)
 		child := uuid.New()
 		request := remote.Request{Kind: "task", Object: child, Key: uuid.New(), Task: forged}
@@ -973,6 +1041,20 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if *changed.Snapshot == req.Snapshot || !bytes.Contains(changed.Context, []byte("changed")) {
 			t.Fatal("stale")
 		}
+		dest := uuid.New()
+		defer exec("DELETE FROM owner_captures WHERE id=$1", dest)
+		send("manage", token, remote.Request{Kind: "task", Object: dest, Key: uuid.New(), Task: json.RawMessage(`{"Title":"New ancestor","Tags":[]}`)}, 200)
+		for _, moving := range []uuid.UUID{parent, id} {
+			before := send("context", token, remote.Request{Ticket: id}, 200)
+			source := send("context", token, remote.Request{Ticket: moving}, 200)
+			raw, _ := json.Marshal(map[string]any{"Move": true, "Parent": dest})
+			send("manage", token, remote.Request{Kind: "task", Object: moving, Version: source.Version, Key: uuid.New(), Task: raw}, 200)
+			after := send("context", token, remote.Request{Ticket: id}, 200)
+			if after.State != "in_progress" || !after.ContextChanged || !after.Assigned || after.Execution == nil || *after.Execution != *before.Execution || *after.Snapshot == *before.Snapshot || !bytes.Contains(after.Context, []byte(dest.String())) || !bytes.Contains(after.Context, []byte("Large")) {
+				t.Fatal("lost execution, content or lineage")
+			}
+		}
+
 	})
 	var passed, total int
 	must(h.store.Pool.QueryRow(ctx, `SELECT count(ac->>'evidence'),count(*) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(criteria) ac WHERE st.ticket_id=$1`, next).Scan(&passed, &total))

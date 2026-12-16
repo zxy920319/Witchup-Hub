@@ -56,7 +56,7 @@ export type Card = {
   Commit: string;
   Progress: string;
 };
-export function confirmReopen(cards: Card[], parent?: string | null) {
+export function confirmReopen(cards: Card[], parent?: string | null, moving = false) {
   const versions: Record<string, number> = {};
   const names: string[] = [];
   const seen = new Set<string>();
@@ -72,7 +72,10 @@ export function confirmReopen(cards: Card[], parent?: string | null) {
     parent = card.Parent;
   }
   if (!names.length) return undefined;
-  const message = t(
+  const message = moving ? t(
+    "Moving this subtree reopens the following completed tasks. Their previous acceptance becomes historical. Continue?",
+    "移动此任务及其子任务会将以下已完成任务恢复为进行中。原验收将失效，历史记录保留。继续吗？",
+  ) : t(
     "Adding this task reopens the following completed tasks. Their previous acceptance becomes historical. Continue?",
     "新增任务会将以下已完成任务恢复为进行中。原验收将失效，历史记录保留。继续吗？",
   );

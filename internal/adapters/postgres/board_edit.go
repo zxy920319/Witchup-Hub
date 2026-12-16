@@ -35,11 +35,14 @@ const BoardLinks = `SELECT workspace_id,project_id,ticket_id,parent_ticket_id FR
  UNION ALL SELECT $1::uuid,$2::uuid,ticket_id,(ticket->>'board_parent')::uuid FROM edits WHERE ticket->>'board_parent' IS NOT NULL`
 const BoardView = `WITH edits AS (` + BoardEdits + `), board_links AS (` + BoardLinks + `) `
 
-// BoardEditable controls structural operations, including transfers.
+// BoardEditable controls combined edits and transfers. Parent-only moves use a separate guard.
 // Content revisions do not move, assign, reopen or finish a ticket.
 // BoardStateVersion follows content-only revisions back to the manual event.
 // Use w.row_version for optimistic concurrency and acceptance decisions.
 const BoardStateVersion = `coalesce((SELECT (ev.ticket->>'board_state_version')::bigint FROM edits ev WHERE ev.ticket_id=w.id AND (ev.ticket->>'board_row_version')::bigint=w.row_version),w.row_version)`
+
+// Preserve immutable group evidence across pure moves.
+const BoardResultVersion = `coalesce((SELECT (ev.ticket->>'board_result_version')::bigint FROM edits ev WHERE ev.ticket_id=w.id AND (ev.ticket->>'board_row_version')::bigint=w.row_version),w.row_version)`
 
 const BoardContentEditable = "(r.source_id IS NOT NULL OR c.id IS NOT NULL)"
 
@@ -94,7 +97,17 @@ type BoardEdit struct {
 	Due                          *string    `json:",omitempty"`
 }
 
+// Parent-only requests must not carry content or lifecycle changes.
+func (e BoardEdit) moveOnly() bool {
+	return e.Move && !e.Create && e.Placement == nil && e.Plan == nil && e.Archived == nil && e.Rank == nil && e.Due == nil &&
+		e.State == "" && e.Title == "" && e.Description == "" && e.Priority == "" && e.Tags == nil
+}
+
 func (e BoardEdit) Valid() bool {
+	if e.moveOnly() {
+		return e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 &&
+			((e.Parent == nil && len(e.Reopen) == 0) || (e.Parent != nil && *e.Parent != uuid.Nil && *e.Parent != e.ID))
+	}
 	if p := e.Placement; p != nil && (p.Lane != "" || p.SourceLane != "") {
 		return validLane(p.Lane) && validLane(p.SourceLane) && e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 && !e.Create && !e.Move && e.Archived == nil && e.Plan == nil && e.Parent == nil && e.Rank == nil && e.State == "" && e.Due == nil && e.Title == "" && e.Description == "" && e.Priority == "" && len(e.Tags) == 0
 	}
@@ -140,6 +153,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	if e.Placement != nil && (e.Placement.Lane != "" || e.Placement.SourceLane != "") {
 		return Reply{}, nil, ErrInvalidCommand
 	}
+	var previousParent *uuid.UUID
 	var imported bool
 	var captureType string
 	{
@@ -147,7 +161,18 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		if err := q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", w, e.Project).Scan(&locked); err != nil {
 			return Reply{}, nil, err
 		}
-		if e.Move && !e.Create {
+		if e.moveOnly() {
+			// An unchanged parent must never trigger a reopen.
+			err := q.db.QueryRow(ctx, BoardView+`SELECT t.id,l.parent_ticket_id FROM ticket_work t
+ LEFT JOIN board_links l ON l.ticket_id=t.id
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$4
+ AND l.parent_ticket_id IS DISTINCT FROM $5::uuid
+ AND NOT EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_archive'='true')
+ FOR UPDATE OF t`, w, e.Project, e.ID, e.Version, e.Parent).Scan(&locked, &previousParent)
+			if err != nil {
+				return Reply{}, nil, err
+			}
+		} else if e.Move && !e.Create {
 			var fixed bool
 			if err := q.db.QueryRow(ctx, BoardView+`SELECT EXISTS(SELECT FROM board_links l JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(l.workspace_id,l.project_id,l.parent_ticket_id) WHERE l.ticket_id=$3 AND (t.session_id IS NOT NULL OR t.state IN ('done','cancelled')))`, w, e.Project, e.ID).Scan(&fixed); err != nil {
 				return Reply{}, nil, err
@@ -157,7 +182,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 			}
 		}
 		if e.Parent != nil {
-			if e.Create && e.State != "cancelled" && (e.Archived == nil || !*e.Archived) {
+			if e.moveOnly() || e.Create && e.State != "cancelled" && (e.Archived == nil || !*e.Archived) {
 				// Lock the entire chain, including still-open ancestors, before comparing.
 				rows, err := q.db.Query(ctx, BoardView+`, chain AS (WITH RECURSIVE a(id) AS (
  SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links JOIN a ON ticket_id=a.id)
@@ -179,6 +204,10 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 					if err := rows.Scan(&item.ID, &item.Version, &state, &item.Title); err != nil {
 						rows.Close()
 						return Reply{}, nil, err
+					}
+					if item.ID == e.ID {
+						rows.Close()
+						return Reply{}, nil, pgx.ErrNoRows
 					}
 					if state == "done" {
 						impact.Ancestors = append(impact.Ancestors, item)
@@ -217,10 +246,12 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	}
 	contentOnly := !e.Create && !e.Move && e.Placement == nil && e.State == "" && e.Archived == nil && e.Rank == nil
 	predicate := BoardEditable
-	if contentOnly {
+	if e.moveOnly() {
+		predicate = BoardContentEditable + " AND NOT coalesce((r.record->>'archived')::boolean,false)"
+	} else if contentOnly {
 		predicate = BoardContentEditable
 	}
-	if e.Move || e.Placement != nil || e.State == "cancelled" || (e.Archived != nil && *e.Archived) {
+	if (e.Move && !e.moveOnly()) || e.Placement != nil || e.State == "cancelled" || (e.Archived != nil && *e.Archived) {
 		predicate += ` AND NOT EXISTS(SELECT FROM board_links child WHERE child.workspace_id=w.workspace_id AND child.project_id=w.project_id AND child.parent_ticket_id=w.id)`
 	}
 	if e.State == "todo" {
@@ -439,11 +470,15 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		ticket["board_state"], _ = json.Marshal(e.State)
 	}
 
-	definition["description"], _ = json.Marshal(e.Description)
-	ticket["definition"], _ = json.Marshal(definition)
-	ticket["title"], _ = json.Marshal(strings.TrimSpace(e.Title))
-	ticket["priority"], _ = json.Marshal(e.Priority)
-	ticket["tags"], _ = json.Marshal(e.Tags)
+	if !e.moveOnly() {
+		definition["description"], _ = json.Marshal(e.Description)
+		ticket["definition"], _ = json.Marshal(definition)
+		ticket["title"], _ = json.Marshal(strings.TrimSpace(e.Title))
+		ticket["priority"], _ = json.Marshal(e.Priority)
+		ticket["tags"], _ = json.Marshal(e.Tags)
+	} else if ticket["title"] == nil {
+		ticket["title"], _ = json.Marshal(previousTitle)
+	}
 	ticket["task_version"], _ = json.Marshal(version + 1)
 	before := map[string]any{}
 	if err = json.Unmarshal(base["ticket"], &before); err != nil {
@@ -454,10 +489,20 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	}
 	// Keep the version of the last lifecycle event across consecutive edits.
 	origin := e.Version
-	if contentOnly {
+	if contentOnly || e.moveOnly() {
 		var row, prior int64
 		if json.Unmarshal(ticket["board_row_version"], &row) == nil && row == e.Version && json.Unmarshal(ticket["board_state_version"], &prior) == nil && prior > 0 {
 			origin = prior
+		}
+		// Only consecutive pure moves preserve a completed group's decision.
+		if e.moveOnly() && state == "done" {
+			var result int64
+			if row != e.Version || json.Unmarshal(ticket["board_result_version"], &result) != nil || result <= 0 {
+				result = e.Version
+			}
+			ticket["board_result_version"], _ = json.Marshal(result)
+		} else {
+			delete(ticket, "board_result_version")
 		}
 		ticket["board_row_version"], _ = json.Marshal(e.Version + 1)
 		ticket["board_state_version"], _ = json.Marshal(origin)
@@ -474,7 +519,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		}
 	}
 	for k, v := range after {
-		if k == "board_row_version" || k == "board_state_version" || k == "task_version" {
+		if k == "board_result_version" || k == "board_row_version" || k == "board_state_version" || k == "task_version" {
 			continue
 		}
 		if k == "definition" {
@@ -497,11 +542,16 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	if e.Due != nil {
 		nextDue = *e.Due
 	}
-	base["edit_record"], _ = json.Marshal(map[string]any{
+	record := map[string]any{
 		"from": e.Version, "to": e.Version + 1, "state": state, "fields": changed,
 		"previous_due": priorDue, "due": nextDue, "previous_title": before["title"],
 		"previous_snapshot": current.SnapshotID,
-	})
+	}
+	if e.moveOnly() {
+		record["previous_parent"], record["parent"] = previousParent, e.Parent
+		record["fields"] = []string{"board_parent"}
+	}
+	base["edit_record"], _ = json.Marshal(record)
 	raw, err := json.Marshal(base)
 	if err == nil && len(raw) > snapshotBudget {
 		var reduced string
