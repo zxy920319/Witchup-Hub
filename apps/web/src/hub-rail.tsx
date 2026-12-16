@@ -6,7 +6,7 @@ export function HubRail({
   page,
   project,
 }: {
-  page: "home" | "calendar";
+  page: "home" | "calendar" | "projects";
   project?: string;
 }) {
   return (
@@ -18,6 +18,7 @@ export function HubRail({
       <a href="#home" aria-current={page === "home" ? "page" : undefined}>
         <HubIcon name="House" />{t("Home", "首页")}
       </a>
+      <a href="#projects" aria-current={page==="projects"?"page":undefined}><HubIcon name="Layers" />{t("Projects","项目")}</a>
       <a href={project ? "#board?project=" + project : "#board"}>
         <HubIcon name="Columns3" />{t("Board", "看板")}
       </a>

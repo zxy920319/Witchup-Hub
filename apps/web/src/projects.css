@@ -1,0 +1,217 @@
+.library {
+  width: 100%;
+  max-width: 1460px;
+  margin: auto;
+  padding: clamp(16px, 4vw, 54px);
+  align-self: start;
+  margin-top: 0;
+}
+.library header,
+.project-cover,
+.project-tools,
+.project-links,
+.project-stats,
+.project-path {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.library header {
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+.library h1,
+.library h3 {
+  margin: 0;
+  letter-spacing: -0.03em;
+}
+.library h2 {
+  font-size: 17px;
+  margin: 26px 0 12px;
+}
+.library small {
+  color: #655e72;
+}
+.library a,
+.project-path a {
+  color: inherit;
+  text-decoration: none;
+}
+.library a:hover,
+.project-path a:hover {
+  text-decoration: underline;
+}
+.library button,
+.library select,
+.library input,
+.project-links a,
+.project-search input,
+.project-search button,
+.project-path button {
+  border: 1px solid #dedbe7;
+  background: white;
+  color: #413758;
+  border-radius: 9px;
+  font: inherit;
+  max-width: 100%;
+  padding: 8px 11px;
+}
+.library button,
+.library summary,
+.project-search summary,
+.project-path button {
+  cursor: pointer;
+}
+.library button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.library button:hover,
+.library button[aria-pressed="true"],
+.project-links a:hover {
+  background: #eee7fb;
+}
+.library button.new-project {
+  background: #60439b;
+  color: white;
+  padding: 11px 18px;
+  font-weight: 650;
+}
+.library input[type="search"] {
+  flex: 1;
+  min-width: min(100%, 210px);
+}
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 18px;
+}
+.project-grid article {
+  min-width: 0;
+  background: white;
+  overflow: hidden;
+  border: 1px solid #e4dfea;
+  border-radius: 16px;
+  box-shadow: 0 3px 12px #36266308;
+}
+.project-cover {
+  background-size: cover;
+  background-position: center;
+  background-image: linear-gradient(
+    115deg,
+    #25134242,
+    transparent 65%,
+    #ffffff36
+  );
+  padding: 16px;
+  color: white;
+  min-height: 84px;
+}
+.project-cover.forest {
+  background-image: linear-gradient(110deg, #124b40aa, #4b876977);
+}
+.project-cover.dusk {
+  background-image: linear-gradient(110deg, #582b65aa, #e6957577);
+}
+.project-cover.mist {
+  background-image: linear-gradient(110deg, #2c546caa, #b7d5e577);
+}
+.project-cover span,
+.project-cover small {
+  color: white;
+  background: #21193388;
+  border-radius: 9px;
+  padding: 6px 9px;
+  font-weight: bold;
+}
+.project-cover button {
+  margin-left: auto;
+  font-size: 20px;
+  line-height: 1;
+}
+.project-info {
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.project-info p {
+  margin: 6px 0 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+.project-stats,
+.project-info .project-tools,
+.library summary {
+  font-size: 13px;
+  margin: 10px 0;
+}
+.project-stats span {
+  background: #f3f0fa;
+  padding: 4px 7px;
+  border-radius: 6px;
+}
+.project-info input[type="color"] {
+  height: 32px;
+  padding: 2px;
+  vertical-align: middle;
+}
+.project-grid.as-list {
+  grid-template-columns: 1fr;
+}
+.as-list article {
+  display: grid;
+  grid-template-columns: minmax(90px, 18%) minmax(0, 1fr);
+}
+.as-list .project-cover {
+  align-content: center;
+  padding: 8px;
+}
+.library section.project-tools {
+  margin: 32px 0;
+}
+.project-search {
+  position: relative;
+}
+.project-search summary {
+  font: bold 22px system-ui;
+  list-style: none;
+  padding: 4px;
+}
+.project-search > div {
+  display: grid;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(78vw, 295px);
+  max-height: 55vh;
+  overflow: auto;
+  background: white;
+  padding: 14px;
+  z-index: 30;
+  box-shadow: 0 8px 32px #24163833;
+  border-radius: 12px;
+  gap: 6px;
+}
+.project-search input,
+.project-search button {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.project-path {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  padding: 8px 0;
+}
+.project-path button {
+  padding: 4px 7px;
+}
+.project-path [aria-current] {
+  font-weight: 700;
+}
+
+.board-page .rail .project-shortcut{display:block;color:inherit;background:transparent;border:0;text-align:left;width:100%;padding:7px 12px;font:inherit;cursor:pointer;border-radius:8px}
+.board-page .rail .project-shortcut:hover{background:#453260}

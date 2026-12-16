@@ -1,0 +1,527 @@
+import { useState, useEffect } from "react";
+import { HubRail } from "./hub-rail";
+import { WorkspacePanel } from "./workspace-panel";
+import { t } from "./pwa-language";
+import { boardRoute } from "./board-route";
+import { readBoard } from "./board-client";
+import "./projects.css";
+
+type Item = {
+  id: string;
+  name: string;
+  project_key: string;
+  description: string;
+  category: string;
+  background: string;
+  dimming: number;
+  default_ticket_type: string;
+  archived: boolean;
+  running: number;
+  attention: number;
+  agents: number;
+  updated: string;
+};
+type Style = { color?: string; icon?: string; star?: boolean; pin?: boolean };
+type Pref = {
+  styles: Record<string, Style>;
+  order: string[];
+  list: boolean;
+  sort: string;
+};
+const empty = { styles: {}, order: [], list: false, sort: "custom" };
+function prefs(session: string): Pref {
+  try {
+    return (
+      JSON.parse(localStorage.getItem("wu-projects:" + session) || "null") ||
+      empty
+    );
+  } catch {
+    return empty;
+  }
+}
+function recent(session: string): string[] {
+  try {
+    return [
+      ...new Set<string>(
+        JSON.parse(sessionStorage.getItem("wu-recent:" + session) || "[]").map(
+          (v: { project: string }) => v.project,
+        ),
+      ),
+    ];
+  } catch {
+    return [];
+  }
+}
+export function ProjectSearch({
+  session,
+  projects,
+  disabled,
+  choose,
+}: {
+  session: string;
+  projects: { ID: string; Name: string; Category?: string }[];
+  disabled: boolean;
+  choose: (id: string) => void;
+}) {
+  const [query, search] = useState("");
+  const styles = prefs(session).styles,
+    history = recent(session);
+  const score = (id: string) =>
+    styles[id]?.star
+      ? -2
+      : history.includes(id)
+        ? history.indexOf(id)
+        : Infinity;
+  return (
+    <details className="project-search">
+      <summary aria-label={t("Search projects", "搜索项目")}>⌕</summary>
+      <div>
+        <input
+          type="search"
+          placeholder={t("Search projects", "搜索项目")}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        {projects
+          .filter((p) =>
+            (p.Name + " " + (p.Category || ""))
+              .toLowerCase()
+              .includes(query.trim().toLowerCase()),
+          )
+          .sort((a, b) => score(a.ID) - score(b.ID))
+          .map((p) => (
+            <button
+              key={p.ID}
+              disabled={disabled}
+              onClick={(e) => {
+                e.currentTarget.closest("details")!.open = false;
+                search("");
+                choose(p.ID);
+              }}
+            >
+              {styles[p.ID]?.star ? "★ " : ""}
+              {p.Name}
+              {history.includes(p.ID) ? t(" · Recent", " · 最近") : ""}
+            </button>
+          ))}
+        <a href="#projects">{t("All projects", "全部项目")}</a>
+      </div>
+    </details>
+  );
+}
+export function Projects({
+  session,
+  csrf,
+  offline,
+}: {
+  session: string;
+  csrf: string;
+  offline: boolean;
+}) {
+  const [rows, load] = useState<Item[]>(),
+    [error, warn] = useState(false),
+    [version, reload] = useState(0);
+  const [pref, update] = useState(() => prefs(session)),
+    [query, search] = useState(""),
+    [category, filter] = useState(""),
+    [archive, showArchive] = useState(false);
+  const [panel, show] = useState<{
+      id: string;
+      source?: Item;
+      create?: boolean;
+    }>(),
+    [template, setTemplate] = useState("");
+  useEffect(() => {
+    const ctrl = new AbortController();
+    load(undefined);
+    warn(false);
+    if (!offline)
+      readBoard("/workspace/catalog", ctrl.signal, () => location.reload())
+        .then((data) => {
+          if (!ctrl.signal.aborted) load(data);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) warn(true);
+        });
+    return () => ctrl.abort();
+  }, [offline, version]);
+  function save(change: Partial<Pref>) {
+    const next = { ...pref, ...change };
+    update(next);
+    try {
+      localStorage.setItem("wu-projects:" + session, JSON.stringify(next));
+    } catch {
+      warn(true);
+    }
+  }
+  function style(id: string, patch: Style) {
+    save({
+      styles: { ...pref.styles, [id]: { ...pref.styles[id], ...patch } },
+    });
+  }
+  const all = offline ? [] : rows || [],
+    active = all.filter((p) => !p.archived),
+    history = recent(session);
+  const order = [...new Set([...pref.order, ...all.map((p) => p.id)])];
+  const visible = all
+    .filter(
+      (p) =>
+        p.archived === archive &&
+        (!category || p.category === category) &&
+        [p.name, p.description, p.project_key]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    )
+    .sort(
+      (a, b) =>
+        Number(!!pref.styles[b.id]?.pin) - Number(!!pref.styles[a.id]?.pin) ||
+        (pref.sort === "name"
+          ? a.name.localeCompare(b.name)
+          : pref.sort === "updated"
+            ? Date.parse(b.updated) - Date.parse(a.updated)
+            : order.indexOf(a.id) - order.indexOf(b.id)),
+    );
+  function move(id: string, delta: number) {
+    const neighbor = visible[visible.findIndex((x) => x.id === id) + delta];
+    if (!neighbor) return;
+    const i = order.indexOf(id),
+      j = order.indexOf(neighbor.id);
+    [order[i], order[j]] = [order[j], order[i]];
+    save({ order: [...order] });
+  }
+  const open = (p: Item) => boardRoute(p.id, {});
+  function strip(title: string, items: Item[]) {
+    return (
+      <section>
+        <h2>
+          {title} · {items.length}
+        </h2>
+        <div className="project-links">
+          {items.length ? (
+            items.map((p) => (
+              <a key={p.id} href={open(p)}>
+                {p.name}
+              </a>
+            ))
+          ) : (
+            <small>{t("None yet", "暂无")}</small>
+          )}
+        </div>
+      </section>
+    );
+  }
+  function close() {
+    show(undefined);
+    reload((v) => v + 1);
+  }
+  const title = t("Projects", "项目");
+  return (
+    <div className="hub-shell">
+      <HubRail page="projects" />
+      <main className="library">
+        <header>
+          <div>
+            <small>{t("Personal workspace", "个人工作区")}</small>
+            <h1>{title}</h1>
+          </div>
+          <button
+            className="new-project"
+            disabled={offline || !rows}
+            onClick={() => show({ id: "", create: true })}
+          >
+            ＋ {t("New project", "新建项目")}
+          </button>
+        </header>
+        {offline ? (
+          t("Reconnect to see projects", "联网后查看项目")
+        ) : error ? (
+          <button onClick={() => reload((v) => v + 1)}>
+            {t("Could not read or save. Reload", "读取或保存失败，重新加载")}
+          </button>
+        ) : !rows ? (
+          t("Loading…", "加载中…")
+        ) : null}
+        {rows && !offline && (
+          <>
+            <div className="project-tools">
+              <input
+                type="search"
+                aria-label={t("Search projects", "搜索项目")}
+                placeholder={t(
+                  "Search name, key or description",
+                  "搜索名称、项目键或简介",
+                )}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              <select
+                aria-label={t("Category", "分类")}
+                value={category}
+                onChange={(e) => filter(e.target.value)}
+              >
+                <option value="">{t("All categories", "全部分类")}</option>
+                {[...new Set(all.map((p) => p.category).filter(Boolean))].map(
+                  (x) => (
+                    <option key={x}>{x}</option>
+                  ),
+                )}
+              </select>
+              <select
+                aria-label={t("Sort", "排序")}
+                value={pref.sort}
+                onChange={(e) => save({ sort: e.target.value })}
+              >
+                <option value="custom">
+                  {t("Custom order", "自定义顺序")}
+                </option>
+                <option value="name">{t("Name", "名称")}</option>
+                <option value="updated">{t("Last updated", "最近更新")}</option>
+              </select>
+              <button onClick={() => save({ list: !pref.list })}>
+                {pref.list ? t("Cards", "卡片") : t("List", "列表")}
+              </button>
+              <button
+                aria-pressed={archive}
+                onClick={() => {
+                  showArchive(!archive);
+                  search("");
+                  filter("");
+                }}
+              >
+                {archive
+                  ? t("Active projects", "活跃项目")
+                  : t("Archived", "已归档") +
+                    " · " +
+                    (all.length - active.length)}
+              </button>
+            </div>
+            {!archive && (
+              <>
+                {strip(
+                  t("Favorites", "收藏"),
+                  visible.filter((p) => pref.styles[p.id]?.star),
+                )}
+                {strip(
+                  t("Recently visited", "最近访问"),
+                  history
+                    .flatMap((id) => visible.filter((p) => p.id === id))
+                    .slice(0, 6),
+                )}
+              </>
+            )}
+            <h2>
+              {archive
+                ? t("Archived", "已归档")
+                : t("All projects", "全部项目")}{" "}
+              · {visible.length}
+            </h2>
+            {!visible.length && (
+              <p>
+                {!all.length
+                  ? t(
+                      "Create your first project to get started.",
+                      "新建第一个项目，开始管理任务。",
+                    )
+                  : t("No matching projects", "没有匹配的项目")}
+              </p>
+            )}
+            <div
+              className={pref.list ? "project-grid as-list" : "project-grid"}
+            >
+              {visible.map((p, index) => {
+                const s = pref.styles[p.id] || {};
+                const cover = p.background || "";
+                return (
+                  <article key={p.id}>
+                    <div
+                      className={
+                        "project-cover " +
+                        (cover.startsWith("data:") ? "photo" : cover)
+                      }
+                      style={{
+                        backgroundColor: s.color || "#66509f",
+                        backgroundImage: cover.startsWith("data:image/")
+                          ? "url(" + cover + ")"
+                          : undefined,
+                      }}
+                    >
+                      <span>{s.icon || p.project_key.slice(0, 2)}</span>
+                      <small>
+                        {s.pin ? "↑ " : ""}
+                        {p.project_key}
+                      </small>
+                      {!archive && (
+                        <button
+                          aria-label={t("Favorite ", "收藏 ") + p.name}
+                          aria-pressed={!!s.star}
+                          onClick={() => style(p.id, { star: !s.star })}
+                        >
+                          {s.star ? "★" : "☆"}
+                        </button>
+                      )}
+                    </div>
+                    <div className="project-info">
+                      <h3>
+                        {archive ? p.name : <a href={open(p)}>{p.name}</a>}
+                      </h3>
+                      <p>{p.description || p.category || "—"}</p>
+                      <div className="project-stats">
+                        <span>
+                          {t("In progress", "进行中")} {p.running}
+                        </span>
+                        <span>AI {p.agents}</span>
+                        <span>
+                          {t("Needs you", "需介入")} {p.attention}
+                        </span>
+                      </div>
+                      <small>
+                        {t("Updated", "更新")}{" "}
+                        {new Date(p.updated).toLocaleString()}
+                      </small>
+                      <div className="project-tools">
+                        <button onClick={() => show({ id: p.id })}>
+                          {archive
+                            ? t("Manage / restore", "管理与恢复")
+                            : t("Edit / archive", "编辑与归档")}
+                        </button>
+                        {!archive && (
+                          <>
+                            <button
+                              onClick={() =>
+                                show({ id: "", create: true, source: p })
+                              }
+                            >
+                              {t("Copy", "复制")}
+                            </button>
+                            <button
+                              onClick={() => style(p.id, { pin: !s.pin })}
+                            >
+                              {s.pin
+                                ? t("Unpin", "取消置顶")
+                                : t("Pin", "置顶")}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      {!archive && (
+                        <details>
+                          <summary>
+                            {t("Appearance & order", "外观与顺序")}
+                          </summary>
+                          <div className="project-tools">
+                            <label>
+                              {t("Color", "颜色")}{" "}
+                              <input
+                                type="color"
+                                value={s.color || "#66509f"}
+                                onChange={(e) =>
+                                  style(p.id, { color: e.target.value })
+                                }
+                              />
+                            </label>
+                            <input
+                              aria-label={t("Icon", "图标")}
+                              size={4}
+                              maxLength={6}
+                              placeholder="✦"
+                              value={s.icon || ""}
+                              onChange={(e) =>
+                                style(p.id, { icon: e.target.value })
+                              }
+                            />
+                            {pref.sort === "custom" &&
+                              [-1, 1].map((d) => (
+                                <button
+                                  key={d}
+                                  disabled={
+                                    !visible[index + d] ||
+                                    !!pref.styles[visible[index + d].id]
+                                      ?.pin !== !!s.pin
+                                  }
+                                  onClick={() => move(p.id, d)}
+                                >
+                                  {d < 0
+                                    ? t("Earlier", "前移")
+                                    : t("Later", "后移")}
+                                </button>
+                              ))}
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            {!!active.length && (
+              <section className="project-tools">
+                <select
+                  aria-label={t("Template project", "模板项目")}
+                  value={template}
+                  onChange={(e) => setTemplate(e.target.value)}
+                >
+                  <option value="">
+                    {t("Choose a project as template", "选择项目作为模板")}
+                  </option>
+                  {active.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  disabled={!active.some((p) => p.id === template)}
+                  onClick={() =>
+                    show({
+                      id: "",
+                      create: true,
+                      source: active.find((p) => p.id === template),
+                    })
+                  }
+                >
+                  {t("Create from template", "从模板创建")}
+                </button>
+                <small>
+                  {t(
+                    "Copies only basic information, appearance and settings.",
+                    "仅复制基础信息、外观和设置。",
+                  )}
+                </small>
+              </section>
+            )}
+          </>
+        )}
+        {panel && !offline && (
+          <WorkspacePanel
+            csrf={csrf}
+            project={panel.id}
+            close={close}
+            seed={
+              panel.create
+                ? {
+                    name: panel.source
+                      ? panel.source.name.slice(0, 190) + t(" copy", " 副本")
+                      : "",
+                    description: panel.source?.description || "",
+                    category: panel.source?.category,
+                    background: panel.source?.background,
+                    dimming: panel.source?.dimming,
+                    default_ticket_type:
+                      panel.source?.default_ticket_type || "general",
+                  }
+                : undefined
+            }
+            created={(id) => {
+              if (panel.source) {
+                const { color, icon } = pref.styles[panel.source.id] || {};
+                style(id, { color, icon });
+              }
+              close();
+            }}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

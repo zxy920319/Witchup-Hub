@@ -29,6 +29,66 @@ export async function testApp(browser, origin, password) {
   }
   await page.getByText("Parent item", { exact: true }).waitFor();
   await responsiveBoard(page, app);
+  await page.locator(".mobile-hub a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
+  const catalog=page.locator(".library");
+  const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
+  await sourceCard.getByRole("button",{name:"Favorite Home"}).click();
+  await catalog.getByRole("button",{name:"List",exact:true}).click();
+  await page.reload();
+  await catalog.getByText("Favorites · 1").waitFor();
+  await catalog.getByRole("button",{name:"Cards",exact:true}).click();
+  await catalog.getByLabel("Search projects").fill("Home");
+  await sourceCard.getByRole("button",{name:"Copy",exact:true}).click();
+  const copy=page.locator(".workspace-panel");
+  const copyName=copy.getByLabel("Project name");
+  await copyName.waitFor();
+  assert.equal(await copyName.inputValue(),"Home copy");
+  assert.equal(await copy.getByLabel("Primary repository URL").inputValue(),"");
+  await copyName.fill("ZZ Library copy");
+  await copy.getByLabel("Project key").fill((await page.evaluate(async ()=>(await (await fetch("/app/board/workspace")).json()).find(p=>p.name==="Home").project_key)));
+  await copy.getByText("Save project").click();
+  await copy.getByRole("alert").waitFor();
+  await copy.getByLabel("Project key").fill("ZLIB");
+  await copy.getByText("Save project").click();
+  await copy.waitFor({state:"hidden"});
+  await catalog.getByLabel("Search projects").fill("ZZ Library");
+  await catalog.getByRole("link",{name:"ZZ Library copy"}).waitFor();
+  assert.deepEqual(await page.evaluate(async()=>{
+    const root="/app/board";
+    const projects=await (await fetch(root+"/workspace")).json();
+    const item=projects.find(x=>x.project_key==="ZLIB");
+    return Promise.all(["/","/workspace/"].map(async path=>(await (await fetch(root+path+item.id)).json()).length));
+  }),[0,0]);
+  await catalog.getByLabel("Search projects").fill("");
+  await catalog.getByLabel("Template project").selectOption({label:"Home"});
+  await catalog.getByText("Create from template",{exact:true}).click();
+  await copyName.waitFor();
+  assert.equal(await copyName.inputValue(),"Home copy");
+  assert.equal(await copy.getByLabel("Primary repository URL").inputValue(),"");
+  await copyName.fill("ZZ Template project");
+  await copy.getByLabel("Project key").fill("ZTMP");
+  await copy.getByText("Save project").click();
+  await copy.waitFor({state:"hidden"});
+  await catalog.getByRole("link",{name:"ZZ Template project"}).waitFor();
+  const templateCard=catalog.locator("article").filter({hasText:"ZZ Template project"});
+  await templateCard.getByText("Edit / archive").click();
+  page.once("dialog",d=>d.accept());
+  await copy.getByText("Archive project").click();
+  await copy.getByText("Restore project").waitFor();
+  await copy.getByText("Close",{exact:true}).click();
+  await catalog.getByRole("button",{name:/^Archived ·/}).click();
+  await templateCard.getByText("Manage / restore").click();
+  page.once("dialog",d=>d.accept());
+  await copy.getByText("Restore project").click();
+  await copy.getByText("Archive project").waitFor();
+  await copy.getByText("Close",{exact:true}).click();
+  await catalog.getByRole("button",{name:"Active projects"}).click();
+  await templateCard.getByText("Edit / archive").waitFor();
+  await page.setViewportSize({width:320,height:780});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.setViewportSize({width:390,height:844});
+  await sourceCard.getByRole("link",{name:"Home",exact:true}).click();
+  await page.getByText("Parent item",{exact:true}).waitFor();
   // One owner-authorized exception, with a stale revision replay.
   const deliveryProject = await page.evaluate(async () => {
     const {csrf}=await (await fetch("/owner/sessions")).json();
@@ -982,6 +1042,23 @@ async function responsiveBoard(page, app) {
   await page.locator(".cards .card").filter({hasText:"Reconcile changes"})
     .getByText("Blocked subtask").waitFor();
   rows[6].Parent = null;
+  rows[1].Parent=rows[0].ID;
+  rows[2].Parent=rows[1].ID;
+  rows[3].Parent=rows[2].ID;
+  const path=page.locator(".project-path");
+  for(const width of [1440,320]){
+    await page.setViewportSize({width,height:844});
+    await page.evaluate(()=>{const q=new URLSearchParams(location.hash.split("?")[1]);q.set("scope","2");history.replaceState(null,"","#board?"+q)});
+    await page.reload();
+    await path.getByText(rows[2].Title,{exact:true}).waitFor();
+    assert.equal(await path.locator("[aria-current]").textContent(),rows[2].Title);
+    await path.getByText(rows[0].Title,{exact:true}).click();
+    await page.waitForURL(u=>new URLSearchParams(u.hash.split("?")[1]).get("scope")==="0");
+    await path.locator("button").first().click();
+    await page.waitForURL(u=>!new URLSearchParams(u.hash.split("?")[1]).has("scope"));
+  }
+  rows[1].Parent=rows[2].Parent=rows[3].Parent=null;
+  await page.setViewportSize({width:390,height:844});
   await page.reload();
   await page.locator(".queue-row").first().waitFor();
   assert.equal(await page.locator(".queue-row").count(), 2);
