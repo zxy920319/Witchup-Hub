@@ -105,6 +105,46 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		}
 		memoryScale(t, index, id, who)
 	}
+	func() {
+		iid := uuid.New()
+		run := func(sql string, args ...any) {
+			if _, err := h.store.Pool.Exec(ctx, sql, append([]any{index.Workspace, iid}, args...)...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run(`INSERT INTO ideas(workspace_id,id,version,data) VALUES($1,$2,1,'{"title":"sensor offline","status":"Active","context":[{"text":"obsolete","source":"secret"}]}')`)
+		defer run("DELETE FROM ideas WHERE workspace_id=$1 AND id=$2")
+		defer run("DELETE FROM idea_links WHERE workspace_id=$1 AND src=$2")
+		hits := func(term string, shared bool, want int) []any {
+			input := fmt.Sprintf(`{"project_id":"%s","query":"device disconnected","concepts":[%q],"include_shared":%t}`, p, term, shared)
+			got := post("ideas", input, 200)["hits"].([]any)
+			if len(got) != want || strings.Contains(fmt.Sprint(got), "secret") {
+				t.Fatal(term, got)
+			}
+			return got
+		}
+		hits("secret", true, 0)
+		hits("sensor offline", true, 1)
+		hits("offline", false, 0)
+		run("UPDATE ideas SET data=data || '{\"tags\":[\"memory:space/witchup\"]}',version=2 WHERE workspace_id=$1 AND id=$2")
+		hits("offline", true, 0)
+		run("UPDATE ideas SET data=data || '{\"tags\":[\"memory:global\"]}',version=3 WHERE workspace_id=$1 AND id=$2")
+		hits("offline", true, 1)
+		run("UPDATE ideas SET data=data || '{\"tags\":[],\"title\":\"new title\",\"context\":[]}',version=4 WHERE workspace_id=$1 AND id=$2")
+		hits("offline", true, 0)
+		hits("obsolete", true, 0)
+		link := func(project uuid.UUID, n int) {
+			run("INSERT INTO idea_links VALUES($1,$2,'project',$3,$3,'','',$4,NULL)", project, n)
+		}
+		link(member, 1)
+		hits("new title", true, 0)
+		link(p, 2)
+		if hits("new title", false, 1)[0].(map[string]any)["version"] != float64(4) {
+			t.Fatal("stale")
+		}
+		run("UPDATE ideas SET data=data || '{\"status\":\"Archived\"}',version=5 WHERE workspace_id=$1 AND id=$2")
+		hits("new title", true, 0)
+	}()
 	result := get(spaces, 200)
 	if len(result["spaces"].([]any)) != 1 || len(result["includes"].([]any)) != 1 {
 		t.Fatal(result)
