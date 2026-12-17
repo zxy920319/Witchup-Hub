@@ -139,6 +139,44 @@ func testWork(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner
 	if string(result.Payload) != string(submit.Payload) || work().State != "done" || len(events()) != before+3 {
 		t.Fatal("result or audit missing")
 	}
+	t.Run("reopen releases completed assignment for a fresh session", func(t *testing.T) {
+		tx, err := pool.Begin(ctx)
+		check(t, err)
+		defer tx.Rollback(ctx)
+		queries := New(tx)
+		done := work()
+		edit := BoardEdit{ID: ticket, Project: p, Version: done.RowVersion, Placement: &Placement{Lane: "todo"}}
+		check(t, queries.recordOwnerMove(ctx, w, owner, edit, "done", "reopen"))
+		current, err := queries.GetWork(ctx, GetWorkParams{WorkspaceID: w, ProjectID: p, ID: ticket})
+		check(t, err)
+		if current.SessionID.Valid || current.AssignmentEpoch != done.AssignmentEpoch+1 || current.RowVersion != done.RowVersion+1 {
+			t.Fatal("stale assignment after reopen", current)
+		}
+		actor := uuid.New()
+		_, err = queries.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"})
+		check(t, err)
+		session := deviceFixture(t, ctx, queries, w, p, actor, uuid.New(), uuid.New(), "reopen")
+		session.ID = uuid.New()
+		_, err = queries.RegisterSession(ctx, session)
+		check(t, err)
+		fresh := claim
+		fresh.SessionID, fresh.ExpectedVersion = session.ID, current.RowVersion
+		claimed, err := queries.ClaimTicket(ctx, fresh)
+		check(t, err)
+		run := begin
+		run.ExecutionID, run.SessionID, run.ExpectedVersion = uuid.New(), session.ID, claimed.RowVersion
+		_, err = queries.StartExecution(ctx, run)
+		check(t, err)
+		edit.Version = claimed.RowVersion + 1
+		check(t, queries.recordOwnerMove(ctx, w, owner, edit, "in_progress", "active"))
+		active, err := queries.GetWork(ctx, GetWorkParams{WorkspaceID: w, ProjectID: p, ID: ticket})
+		check(t, err)
+		if active.SessionID != claimed.SessionID || active.AssignmentEpoch != claimed.AssignmentEpoch {
+			t.Fatal("active assignment changed")
+		}
+		_, err = queries.GetResult(ctx, GetResultParams{WorkspaceID: w, ProjectID: p, ID: submit.ResultID})
+		check(t, err)
+	})
 	receipt := RecordReceiptParams{WorkspaceID: w, ProjectID: p, ExecutionID: begin.ExecutionID, Kind: "review", Evidence: []byte(`{"verified":true}`)}
 	foreign := uuid.New()
 	_, err = q.CreateProject(ctx, CreateProjectParams{WorkspaceID: w, ID: foreign, ProjectKey: "OTHER", Name: "Other", DefaultTicketType: "general"})
