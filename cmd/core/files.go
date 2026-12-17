@@ -13,7 +13,7 @@ import (
 	"os"
 )
 
-func fileRead(kind string) bool { return kind == "list" || kind == "get" }
+func fileRead(kind string) bool { return kind == "list" || kind == "get" || kind == "artifacts" }
 func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Request, actor uuid.UUID, out remote.Response, check func(context.Context, *db.Queries) error) {
 	w.Header().Set("Content-Type", "application/json")
 	disk := filestore.Store{Root: os.Getenv("WITCHUP_FILE_ROOT"), Volume: os.Getenv("WITCHUP_FILE_VOLUME")}
@@ -42,7 +42,7 @@ func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Re
 			if receipt.Session != out.Session {
 				err = db.ErrInvalidCommand
 			}
-			out.State, out.Context = receipt.State, receipt.Context
+			out.State, out.Context, out.Version = receipt.State, receipt.Context, receipt.Version
 		}
 	}
 	switch {

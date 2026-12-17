@@ -362,7 +362,7 @@ func TestOwnerSessions(t *testing.T) {
 			}
 			must(g.RevokeGrant(ctx, login(), gid))
 			// Clear browser-only Ideas before testing the guarded downgrade.
-			_, err = pool.Exec(ctx, "TRUNCATE file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
+			_, err = pool.Exec(ctx, "TRUNCATE idea_artifacts,file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
 			must(err)
 			// The browser now redeems a real consent in this disposable schema.
 			// Verify both revocations before removing its fixture for downgrade tests.
