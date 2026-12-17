@@ -204,6 +204,9 @@ func threadProfile(dir, native string) (profile, error) {
 }
 
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) == 1 && args[0] == "idea-draft" {
+		return ideaDraft(stdin, stdout)
+	}
 	var device uuid.UUID
 	if len(args) >= 3 && args[0] == "--device" {
 		id, e := uuid.Parse(args[1])
