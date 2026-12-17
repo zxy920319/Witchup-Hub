@@ -115,6 +115,14 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		run(`INSERT INTO ideas(workspace_id,id,version,data) VALUES($1,$2,1,'{"title":"sensor offline","status":"Active","context":[{"text":"obsolete","source":"secret"}]}')`)
 		defer run("DELETE FROM ideas WHERE workspace_id=$1 AND id=$2")
 		defer run("DELETE FROM idea_links WHERE workspace_id=$1 AND src=$2")
+		run(`INSERT INTO idea_events(workspace_id,idea_id,version,id,actor_id,kind,snapshot) SELECT workspace_id,id,1,id,id,'capture',data FROM ideas WHERE workspace_id=$1 AND id=$2`)
+		defer run("DELETE FROM idea_events WHERE workspace_id=$1 AND idea_id=$2")
+		run(`INSERT INTO idea_artifacts(workspace_id,project_id,id,revision,idea_id,content_version,metadata) VALUES($1,$3,$2,1,$2,1,jsonb_build_object('idea_id',$2::uuid,'artifact_id',$2::uuid,'description','service topology','type','mermaid','revision',1,'content_version',1,'missing','pending'))`, p)
+		defer run("DELETE FROM idea_artifacts WHERE workspace_id=$1 AND idea_id=$2")
+		lookup := search + `,"concepts":["topology"]}`
+		if len(post("artifacts", lookup, 200)["hits"].([]any)) != 1 {
+			t.Fatal("missing semantic artifact")
+		}
 		hits := func(term string, shared bool, want int) []any {
 			input := fmt.Sprintf(`{"project_id":"%s","query":"device disconnected","concepts":[%q],"include_shared":%t}`, p, term, shared)
 			got := post("ideas", input, 200)["hits"].([]any)
@@ -150,6 +158,9 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		}
 		run("UPDATE ideas SET data=data || '{\"status\":\"Archived\"}',version=5 WHERE workspace_id=$1 AND id=$2")
 		hits("new title", true, 0)
+		if len(post("artifacts", lookup, 200)["hits"].([]any)) != 0 {
+			t.Fatal("archived artifact")
+		}
 	}()
 	result := get(spaces, 200)
 	if len(result["spaces"].([]any)) != 1 || len(result["includes"].([]any)) != 1 {

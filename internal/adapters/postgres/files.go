@@ -77,6 +77,9 @@ func (q *Queries) ChangeFile(ctx context.Context, s filestore.Store, c Command, 
 	if err := q.db.QueryRow(ctx, "SELECT true FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", w, p).Scan(&ok); err != nil {
 		return fail(err)
 	}
+	if in.Kind == "derive" {
+		return q.deriveArtifact(ctx, s, c, in)
+	}
 	if in.Kind == "artifact" {
 		return q.recordArtifact(ctx, c, in)
 	}

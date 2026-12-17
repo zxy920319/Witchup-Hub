@@ -275,6 +275,21 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if !bytes.Contains(send("files", reader, lookup, 200).Context, []byte(v1.String())) {
 			t.Fatal("lost original version")
 		}
+		derived := uuid.New()
+		rawEdit, _ := json.Marshal(db.FileInput{Data: []byte("edited again"), Version: derived})
+		edit := remote.Request{Kind: "derive", Object: aid, Version: 3, Key: uuid.New(), Task: rawEdit}
+		send("files", reader, edit, 403)
+		for range 2 {
+			send("files", token, edit, 200)
+		}
+		edit.Key = uuid.New()
+		send("files", token, edit, 409)
+		if !bytes.Contains(send("files", reader, lookup, 200).Context, []byte(v1.String())) {
+			t.Fatal("old reference changed")
+		}
+		if !bytes.Contains(send("manage", reader, remote.Request{Kind: "idea_export", Object: iid}, 200).Context, []byte(derived.String())) {
+			t.Fatal("missing offline ref")
+		}
 		lookup.Project = alt
 		found, e := db.New(h.store.Pool).Artifacts(ctx, w, lookup)
 		must(e)

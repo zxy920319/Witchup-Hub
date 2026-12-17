@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
+import { Artifacts } from "./artifact-panel";
 import { ideasApi, label, problem, states, type Idea } from "./ideas";
 import type { Project } from "./board-client";
 import { t } from "./pwa-language";
@@ -283,6 +284,7 @@ export function IdeaDetail({
       ) : (
         <>
           <h2>{v.title}</h2>
+          <Artifacts csrf={csrf} project={scope} idea={id} />
           <small>
             {id} · v{v.version}
           </small>

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/witchup/internal/filestore"
 	"github.com/zxy920319/witchup/internal/remote"
+	"slices"
 	"strings"
 )
 
@@ -123,4 +125,81 @@ func (q *Queries) Artifacts(ctx context.Context, w uuid.UUID, in remote.Request)
  ORDER BY created_at DESC,id,revision DESC LIMIT 25 OFFSET $10
  ) SELECT coalesce(jsonb_agg(metadata),'[]') FROM page`, w, in.Project, nullableFileID(in.Object), nullableFileID(f.Idea), nullableFileID(f.Ticket), f.Content, in.ExactRevision, f.History, f.Query, in.Offset).Scan(&data)
 	return data, err
+}
+
+func (q *Queries) MemoryArtifacts(ctx context.Context, v *MemoryView, who MemoryIdentity, terms []string, limit int) ([]map[string]any, error) {
+	var allowed bool
+	err := q.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+liveConsent+" AND g.id=$4 AND $5=ANY(g.scopes) AND c.memory_hash IS NOT NULL)", v.Workspace, who.Device, who.Project, who.Grant, "read").Scan(&allowed)
+	hits := []map[string]any{}
+	if err != nil || !allowed {
+		return hits, err
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, term := range terms {
+		filter, _ := json.Marshal(map[string]string{"query": term})
+		for offset := 0; len(hits) < limit; offset += 25 {
+			raw, e := q.Artifacts(ctx, v.Workspace, remote.Request{Project: who.Project, Task: filter, Offset: offset})
+			if e != nil {
+				return nil, e
+			}
+			var items []Artifact
+			if e = json.Unmarshal(raw, &items); e != nil {
+				return nil, e
+			}
+			for _, a := range items {
+				if seen[a.ID] {
+					continue
+				}
+				view, e := q.Content(v.Workspace).Current(ctx, a.Idea)
+				if e != nil {
+					return nil, e
+				}
+				if view.Status == "Archived" || slices.Contains(view.Tags, "memory:off") {
+					continue
+				}
+				seen[a.ID] = true
+				hits = append(hits, map[string]any{"idea_id": a.Idea, "content_version": a.Content, "artifact_id": a.ID, "revision": a.Revision, "type": a.Kind, "description": a.Description, "reason": term})
+				if len(hits) >= limit {
+					return hits, nil
+				}
+			}
+			if len(items) < 25 {
+				break
+			}
+		}
+	}
+	return hits, nil
+}
+func (q *Queries) deriveArtifact(ctx context.Context, s filestore.Store, c Command, in remote.Request) (Reply, []Message, error) {
+	var edit struct {
+		Data    []byte    `json:"data"`
+		Version uuid.UUID `json:"version_id"`
+	}
+	if json.Unmarshal(in.Task, &edit) != nil || edit.Data == nil || edit.Version == uuid.Nil || in.Version < 1 {
+		return Reply{}, nil, ErrInvalidCommand
+	}
+	raw, e := q.Artifacts(ctx, c.WorkspaceID, remote.Request{Project: c.ProjectID, Object: in.Object})
+	if e != nil {
+		return Reply{}, nil, e
+	}
+	var items []Artifact
+	if json.Unmarshal(raw, &items) != nil || len(items) != 1 || items[0].Revision != in.Version || items[0].Source == nil {
+		return Reply{}, nil, pgx.ErrNoRows
+	}
+	a := items[0]
+	var name string
+	if e = q.db.QueryRow(ctx, "SELECT name FROM file_versions WHERE workspace_id=$1 AND project_id=$2 AND file_id=$3 AND id=$4", c.WorkspaceID, c.ProjectID, a.Source.ID, a.Source.Version).Scan(&name); e != nil {
+		return Reply{}, nil, e
+	}
+	upload, _ := json.Marshal(FileInput{Name: name, Data: edit.Data, Base: a.Source.Version, Version: edit.Version})
+	if _, _, e = q.ChangeFile(ctx, s, c, remote.Request{Kind: "put", Object: a.Source.ID, Task: upload}); e != nil {
+		return Reply{}, nil, e
+	}
+	a.ID = uuid.Nil
+	a.Revision = 0
+	a.Source.Version = edit.Version
+	a.Preview = nil
+	a.Missing = "preview not regenerated"
+	in.Task, _ = json.Marshal(a)
+	return q.recordArtifact(ctx, c, in)
 }
