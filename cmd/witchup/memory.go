@@ -48,6 +48,11 @@ func (hub profile) memory(p profile, device uuid.UUID, action string, in io.Read
 	if action == "status" {
 		return json.NewEncoder(out).Encode(map[string]any{"project_id": p.Project, "scope": access.Scope})
 	}
+	if action == "charter" {
+		return p.readCharter(in, out, func(path string, body []byte) ([]byte, error) {
+			return p.memoryFetch(client, "/api/memory/v1/"+path, body)
+		})
+	}
 	path, body, err := p.memoryRequest(action, in)
 	if err != nil {
 		return err
