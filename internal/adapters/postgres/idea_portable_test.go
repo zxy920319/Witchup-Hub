@@ -30,6 +30,9 @@ func TestIdeaPortable(t *testing.T) {
 			v.LastNote = &n
 			a.Versions = append(a.Versions, v)
 		}
+		trace := a.References[0].Target
+		file := func() *ArtifactFile { return &ArtifactFile{ID: uuid.New(), Version: uuid.New()} }
+		a.Artifacts = []Artifact{{ID: uuid.New(), Revision: 1, Idea: id, Content: 8, Trace: &trace, Kind: "chart", Source: file(), Config: file()}, {ID: uuid.New(), Revision: 1, Idea: id, Content: 8, Kind: "preview", Preview: file(), Missing: "source unavailable"}}
 		doc, e := a.markdown()
 		if e != nil {
 			t.Fatal(e)

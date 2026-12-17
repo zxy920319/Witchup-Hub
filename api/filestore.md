@@ -23,3 +23,17 @@ Isolation evidence is in TestImmutableVolume, TestRejectLink, TestOwnerSessions 
 Use files put to store the source and optional preview/config independently. Then files artifact with object_id (stable artifact UUID), request_id, row_version (0 to create, otherwise expected artifact revision) and task containing idea_id, content_version, type, description and optional ticket_id, trace_id, source, preview, config and missing. Each file field contains only file_id and version_id. Use an authorized trace for message ranges. If a file is unavailable, keep the Idea text and supply missing instead of source. Without a project keep the pending intent in the conversation until an authorized project is chosen. Do not copy private text or signed URLs into descriptions.
 
 Read with files artifacts. Filter by object_id, exact_revision or task {idea_id,content_version,ticket_id,query,history}. Page with offset in steps of 25. Ticket filtering precedes revision selection so a later ticket can derive a new version while retaining the original. Recycled files and withdrawn traces suppress the associated metadata, including in idea_portable. Project readers must still fetch each immutable version through files get. No implicit file access from an Idea search result.
+
+## Local extraction
+files extract is a CLI adapter. It checks a project-visible trace and selects one topic/message pair from supplied items. Use an endpoint of that trace or register a narrower trace. Provide a separate request per selected artifact. Preserve the same request_id across retries. The adapter derives reproducible per-part upload keys, then records the artifact only after all uploads succeed. Completed parts can be reconciled in the file library. It does not interpret URLs as upload instructions or run extracted content.
+
+| type | source | limitations |
+|---|---|---|
+| markdown, table, formula | exact Markdown, CSV, TeX | preserve fences and line endings |
+| code, mermaid, svg | raw source text | render only with trusted tools in isolation |
+| chart | JSON text and separate config JSON | include dataset labels and renderer details in supplied configuration |
+| prototype | standalone HTML including CSS/JS | no live host execution |
+| image | base64 original | preview never promoted to original |
+| preview | missing reason and optional preview bytes | no claim of editability |
+
+TestMaterialMatrix optionally emits diagram and chart samples to an existing disposable WITCHUP_RENDER_FIXTURE directory. The isolated Edge rendering check used Mermaid 11 strict mode and Chart.js 4 with networking blocked. The samples reproduced an SVG graph and two bars.

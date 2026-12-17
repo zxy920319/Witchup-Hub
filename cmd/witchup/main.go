@@ -362,6 +362,13 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		limit := remote.RequestLimit(action)
 		return json.NewEncoder(stdout).Encode(map[string]int64{"request_bytes": n, "limit_bytes": limit, "remaining_bytes": limit - n})
 	}
+	if action == "files" && in.Kind == "extract" {
+		result, e := extractMaterial(in, p.call)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(stdout).Encode(result)
+	}
 	out, err := p.call(action, in)
 	if err != nil {
 		if err.Error() == "Core returned HTTP 403" {

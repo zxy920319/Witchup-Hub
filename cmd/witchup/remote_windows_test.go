@@ -224,10 +224,24 @@ func TestRemoteWindows(t *testing.T) {
 				t.Fatal("reverse lookup", from)
 			}
 		}
+		selected := selection{Idea: ideaID, Trace: traceID, Ticket: &data.Ticket, Content: 3, Topic: "First topic", Message: "m1", Items: []material{{Topic: "First topic", Message: "m1", Description: "workflow", Kind: "mermaid", Text: "flowchart LR\n A-->B"}, {Topic: "other", Message: "m1", Description: "ignore", Text: "unrelated"}}}
+		rawExtract, _ := json.Marshal(selected)
+		artID := uuid.New()
+		extract, _ := json.Marshal(remote.Request{Kind: "extract", Object: artID, Key: uuid.New(), Task: rawExtract})
+		for range 2 {
+			call(string(extract), "", "files")
+		}
+		find, _ := json.Marshal(remote.Request{Kind: "artifacts", Object: artID})
+		if !bytes.Contains(call(string(find), "", "files").Context, []byte("workflow")) {
+			t.Fatal("artifact missing")
+		}
 		create.Key = uuid.New()
 		create.Object = uuid.New()
 		trace(create, "409")
 		trace(remote.Request{Kind: "idea_untrace", Object: traceID, Version: 3, Key: uuid.New()}, "")
+		if string(call(string(find), "", "files").Context) != "[]" {
+			t.Fatal("withdrawn artifact")
+		}
 		if strings.Contains(lookup("idea", ideaID, false), "First topic") || !strings.Contains(lookup("idea", ideaID, true), "removed_at") {
 			t.Fatal("unlink audit")
 		}
