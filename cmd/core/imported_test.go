@@ -256,6 +256,21 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if bytes.Contains(hidden, []byte("outcome")) {
 			t.Fatal("reference leak")
 		}
+		search := func(task string, offset int) string {
+			return string(send("manage", reader, remote.Request{Kind: "idea_search", Task: json.RawMessage(task), Offset: offset}, 200).Context)
+		}
+		if strings.Contains(search("{}", 0), id.String()) {
+			t.Fatal("archived visible")
+		}
+		for _, term := range []string{"原话", "修改", "mVp", "next"} {
+			result := search(`{"query":"`+term+`","tag":"test","status":"Archived","project":"`+p.String()+`"}`, 0)
+			if !strings.Contains(result, id.String()) || !strings.Contains(result, `"total": 1`) && !strings.Contains(result, `"total":1`) {
+				t.Fatal(result)
+			}
+		}
+		if !strings.Contains(search(`{"query":"THOUGHT","limit":1}`, 0), other.String()) || strings.Contains(search(`{"limit":1}`, 1), other.String()) {
+			t.Fatal("paging")
+		}
 		link(id, p, 7, "project", true, 200)
 		link(id, other, 8, "related", true, 200)
 		send("manage", reader, remote.Request{Kind: "idea_version", Object: id, ExactRevision: 6}, 200)
