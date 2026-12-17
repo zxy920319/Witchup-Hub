@@ -249,9 +249,31 @@ func TestRemoteWindows(t *testing.T) {
 	if trial := os.Getenv("WITCHUP_ARTIFACT_TRIAL"); trial != "" {
 		cmd := exec.CommandContext(ctx, "node", "../../scripts/idea-artifact-trial.mjs", exe, trial)
 		cmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID="+native)
-		cmd.Stdout = os.Stdout
+		childIn, e := cmd.StdinPipe()
+		must(e)
+		childOut, e := cmd.StdoutPipe()
+		must(e)
 		cmd.Stderr = os.Stderr
-		must(cmd.Run())
+		must(cmd.Start())
+		scan := bufio.NewScanner(childOut)
+		for scan.Scan() {
+			if scan.Text() == "restart fixture" {
+				_, e = fmt.Fprintln(stdin, "restart")
+				must(e)
+				status, e := reader.ReadString('\n')
+				must(e)
+				if strings.TrimSpace(status) != "ready" {
+					t.Fatal("restart failed")
+				}
+				_, e = fmt.Fprintln(childIn, "ready")
+				must(e)
+				childIn.Close()
+			} else {
+				t.Log(scan.Text())
+			}
+		}
+		must(scan.Err())
+		must(cmd.Wait())
 	}
 	if trial := os.Getenv("WITCHUP_IDEA_TRIAL"); trial != "" {
 		trialCmd := exec.CommandContext(ctx, "node", "../../scripts/idea-trial.mjs", exe, trial)
