@@ -46,6 +46,7 @@ func memoryPassage(v *db.MemoryView, c knowledge.Chunk) memoryResult {
 
 type memoryRequest struct {
 	kind, id, snapshot           string
+	concepts                     []string
 	query, repository, component string
 	budget                       int
 	types                        []string
@@ -61,6 +62,10 @@ func parseMemoryPost(r *http.Request, kind string) (memoryRequest, bool) {
 	}
 	var project string
 	fields := map[string]any{"project_id": &project, "include_shared": &req.shared, "query": &req.query, "types": &req.types, "limit": &req.limit}
+	if kind == "ideas" {
+		delete(fields, "types")
+		fields["concepts"] = &req.concepts
+	}
 	if kind == "context" {
 		fields = map[string]any{"project_id": &project, "include_shared": &req.shared, "task": &req.query, "token_budget": &req.budget, "repository_id": &req.repository, "component_id": &req.component}
 	}
@@ -82,6 +87,16 @@ func parseMemoryPost(r *http.Request, kind string) (memoryRequest, bool) {
 	}
 	if kind == "context" && (req.budget < 1 || req.budget > 128000 || fields["repository_id"] == nil && req.repository == "" || fields["component_id"] == nil && req.component == "") {
 		return req, false
+	}
+	if kind == "ideas" {
+		if len(req.concepts) > 8 {
+			return req, false
+		}
+		for _, term := range append(req.concepts, req.query) {
+			if strings.TrimSpace(term) == "" || len(term) > 512 || strings.ContainsRune(term, 0) {
+				return req, false
+			}
+		}
 	}
 	seen := map[string]bool{}
 	if req.types != nil && len(req.types) == 0 {
@@ -115,7 +130,7 @@ func (req memoryRequest) allowed(v *db.MemoryView) []string {
 func parseMemory(r *http.Request) (memoryRequest, bool) {
 	var req memoryRequest
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, memoryPrefix), "/")
-	if r.Method == "POST" && len(parts) == 1 && (parts[0] == "search" || parts[0] == "context") && r.URL.RawQuery == "" {
+	if r.Method == "POST" && len(parts) == 1 && (parts[0] == "ideas" || parts[0] == "search" || parts[0] == "context") && r.URL.RawQuery == "" {
 		return parseMemoryPost(r, parts[0])
 	}
 	if r.Method != "GET" || len(parts) < 2 || parts[1] == "" {
@@ -224,6 +239,10 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 			memoryError(w, 422)
 			return
 		}
+	case "ideas":
+		var hits []map[string]any
+		hits, err = q.MemoryIdeas(ctx, v, append([]string{req.query}, req.concepts...), req.shared, req.limit)
+		out = memoryResult{"hits": hits, "mode": "expanded_lexical"}
 	case "search":
 		var chunks []knowledge.Chunk
 		chunks, err = q.SearchMemory(ctx, v.Workspace, v.Snapshot, req.allowed(v), req.query, req.limit)
