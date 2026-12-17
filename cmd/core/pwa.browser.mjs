@@ -427,7 +427,11 @@ export async function testApp(browser, origin, password,access,ticket) {
     .selectOption({ label: "Decision record" });
   await page.getByLabel("Due date").fill("2026-12-15");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await observer.getByRole("button", {name: /Sub-board/}).click();
+  // The parent already has one child. Wait for the observer to receive
+  // the new total before it chooses the first populated mobile lane.
+  const subboard = observer.getByRole("button", {name: /Sub-board/});
+  await subboard.getByText(/\/ 2 completed/).waitFor();
+  await subboard.click();
   await observer.locator(".cards .card").filter({hasText:"Nested capture"}).first().waitFor();
   assert.ok(frames.includes("sync") && frames.includes("board"), JSON.stringify(frames));
   await observer.close();
