@@ -2077,7 +2077,7 @@ export function OwnerBoard({
           <div className="task-path">
             <span>{projectName}</span>
             <HubIcon name="ChevronRight" />
-            <strong>{draft ? t("New task", "新建任务") : current?.Key}</strong>
+            <strong title={draft ? undefined : current?.Key}>{draft ? t("New task", "新建任务") : current?.Key}</strong>
             {!draft && current?.Key && (
               <TaskLink key={project + current.ID} project={project} ticket={current.Key} />
             )}

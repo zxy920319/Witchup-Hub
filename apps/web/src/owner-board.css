@@ -1382,6 +1382,8 @@
 }
 .task-path > span { flex: 0 1 auto; }
 .task-path > strong { color: var(--ink); flex-shrink: 0; max-width: 55%; }
+/* Truncate the project prefix first, keeping the ticket number visible. */
+.task-path > strong[title] { direction: rtl; }
 .task-path > svg, .task-tools, .task-link { flex: none; }
 .task-link [role="status"]:not(:empty), .manual-link {
   position: absolute;
