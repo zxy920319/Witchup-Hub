@@ -170,7 +170,7 @@ func (q *Queries) MemoryArtifacts(ctx context.Context, v *MemoryView, who Memory
 	}
 	return hits, nil
 }
-func (q *Queries) deriveArtifact(ctx context.Context, s filestore.Store, c Command, in remote.Request) (Reply, []Message, error) {
+func (q *Queries) deriveArtifact(ctx context.Context, s filestore.Backend, c Command, in remote.Request) (Reply, []Message, error) {
 	var edit struct {
 		Data    []byte    `json:"data"`
 		Version uuid.UUID `json:"version_id"`

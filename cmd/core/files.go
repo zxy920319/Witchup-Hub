@@ -16,7 +16,10 @@ import (
 func fileRead(kind string) bool { return kind == "list" || kind == "get" || kind == "artifacts" }
 func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Request, actor uuid.UUID, out remote.Response, check func(context.Context, *db.Queries) error) {
 	w.Header().Set("Content-Type", "application/json")
-	disk := filestore.Store{Root: os.Getenv("WITCHUP_FILE_ROOT"), Volume: os.Getenv("WITCHUP_FILE_VOLUME")}
+	var disk filestore.Backend = filestore.Store{Root: os.Getenv("WITCHUP_FILE_ROOT"), Volume: os.Getenv("WITCHUP_FILE_VOLUME")}
+	if secret, ok := os.LookupEnv("WITCHUP_FILE_WEBDAV"); ok {
+		disk = filestore.WebDAV(r.Context(), secret)
+	}
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
 	var err error
 	if fileRead(in.Kind) {
