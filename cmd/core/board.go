@@ -303,6 +303,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		return
 	}
 	// Only fetch the full recorded evidence on explicit drill-down.
+	ticketPath, pageOffset, _ := strings.Cut(ticketPath, "/ideas/")
 	var ticket *uuid.UUID
 	if detail {
 		id, err := uuid.Parse(ticketPath)
@@ -408,7 +409,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
 		cards[0].Sessions, err = s.linkedSessions(ctx, project, *ticket)
 		if err == nil {
 			offset := 0
-			if value := r.URL.Query().Get("idea_offset"); value != "" {
+			if value := pageOffset; value != "" {
 				offset, err = strconv.Atoi(value)
 				if err != nil || offset < 0 {
 					w.WriteHeader(400)

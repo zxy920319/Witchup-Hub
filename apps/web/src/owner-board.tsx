@@ -616,7 +616,7 @@ export function OwnerBoard({
     setRecord(old => old?.ID === focus ? old : null);
     async function readEvidence() {
       const res = await fetch(
-        url + "/" + project + "/" + encodeURIComponent(focus) + (ideaOffset ? "?idea_offset="+ideaOffset : ""),
+        url + "/" + project + "/" + encodeURIComponent(focus) + (ideaOffset ? "/ideas/"+ideaOffset : ""),
         { cache: "no-store", redirect: "error", signal: controller.signal },
       );
       if (!res.ok) throw Error();
