@@ -41,7 +41,7 @@ export function AssistantStatus({csrf,project,manage}:{csrf?:string;project?:str
    }}>
      <Bot size={17} aria-hidden="true"/><span>Assistant</span><i/><small>{label}</small>
    </button>
-   {!manage&&<dialog className="wa-devices" ref={dialog} onClose={()=>setOpen(false)} aria-label="Assistant">
+   {!manage&&<dialog closedby="any" className="wa-devices" ref={dialog} onClose={()=>setOpen(false)} aria-label="Assistant">
      <header><strong>Assistant</strong><button type="button" onClick={()=>dialog.current?.close()}>{t("Close","关闭")}</button></header>
      {!rows?<p>{t("Status unavailable","暂时无法获取状态")}</p>:!rows.length?<p>{t("Open Connect Hub from the Windows Start menu.","请从 Windows 开始菜单打开「连接 Hub」。")}</p>:open&&Array.from(new Map(rows.map(r=>[r.project,r.name]))).map(([id,name])=><section key={id}><h3>{name}</h3><AssistantReview project={id} csrf={csrf||""}/></section>)}
    </dialog>}

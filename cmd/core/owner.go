@@ -45,6 +45,9 @@ var ownerHTML = []byte(strings.Replace(ownerTemplate, "/* hub-theme */", hubCSS,
 //go:embed session-drafts.js
 var sessionDraftsJS []byte
 
+//go:embed dialog-dismiss.js
+var dialogDismissJS []byte
+
 //go:embed owner.js
 var ownerJS []byte
 
@@ -290,6 +293,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /owner/app.js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(sessionDraftsJS)
+		_, _ = w.Write(dialogDismissJS)
 		_, _ = w.Write(ownerJS)
 		return
 	case "POST /owner/login":

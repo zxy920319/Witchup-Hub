@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { Modal } from "./modal";
 import { Artifacts } from "./artifact-panel";
 import { FileLibrary, FileCover } from "./file-library";
 import {Inbox} from "./inbox";
@@ -232,6 +233,7 @@ export function OwnerBoard({
       );
     }
   }, [title, busy, retry, project, loading]);
+  const editor = useRef<{ canDismiss: () => boolean }>(null);
   const detail = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (offline) return;
@@ -652,15 +654,14 @@ export function OwnerBoard({
       if (!location.hash.startsWith("#board")) return;
       const id = new URLSearchParams(location.hash.split("?")[1]).get("ticket");
       if (!id && detail.current?.open) {
-        if (editing) {
+        if (!dismissDetail()) {
           window.history.pushState(
             { boardDetail: true },
             "",
-            boardRoute(project, { ticket: focus }),
+            draft ? location.href : boardRoute(project, { ticket: focus }),
           );
           return;
         }
-        detail.current.close();
       } else if (id && !detail.current?.open) {
         const card = cards.find((c) => c.ID === id || c.Key === id.toUpperCase());
         if (card) show(card, true);
@@ -668,17 +669,24 @@ export function OwnerBoard({
     }
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [cards, editing, focus, project]);
+  }, [cards, editing, focus, project, draft]);
+  function dismissDetail() {
+    if (editing && !editor.current?.canDismiss()) return false;
+    detail.current?.close();
+    return true;
+  }
   function show(c: Card, restoring = false) {
     setEditing(false);
     if (!detail.current?.open) {
-      if (!restoring && byID.has(c.ID))
+      if (!restoring)
         window.history.pushState({ boardDetail: true }, "", location.href);
-      trigger.current = document.activeElement as HTMLElement;
+      trigger.current = document.activeElement?.closest(".pop")
+        ? document.querySelector<HTMLButtonElement>(".board-page button[aria-expanded].icon-button")
+        : document.activeElement as HTMLElement;
       detail.current?.showModal();
     }
     inspect(c.ID);
-    detail.current?.scrollTo(0, 0);
+    detail.current?.querySelectorAll(".modal-content, .task-main, .task-activity").forEach(el => el.scrollTo(0, 0));
   }
   const name = (c: Card) =>
     c.Assignee === "Owner"
@@ -1958,12 +1966,12 @@ export function OwnerBoard({
           }}
         />
       )}
-      <dialog className="settings-dialog" ref={assistantPanel} onClose={()=>{setAssistantOpen(false);setPairing("")}} aria-label="Assistant">
+      <dialog closedby="any" className="settings-dialog" ref={assistantPanel} onClose={()=>{setAssistantOpen(false);setPairing("")}} aria-label="Assistant">
         <header><h2>{t("Assistant devices","Assistant 设备管理")}</h2><button type="button" onClick={()=>assistantPanel.current?.close()}>{t("Close","关闭")}</button></header>
         <strong>{projectName}</strong>
         {assistantOpen && <AssistantReview key={project} csrf={csrf} project={project} pairing={pairing}/>}
       </dialog>
-      <dialog ref={settings}
+      <dialog closedby="any" ref={settings}
         className="settings-dialog"
         aria-labelledby="board-settings-title"
         onClose={() => showSettings(false)}
@@ -1978,7 +1986,7 @@ export function OwnerBoard({
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("witchup-notice-settings"))}}>{t("Notifications","通知")}</button>}
         {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
       </dialog>
-      <dialog
+      <dialog closedby="any"
         ref={dialog}
         className="move-dialog"
         aria-labelledby="move-title"
@@ -2059,13 +2067,12 @@ export function OwnerBoard({
           </form>
         )}
       </dialog>
-      <dialog
-        className="detail"
-        aria-labelledby="board-detail-title"
-        ref={detail}
-        onCancel={(e) => {
-          if (editing) e.preventDefault();
-        }}
+      <Modal
+        dialog={detail}
+        className={editing ? "detail" : "detail task-modal"}
+        labelledBy="board-detail-title"
+        heading={<small>{projectName} · {draft ? t("New task", "新建任务") : current?.Key}</small>}
+        onDismiss={dismissDetail}
         onClose={() => {
           if (window.history.state?.boardDetail) window.history.back();
           setLaterEdit("");
@@ -2076,18 +2083,8 @@ export function OwnerBoard({
         }}
       >
         {current && (
-          <>
-            <div className="detail-header">
-              <small>
-                {projectName} · {current.Key}
-              </small>
-              <button
-                disabled={editing}
-                onClick={() => detail.current?.close()}
-              >
-                {t("Close", "关闭")}
-              </button>
-            </div>
+          <div className={editing ? "task-form" : "task-layout"}>
+          <div className="task-main">
             {!editing &&
               chain.map((c) => (
                 <button key={c.ID} onClick={() => show(c)}>
@@ -2097,19 +2094,21 @@ export function OwnerBoard({
             <h1 id="board-detail-title">
               {draft ? t("New task", "新建任务") : current.Title}
             </h1>
-            {meta(current)}
-            {!editing && !current.Archived && <AssistantReview key={project+current.ID} csrf={csrf} project={project} ticket={current.ID} />}
-            {!editing && !current.Archived && (
-              <VaultTask
-                key={current.ID}
-                csrf={csrf}
-                project={project}
-                task={current.ID}
-                title={current.Title}
-              />
-            )}
+            {!draft && <div className="task-properties">
+              {meta(current)}
+                {!editing && (current.Editable || current.Restorable) && (
+                  <button
+                    className="edit-open"
+                    disabled={!ready}
+                    onClick={() => setEditing(true)}
+                  >
+                    {t("Edit task", "编辑任务")}
+                  </button>
+                )}
+            </div>}
             {editing ? (
               <EditTicket
+                ref={editor}
                 key={current.ID}
                 sessionID={sessionID}
                 card={current}
@@ -2160,7 +2159,10 @@ export function OwnerBoard({
             ) : (
               <>
                 {laterEdit && <p role="status">{laterEdit}</p>}
-                <p>{current.Description}</p>
+                {current.Description && <section className="task-description">
+                  <h2>{t("Description", "说明")}</h2>
+                  <p>{current.Description}</p>
+                </section>}
                 {current.CanStop && !current.Archived && !offline && (
                   <button
                     disabled={!ready || record?.ID !== current.ID}
@@ -2239,23 +2241,6 @@ export function OwnerBoard({
                     {record.Background?.next_offset && <button type="button" onClick={()=>setIdeaPage({ticket:record.ID,offset:record.Background?.next_offset || 0})}>{t("More ideas","更多想法")}</button>}
                   </details>
                 )}
-                {record?.ID === current.ID && record.Sessions && (
-                  <details className="detail-review">
-                    <summary>{t("Linked sessions", "关联会话")} · {record.Sessions.length}</summary>
-                    {record.Sessions.map(session => <TicketSession key={session.ID} session={session} card={record} project={project} csrf={csrf} />)}
-                  </details>
-                )}
-                {record?.ID === current.ID && !!record.Activity?.length && (
-                  <details className="detail-review">
-                    <summary>
-                      {t("Activity & agent updates", "活动与 Agent 进度")} ·{" "}
-                      {record.Activity.length}
-                    </summary>
-                    {record.Activity.map((line, i) => (
-                      <p key={i}>{line}</p>
-                    ))}
-                  </details>
-                )}
                 <div className="task-actions">
                   {!draft && !editing && (
                     <button
@@ -2301,15 +2286,6 @@ export function OwnerBoard({
                     {t("Copy link", "复制链接")}
                   </button>
                 </div>
-                {(current.Editable || current.Restorable) && (
-                  <button
-                    className="edit-open"
-                    disabled={!ready}
-                    onClick={() => setEditing(true)}
-                  >
-                    {t("Edit task", "编辑任务")}
-                  </button>
-                )}
               </>
             )}
             <DeliveryDetail d={delivery} c={current} cards={cards} updated={() => { detail.current?.close(); reload(v => v + 1); }} />
@@ -2379,12 +2355,6 @@ export function OwnerBoard({
                 {labels[byID.get(id)?.State || ""]}
               </button>
             ))}
-            {current.Progress && (
-              <>
-                <h2>{t("Progress", "执行进度")}</h2>
-                <p>{current.Progress}</p>
-              </>
-            )}
             {!draft && (
               <TicketContributions
                 key={"contributions-" + current.ID}
@@ -2471,9 +2441,39 @@ export function OwnerBoard({
                 <HubIcon name="CornerDownRight" /> {c.Key} · {c.Title} · {labels[c.State]}
               </button>
             ))}
-          </>
+          </div>
+          {!editing && <aside className="task-activity">
+            <h2>{t("Activity & execution", "活动与执行")}</h2>
+            {current.Progress && (
+              <>
+                <h2>{t("Progress", "执行进度")}</h2>
+                <p>{current.Progress}</p>
+              </>
+            )}
+            {record?.ID === current.ID && !!record.Sessions?.length && (
+              <details className="detail-review">
+                <summary>{t("Linked sessions", "关联会话")} · {record.Sessions.length}</summary>
+                {record.Sessions.map(session => (
+                  <TicketSession key={session.ID} session={session} card={record} project={project} csrf={csrf} />
+                ))}
+              </details>
+            )}
+            {record?.ID === current.ID && !!record.Activity?.length && (
+              <details className="detail-review" open>
+                <summary>{t("Activity & agent updates", "活动与 Agent 进度")} · {record.Activity.length}</summary>
+                {record.Activity.map((line, i) => <p key={i}>{line}</p>)}
+              </details>
+            )}
+            {!current.Archived && (
+              <>
+                <AssistantReview key={project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
+                <VaultTask key={current.ID} csrf={csrf} project={project} task={current.ID} title={current.Title} />
+              </>
+            )}
+          </aside>}
+          </div>
         )}
-      </dialog>
+      </Modal>
     </div>
   );
 }

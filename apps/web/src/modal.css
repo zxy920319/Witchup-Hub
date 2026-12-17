@@ -1,0 +1,78 @@
+html.hub-modal-open {
+  overflow: hidden;
+}
+dialog.hub-modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(86vw, 1040px);
+  max-width: 100%;
+  max-height: 90dvh;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 20px 72px #21183438;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  --gutter: clamp(20px, 3vw, 40px);
+}
+dialog.hub-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+.hub-modal::backdrop {
+  background: #21183470;
+  backdrop-filter: blur(3px);
+}
+.hub-modal .modal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px calc(var(--gutter) - 10px) 8px var(--gutter);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 15px;
+}
+.modal-bar > div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+dialog.hub-modal button.modal-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  outline-offset: -3px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+}
+dialog.hub-modal button.modal-close:hover {
+  background: var(--wash, #eee7fb);
+}
+.modal-content {
+  padding: 20px var(--gutter) calc(32px + env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 640px) {
+  dialog.hub-modal {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.hub-modal[open] { animation: modal-enter 150ms ease-out; }
+  @keyframes modal-enter {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+}
