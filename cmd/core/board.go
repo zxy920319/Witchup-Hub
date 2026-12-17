@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/remote"
 )
 
 const boardPath = "/app/board"
@@ -26,6 +27,8 @@ type boardProject struct {
 	Name                 string
 }
 type boardCard struct {
+	FileCount                              int
+	Cover                                  json.RawMessage
 	Type, WorkBranch, TargetBranch         string
 	TaskScope, OutOfScope, ResourceScopes  []string
 	Resources, Tools                       string
@@ -53,6 +56,15 @@ type boardCard struct {
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, workspace := r.Context(), s.store.Pool, s.store.Workspace
 	w.Header().Set("Content-Type", "application/json")
+	if r.Method == "POST" && r.URL.Path == boardPath+"/files" {
+		var in remote.Request
+		if !readLimited(w, r, &in, remote.RequestLimit("files")) || in.Project == uuid.Nil {
+			w.WriteHeader(400)
+			return
+		}
+		s.files(w, r, in, owner, remote.Response{}, nil)
+		return
+	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/ideas" {
 		s.ownerIdeas(w, r, owner)
 		return
@@ -325,7 +337,8 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		ticket = &id
 	}
 	// Read state from Core, using the immutable archive for source metadata only.
-	rows, err := pool.Query(ctx, db.BoardView+` SELECT coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),coalesce(ed.ticket->>'work_branch',r.record->>'work_branch',''),coalesce((SELECT target FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND target IS NOT NULL ORDER BY version DESC LIMIT 1),ed.ticket->>'target_branch',r.record->>'target_branch',''),
+	rows, err := pool.Query(ctx, db.BoardView+` SELECT (SELECT count(distinct (a.file_id,a.version_id)) FROM file_refs a JOIN project_files f ON (f.workspace_id,f.project_id,f.id)=(a.workspace_id,a.project_id,a.file_id) WHERE (a.workspace_id,a.project_id,a.target)=(w.workspace_id,w.project_id,w.id) AND a.kind IN ('ticket','delivery') AND f.deleted_at IS NULL),
+ (SELECT json_build_object('file_id',a.file_id,'version_id',a.version_id) FROM file_refs a JOIN project_files f ON (f.workspace_id,f.project_id,f.id)=(a.workspace_id,a.project_id,a.file_id) WHERE (a.workspace_id,a.project_id,a.target)=(w.workspace_id,w.project_id,w.id) AND a.cover AND f.deleted_at IS NULL),coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),coalesce(ed.ticket->>'work_branch',r.record->>'work_branch',''),coalesce((SELECT target FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND target IS NOT NULL ORDER BY version DESC LIMIT 1),ed.ticket->>'target_branch',r.record->>'target_branch',''),
  ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'scope')::text,'null')::json)),
  ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'out_of_scope')::text,'null')::json)),
  ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'resource_scopes')::text,'null')::json)),

@@ -96,6 +96,16 @@ func (p profile) callWithClient(client *http.Client, action string, in remote.Re
 	if res.Header.Get("Witchup-Version") != remote.Version {
 		return out, errors.New("incompatible Core version")
 	}
+	if action == "files" && res.StatusCode == 503 {
+		var problem struct{ Code string }
+		if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&problem) == nil {
+			switch problem.Code {
+			case "volume_unavailable", "volume_not_writable", "volume_full", "digest_mismatch":
+				return out, fmt.Errorf("FileStore: %s", problem.Code)
+			}
+		}
+		return out, errors.New("FileStore unavailable, reconcile before retrying")
+	}
 	if res.StatusCode == 422 {
 		var gap struct{ Delivery string }
 		if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&gap) == nil && gap.Delivery != "" {
@@ -320,7 +330,7 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 		}
 		action = "status"
 	case "status", "overview":
-	case "approve-delivery", "manage", "history", "evidence", "context", "claim", "start", "report", "complete", "block", "resume", "ack", "handoff", "retarget":
+	case "files", "approve-delivery", "manage", "history", "evidence", "context", "claim", "start", "report", "complete", "block", "resume", "ack", "handoff", "retarget":
 		limit := remote.RequestLimit(action)
 		b, err := io.ReadAll(io.LimitReader(stdin, limit+1))
 		if int64(len(b)) > limit {

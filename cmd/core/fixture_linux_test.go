@@ -47,6 +47,10 @@ func TestRemoteFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	root := t.TempDir()
+	t.Setenv("WITCHUP_FILE_ROOT", root)
+	t.Setenv("WITCHUP_FILE_VOLUME", "cli")
+	must(os.WriteFile(filepath.Join(root, ".witchup-volume"), []byte("cli"), 0600))
 	pool, err := pgxpool.New(ctx, "host=/var/run/postgresql user=postgres dbname=postgres sslmode=disable")
 	must(err)
 	defer pool.Close()

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FileLibrary } from "./file-library";
 import { useLive } from "./live";
 import { publicationDiff } from "./document-model.js";
 import { t } from "./pwa-language";
@@ -168,6 +169,7 @@ export function ProjectCharter({
             {x.change_note && " · " + x.change_note}
           </small>
           <pre>{x.body}</pre>
+          {x.space_id && <FileLibrary project={project} csrf={csrf} target={x.document_id} kind="memory" />}
         </details>
       ))}
       {!!overview?.Spaces?.length && (

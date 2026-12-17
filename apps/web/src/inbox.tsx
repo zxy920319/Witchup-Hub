@@ -1,3 +1,4 @@
+import { FileLibrary } from "./file-library";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bell, X, Settings } from "lucide-react";
@@ -387,6 +388,7 @@ export function Inbox({
                         {n.members.length > 1 && "×" + n.members.length}
                       </h4>
                       <p>{n.message}</p>
+                      {n.project && /^[0-9a-f-]{36}$/i.test(n.id) && <FileLibrary project={n.project} csrf={csrf} target={n.id} kind="messenger" />}
                       {n.members.length > 1 && (
                         <details>
                           <summary>{t("Previous updates", "此前进展")}</summary>

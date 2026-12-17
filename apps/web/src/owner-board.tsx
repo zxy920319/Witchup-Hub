@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { FileLibrary, FileCover } from "./file-library";
 import {Inbox} from "./inbox";
 import {ProjectSearch} from "./projects";
 import { TicketSession } from "./ticket-sessions";
@@ -1907,7 +1908,9 @@ export function OwnerBoard({
                                   {dueLabel(c)}
                                 </time>
                               )}
+                              {c.Cover && <FileCover csrf={csrf} project={project} cover={c.Cover} />}
                               <strong className="card-title">{c.Title}</strong>
+                              {!!c.FileCount && <small>{t("Attachments","附件")} · {c.FileCount}</small>}
                               {meta(c)}
                             </button>
                           ))}
@@ -2219,6 +2222,7 @@ export function OwnerBoard({
                     csrf={csrf}
                   />
                 )}
+                {!draft && !offline && <FileLibrary key={project+current.ID} csrf={csrf} project={project} target={current.ID} changed={()=>reload(n=>n+1)} />}
                 {record?.ID === current.ID && (record.Background || ideaOffset > 0) && (
                   <details className="detail-review" open>
                     <summary>{t("Idea background", "想法背景")} · {record.Background?.items.length || 0}{record.Background?.next_offset ? "+" : ""}</summary>
