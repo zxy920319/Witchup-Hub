@@ -10,7 +10,7 @@ dialog.hub-modal {
   max-height: 90dvh;
   padding: 0;
   border: 0;
-  border-radius: 16px;
+  border-radius: 12px;
   color: var(--ink);
   background: var(--paper);
   box-shadow: 0 20px 72px #21183438;
@@ -36,23 +36,26 @@ dialog.hub-modal[open] {
   color: var(--muted);
   font-size: 15px;
 }
-.modal-bar > div {
+.modal-heading {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-dialog.hub-modal button.modal-close {
+dialog.hub-modal button.modal-icon {
   display: grid;
   place-items: center;
   flex: 0 0 44px;
+  width: 44px;
   outline-offset: -3px;
   height: 44px;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   color: var(--ink);
 }
-dialog.hub-modal button.modal-close:hover {
+dialog.hub-modal button.modal-icon:hover {
   background: var(--wash, #eee7fb);
 }
 .modal-content {

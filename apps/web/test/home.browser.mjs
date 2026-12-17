@@ -411,6 +411,27 @@ try {
   await page.mouse.up();
   assert.ok(await detail.isVisible());
   const task = rows[0][0];
+  const copy = detail.getByRole("button", { name: "复制链接" });
+  assert.equal(await copy.count(), 1);
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: { writeText: async url => { window.copiedTask = url; } },
+  }));
+  await copy.click();
+  await detail.getByText("链接已复制").waitFor();
+  const copied = await page.evaluate(() => window.copiedTask);
+  const params = new URLSearchParams(new URL(copied).hash.split("?")[1]);
+  assert.equal(params.get("ticket"), task.Key);
+  assert.equal(params.get("project"), projects[0].ID);
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {value: undefined}));
+  await copy.click();
+  assert.equal(await detail.locator(".manual-link input").inputValue(), copied);
+  await page.keyboard.press("Escape");
+  assert.ok(await detail.isVisible());
+  await page.evaluate(() => delete navigator.clipboard);
+  const toggleActivity = detail.locator(".activity-toggle");
+  await toggleActivity.click();
+  assert.ok(await detail.locator(".task-activity").isHidden());
+  await toggleActivity.click();
   const before = {...task};
   for (const [State, Progress, Summary] of [
     ["in_progress", "Agent started", ""],
@@ -435,6 +456,7 @@ try {
   await menuButton.click();
   await page.getByText("完整新建任务").click();
   await detail.locator(".edit-ticket input").first().fill("保留我的草稿");
+  assert.equal(await copy.count(), 0);
   await page.mouse.click(5, 100);
   await detail.waitFor({ state: "hidden" });
   await menuButton.click();
