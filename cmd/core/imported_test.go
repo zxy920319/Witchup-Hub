@@ -179,7 +179,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		send("manage", reader, req, 403)
 		send("manage", reader, get, 404)
 		for range 2 {
-			if out := send("manage", key, req, 200); out.Version != 1 || !bytes.Contains(out.Context, []byte("Inbox")) {
+			if out := send("manage", key, req, 200); out.ContentVersion != 1 || out.WriteOutcome != "effective" || out.Version != 1 || !bytes.Contains(out.Context, []byte("Inbox")) {
 				t.Fatal("capture or replay")
 			}
 		}
@@ -336,6 +336,28 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		send("manage", reader, traceReq, 403)
 		send("manage", key, traceReq, 200)
 		func() {
+			for range 5 {
+				extra := uuid.New()
+				defer exec("DELETE FROM ideas WHERE id=$1", extra)
+				defer exec("DELETE FROM idea_events WHERE idea_id=$1", extra)
+				defer exec("DELETE FROM idea_provenance WHERE idea_id=$1", extra)
+				raw, _ := json.Marshal(map[string]string{"original": strings.Repeat("原话", 300)})
+				send("manage", key, remote.Request{Kind: "idea_write", Object: extra, Key: uuid.New(), Task: raw}, 200)
+				data := bytes.ReplaceAll(traceBody, []byte(id.String()), []byte(extra.String()))
+				send("manage", key, remote.Request{Kind: "idea_trace", Object: uuid.New(), Key: uuid.New(), Version: 1, Task: data}, 200)
+			}
+			page, e := q.TicketIdeas(ctx, w, p, ticket, 0)
+			must(e)
+			if page == nil || page.Next == nil || len(page.Items) != 4 {
+				t.Fatal("page one")
+			}
+			page, e = q.TicketIdeas(ctx, w, p, ticket, *page.Next)
+			must(e)
+			if page == nil || page.Next != nil || len(page.Items) != 2 {
+				t.Fatal("page two")
+			}
+		}()
+		func() {
 			ask := remote.Request{Kind: "idea_evidence", Object: ticket, Task: json.RawMessage(`{"question":"latency","speaker":"user"}`)}
 			var prev *uuid.UUID
 			for idx, quote := range []string{"reject for latency", "revised choice"} {
@@ -388,6 +410,14 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			send("manage", reader, create, 403)
 			for range 2 {
 				res := send("manage", key, create, 200)
+				restored := send("context", reader, remote.Request{TicketKey: res.TicketKey}, 200)
+				if !bytes.Contains(restored.Context, []byte("idea_background")) || !bytes.Contains(restored.Context, []byte(id.String())) || bytes.Contains(restored.Context, []byte("reject for latency")) {
+					t.Fatal("background missing or private excerpt present")
+				}
+				portable := send("manage", reader, remote.Request{Kind: "idea_portable", Object: id}, 200)
+				if !bytes.Contains(portable.Context, []byte(trace.String())) || bytes.Contains(portable.Context, []byte("reject for latency")) {
+					t.Fatal("portable references")
+				}
 				if res.TicketKey == "" || !bytes.Contains(res.Context, []byte(trace.String())) {
 					t.Fatal("missing receipt")
 				}

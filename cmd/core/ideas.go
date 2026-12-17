@@ -38,7 +38,7 @@ func (s *ownerServer) ownerIdeas(w http.ResponseWriter, r *http.Request, owner u
 			if e := tx.ActiveIdeaProject(ctx, ws, in.Project); e != nil {
 				return db.Reply{}, nil, e
 			}
-			return tx.WriteIdea(ctx, cmd, in)
+			return tx.Content(cmd.WorkspaceID).Save(ctx, cmd, in)
 		})
 		if err == nil {
 			var result remote.Response

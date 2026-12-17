@@ -14,6 +14,9 @@ type IdeaConflict struct {
 	Version int64 `json:"version"`
 }
 
+func (e IdeaConflict) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{"version": e.Version, "content_version": e.Version, "write_outcome": "conflict"})
+}
 func (e IdeaConflict) Error() string { return "idea version conflict" }
 
 type IdeaView struct {
@@ -165,7 +168,7 @@ func (q *Queries) WriteIdea(ctx context.Context, c Command, in remote.Request) (
 	if c.SessionID != nil {
 		session = *c.SessionID
 	}
-	body, err := json.Marshal(remote.Response{Session: session, State: in.Kind, Version: v.Version, Context: data})
+	body, err := json.Marshal(remote.Response{ContentVersion: v.Version, WriteOutcome: "effective", Session: session, State: in.Kind, Version: v.Version, Context: data})
 	return Reply{Status: 200, Body: body}, nil, err
 }
 

@@ -20,6 +20,7 @@ export type Card = {
   };
   ID: string;
   Key: string;
+  Background?: { items: {id:string;title:string;status:string;content_version:number;linked_version:number;sections:Record<string,string[]> | null;truncated:boolean}[];next_offset?:number };
   Sessions?: import("./ticket-sessions").Session[];
   Activity?: string[];
   Native?: boolean;

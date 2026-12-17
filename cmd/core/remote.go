@@ -86,7 +86,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		switch in.Kind {
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "delivery_status", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+		case "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -221,7 +221,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
-	if action == "manage" && (in.Kind == "idea_export" || in.Kind == "idea_links" || in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
+	if action == "manage" && (in.Kind == "idea_portable" || in.Kind == "idea_export" || in.Kind == "idea_links" || in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
 		data, version, e := q.IdeaDetails(ctx, workspace, in)
 		if errors.Is(e, pgx.ErrNoRows) {
 			w.WriteHeader(404)
@@ -231,7 +231,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, out.Version = data, version
+		out.Context, out.Version, out.ContentVersion = data, version, version
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
@@ -439,6 +439,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		out.State, out.Version, out.Snapshot = current.State, current.RowVersion, &current.SnapshotID
 		out.Context, err = s.withSpaceReview(ctx, in.Project, out.Execution, current.CanonicalJson)
+		if err == nil {
+			out.Context, err = q.WithTicketIdeas(ctx, workspace, in.Project, target.ID, in.Offset, out.Context)
+		}
 		if err != nil {
 			w.WriteHeader(503)
 			return
@@ -504,7 +507,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return q.DiscussionTask(ctx, cmd, in)
 			}
 			if in.Kind == "idea_write" {
-				return q.WriteIdea(ctx, cmd, in)
+				return q.Content(workspace).Save(ctx, cmd, in)
 			}
 			return q.ManageProject(ctx, cmd, in)
 		}

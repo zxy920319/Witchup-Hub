@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -31,7 +32,8 @@ type boardCard struct {
 	Native, Prepared                       bool
 	Specs, Dependencies                    []string
 	Activity                               []string
-	Sessions                               []linkedSession `db:"-"`
+	Background                             *db.IdeaBackground `db:"-"`
+	Sessions                               []linkedSession    `db:"-"`
 	ID                                     uuid.UUID
 	Parent                                 *uuid.UUID
 	Key, Title, State, Description         string
@@ -301,6 +303,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		return
 	}
 	// Only fetch the full recorded evidence on explicit drill-down.
+	ticketPath, pageOffset, _ := strings.Cut(ticketPath, "/ideas/")
 	var ticket *uuid.UUID
 	if detail {
 		id, err := uuid.Parse(ticketPath)
@@ -404,6 +407,17 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
 	}
 	if ticket != nil && len(cards) == 1 {
 		cards[0].Sessions, err = s.linkedSessions(ctx, project, *ticket)
+		if err == nil {
+			offset := 0
+			if value := pageOffset; value != "" {
+				offset, err = strconv.Atoi(value)
+				if err != nil || offset < 0 {
+					w.WriteHeader(400)
+					return
+				}
+			}
+			cards[0].Background, err = db.New(pool).TicketIdeas(ctx, workspace, project, *ticket, offset)
+		}
 		if err != nil {
 			w.WriteHeader(503)
 			return
