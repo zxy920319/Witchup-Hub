@@ -15,6 +15,10 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	Agent                                               string `json:",omitempty"`
+	TicketVersion                                       int64  `json:",omitempty"`
+	Development                                         bool   `json:",omitempty"`
+	ConfirmDevelopment                                  bool   `json:",omitempty"`
 	ConfirmEndpoint                                     string
 	ConfirmCodex                                        bool
 	TicketID, SnapshotID, ReviewID                      uuid.UUID
@@ -26,10 +30,11 @@ type assistantInput struct {
 	Capabilities                                        []string
 }
 type assistantDevice struct {
-	DeviceID  uuid.UUID `json:"deviceId"`
-	LeaseID   uuid.UUID `json:"leaseId"`
-	Model     string    `json:"model"`
-	Available bool      `json:"available"`
+	Development bool      `json:"development"`
+	DeviceID    uuid.UUID `json:"deviceId"`
+	LeaseID     uuid.UUID `json:"leaseId"`
+	Model       string    `json:"model"`
+	Available   bool      `json:"available"`
 }
 
 const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND model<>''"
@@ -78,7 +83,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		return
 	}
 	if !native && op == "list" {
-		rows, e := tx.Query(ctx, "SELECT device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
+		rows, e := tx.Query(ctx, "SELECT coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
 		if e != nil {
 			w.WriteHeader(503)
 			return
@@ -89,6 +94,10 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 			return
 		}
 		respond(list)
+		return
+	}
+	if !native && (op == "develop" || op == "cancelDevelopment") {
+		s.dispatch(w, r, tx, in, owner)
 		return
 	}
 	if !native && op == "history" {
@@ -196,7 +205,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 			if !in.Ready || op == "unregister" {
 				in.Model = ""
 			}
-			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register")
+			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", in.Development && op != "unregister")
 			if e != nil || tag.RowsAffected() != 1 {
 				w.WriteHeader(409)
 				return

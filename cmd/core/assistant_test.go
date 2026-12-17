@@ -121,6 +121,48 @@ func TestAssistant(t *testing.T) {
 	var history struct{ Version uuid.UUID }
 	must(json.Unmarshal([]byte(call("owner:history", 200)), &history))
 	input.SnapshotID = history.Version
+	{
+		original := input
+		input.Agent = "codex"
+		input.TicketVersion = 1
+		input.ConfirmDevelopment = true
+		call("owner:develop", 409)
+		input.Development = true
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		input.ConfirmDevelopment = false
+		call("owner:develop", 400)
+		input.ConfirmDevelopment = true
+		input.TicketVersion = 2
+		call("owner:develop", 409)
+		input.TicketVersion = 1
+		input.SnapshotID = uuid.New()
+		call("owner:develop", 409)
+		input.SnapshotID = history.Version
+		id := input.RequestID
+		for _, change := range []string{"expires_at=now()", "expires_at=now()+interval '30 seconds', revoked_at=now()"} {
+			_, err := pool.Exec(ctx, "UPDATE assistant_devices SET "+change+" WHERE device_id=$1", d)
+			must(err)
+			call("owner:develop", 409)
+		}
+		_, restoreErr := pool.Exec(ctx, "UPDATE assistant_devices SET revoked_at=NULL WHERE device_id=$1", d)
+		must(restoreErr)
+		call("owner:develop", 200)
+		call("owner:develop", 200)
+		if !strings.Contains(call("owner:history", 200), id.String()) {
+			t.Fatal("missing dispatch")
+		}
+		input.RequestID = uuid.New()
+		call("owner:develop", 409)
+		input.RequestID = id
+		call("owner:cancelDevelopment", 200)
+		if !strings.Contains(call("owner:develop", 200), "cancelled") {
+			t.Fatal("replayed cancelled dispatch")
+		}
+		input = original
+	}
+
 	call("owner:review", 200)
 	call("owner:review", 200)
 	reviewID := input.RequestID

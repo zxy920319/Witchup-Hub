@@ -2,7 +2,7 @@ import {useLive} from "./live";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { t } from "./pwa-language";
 
-type Device = {deviceId:string; leaseId:string; available:boolean; model:string};
+type Device = {development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
 type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
@@ -22,6 +22,10 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
  const [device,select]=useState(()=>sessionStorage.getItem(key)||"");
  const [devices,setDevices]=useState<Device[]>([]);
  const [entries,setEntries]=useState<Entry[]>([]);
+ const [dispatch,setDispatch]=useState<{id:string;device:string;state:string}|null>(null);
+ const [ticketVersion,setTicketVersion]=useState(0);
+ const [ready,setReady]=useState(false);
+ const [agent,setAgent]=useState("");
  const [version,setVersion]=useState("");
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
@@ -29,7 +33,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
  const api=useCallback(async(action:string,body:object={})=>{
    const res=await fetch("/owner/assistant",{method:"POST",headers:{"X-CSRF-Token":csrf,"Content-Type":"application/json"},
      body:JSON.stringify({action,projectId:project,...body}),signal:AbortSignal.timeout(6000)});
-   if(!res.ok) throw Error();
+   if(!res.ok)throw Error((await res.json().catch(()=>({}))).reason||"unknown");
    return res.json();
  },[csrf,project]);
  const refresh=useCallback(async()=>{
@@ -39,14 +43,20 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      if(seq!==sequence.current)return;
      if(!Array.isArray(list??[])||!Array.isArray(history?.reviews)||typeof history.version!=="string")throw Error();
      setDevices(list??[]);setEntries(history.reviews);setVersion(history.version);
+     setTicketVersion(history.ticketVersion);setReady(history.ready);setDispatch(history.dispatch);
    }catch{
-     if(seq===sequence.current){setDevices([]);setEntries([]);setVersion("")}
+     if(seq===sequence.current){setDevices([]);setEntries([]);setVersion("");setReady(false);setDispatch(null)}
    }
  },[api,ticket]);
  useEffect(()=>{
    void refresh();
    return ()=>{sequence.current++};
  },[refresh]);
+ useEffect(()=>{
+   if(dispatch?.state!=="queued"||busy)return;
+   const timer=setInterval(()=>void refresh(),10000);
+   return ()=>clearInterval(timer);
+ },[dispatch?.state,busy,refresh]);
  useLive("assistant board",()=>void refresh(),busy);
  const current=devices.find(d=>d.deviceId===device);
  function choose(id:string){select(id);sessionStorage.setItem(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
@@ -57,7 +67,14 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      await api(action,{requestId:crypto.randomUUID(),...body});
      if(action==="revoke")choose("");
      if(action==="pair")choose((body as {deviceId:string}).deviceId);
-   }catch{setError(t("Request failed. Check access, device and ticket version.","请求未成功，请检查授权、设备与任务版本。"))}
+   }catch(err){
+     const errors:Record<string,string>={
+       offline:t("Device offline or permission revoked.","设备已离线、租约变化或授权已撤销。"),
+       changed:t("Ticket or instructions changed. Review before retrying.","任务状态、版本、指令或 Spec 已变化，请重新核对。"),
+       blocked:t("Check dependencies and acceptance criteria.","请核对依赖和验收条件。"),
+       duplicate:t("A request already exists. Check its status.","已有派发请求，请核对状态。")
+     };
+     setError(errors[(err as Error).message]||t("Request failed. Check access, device and ticket version.","请求未成功，请检查授权、设备与任务版本。"))}
    finally{await refresh();setBusy(false)}
  }
  const external=current?.model.startsWith("API · ");
@@ -76,6 +93,26 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
        void submit("review",{deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
      }}>{t("Review ticket","审核该 Ticket")}</button>}
    </div>
+   {ticket && dispatch && <div className="assistant-bar">
+     <strong>{t("Development","开发请求")} · Codex</strong>
+     <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {dispatch.device.slice(0,8)}</small>
+     {dispatch.state==="queued"?<>
+       <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
+       <button type="button" disabled={busy} onClick={()=>void submit("cancelDevelopment",{ticketId:ticket,requestId:dispatch.id})}>{t("Cancel request","取消派发")}</button>
+     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):t("Expired","已失效")}
+   </div>}
+   {ticket && version && current?.development && dispatch?.state!=="queued" && <div className="assistant-bar">
+     <select aria-label={t("Development agent","开发 Agent")} value={agent} onChange={e=>setAgent(e.target.value)}>
+       <option value="">{t("Select development agent","选择开发 Agent")}</option>
+       <option value="codex">Codex</option>
+     </select>
+     <button type="button" disabled={busy||!agent||!ready} onClick={()=>{
+       if(!confirm([t("Dispatch development to Codex?","确认派发给 Codex 开发？"),ticket,device,
+         t("This permits editing the isolated task workspace. Ticket, instructions and specs may go to OpenAI. Expires in two minutes if unclaimed.","允许修改任务隔离工作区，任务、指令和 Spec 可能发送至 OpenAI。两分钟未领取自动失效。")].join("\n")))return;
+       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent,confirmDevelopment:true});
+     }}>{t("Dispatch development","派发开发任务")}</button>
+     {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
+   </div>}
    {!ticket && <>
      {pairing && code && !devices.some(d=>d.deviceId===incoming) ?
        <div className="assistant-pair">
