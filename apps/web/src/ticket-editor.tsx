@@ -1,9 +1,10 @@
 import { groupSnapshot } from "./board-model";
-import { useMemo, useEffect, useRef, useState } from "react";
+import { useImperativeHandle, type Ref, useMemo, useEffect, useRef, useState } from "react";
 import { t } from "./pwa-language";
 import { draftKey, readSession } from "./board-drafts";
 import { confirmReopen, type Card, url, labels } from "./board-client";
 export function EditTicket({
+  ref,
   cards,
   creating,
   sessionID,
@@ -13,6 +14,7 @@ export function EditTicket({
   cancel,
   saved,
 }: {
+  ref: Ref<{ canDismiss: () => boolean }>;
   card: Card;
   cards: Card[];
   creating: boolean;
@@ -149,16 +151,15 @@ export function EditTicket({
           pending: request,
         }),
       );
+      return true;
     } catch {
       notify(
         t("Draft not stored. Keep this tab open.", "无法暂存，请勿关闭页面。"),
       );
+      return false;
     }
   }
-  useEffect(() => {
-    if (!restored.current) return;
-    if (prior?.id === card.ID && prior.version !== card.Version) return;
-    if (
+  const dirty = Boolean(
       kind !== (card.Type || "general") ||
       branch !== (card.WorkBranch || "") ||
       target !== (card.TargetBranch || "") ||
@@ -179,8 +180,22 @@ export function EditTicket({
       prepared !== !!card.Prepared ||
       refs.join() !== (card.Specs || []).join() ||
       deps.join() !== (card.Dependencies || []).join()
-    )
-      stash();
+  );
+  const confirmDiscard = () => window.confirm(
+    t("Discard unsaved changes?", "放弃未保存的修改？"),
+  );
+  useImperativeHandle(ref, () => ({
+    canDismiss() {
+      if (busy) return false;
+      if (!dirty) return true;
+      if (prior?.id === card.ID && prior.version !== card.Version) return confirmDiscard();
+      return stash() || confirmDiscard();
+    },
+  }));
+  useEffect(() => {
+    if (!restored.current) return;
+    if (prior?.id === card.ID && prior.version !== card.Version) return;
+    if (dirty) stash();
   }, [
     kind,
     branch,
@@ -663,7 +678,7 @@ export function EditTicket({
           disabled={busy}
           onClick={() => {
             if (
-              !pending ||
+              !pending ? !dirty || confirmDiscard() :
               window.confirm(
                 t(
                   "Stop checking? Changes may already be saved.",

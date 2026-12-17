@@ -1,6 +1,7 @@
 import {useLive} from "./live";
 import { HubIcon } from "./hub-icon";
 import "../../../cmd/core/session-drafts.js";
+import "../../../cmd/core/dialog-dismiss.js";
 declare global {
   interface Window {
     witchupDrafts: {
@@ -117,7 +118,9 @@ function Editor({
 }) {
   const [r, set] = useState(entry);
   const [unresolved, blockSave] = useState(false);
+  const modified = useRef(false);
   const patch = (data: Partial<Entry>) => {
+    modified.current = true;
     changed();
     set({ ...r, ...data });
   };
@@ -141,7 +144,11 @@ function Editor({
   const fmt = (s: string) => (r.AllDay ? s.slice(0, 10) : s);
   const canChange = !slot || entry.Status === "pending";
   return (
-    <dialog ref={dialog} onCancel={close} aria-labelledby="editor-title">
+    <dialog closedby={busy ? "closerequest" : "any"} ref={dialog} onCancel={(event) => {
+      event.preventDefault();
+      // Escape may leave an in-flight save; editorRound isolates its response.
+      if (busy || !modified.current || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"))) close();
+    }} aria-labelledby="editor-title">
       <form
         onSubmit={(e) => {
           e.preventDefault();

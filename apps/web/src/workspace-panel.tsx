@@ -1,3 +1,4 @@
+import { Modal } from "./modal";
 import { FileLibrary } from "./file-library";
 import {useLive} from "./live";
 import { HubIcon } from "./hub-icon";
@@ -135,9 +136,16 @@ export function WorkspacePanel({
     [revision, compare] = useState(0),
     [dirty, mark] = useState(false);
   const discard = () =>
-    !dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+    (!dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+  function closePanel() {
+    ref.current?.close();
+    if (window.history.state?.workspacePanel) window.history.back();
+  }
   const exit = () => {
-    if (!busy && discard()) close();
+    if (busy || !discard()) return false;
+    closePanel();
+    close();
+    return true;
   };
   const [updates, background] = useState(0);
   const paused = !!(busy || dirty || note || revision || !p?.row_version);
@@ -204,6 +212,8 @@ export function WorkspacePanel({
   }
   useEffect(() => {
     ref.current?.showModal();
+    if (!window.history.state?.workspacePanel)
+      window.history.pushState({ workspacePanel: true }, "", location.href);
     void load(project).then(()=>{
       if(section) requestAnimationFrame(()=>{
         const target=ref.current?.querySelector<HTMLElement>('[data-area="'+section+'"]');
@@ -212,6 +222,14 @@ export function WorkspacePanel({
       });
     });
   }, []);
+  useEffect(() => {
+    const back = () => {
+      if (ref.current?.open && !exit())
+        window.history.pushState({ workspacePanel: true }, "", location.href);
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  });
   useEffect(() => {
     if (!dirty) return;
     const guard = (e: BeforeUnloadEvent) => {
@@ -300,7 +318,7 @@ export function WorkspacePanel({
         return;
       }
       if (!res.ok) throw Error();
-      if (!p.row_version && created) {created(p.id);return;}
+      if (!p.row_version && created) {closePanel();created(p.id);return;}
       await load(p.id, d?.id);
     } catch {
       warn(
@@ -321,21 +339,13 @@ export function WorkspacePanel({
   const old = d?.revisions[revision],
     diff = old && d ? publicationDiff(old.body, d.body) : null;
   return (
-    <dialog
-      ref={ref}
+    <Modal
+      dialog={ref}
       className="detail workspace-panel"
-      aria-label={t("Projects & documents", "项目与文档")}
-      onCancel={(e) => {
-        e.preventDefault();
-        exit();
-      }}
+      label={t("Projects & documents", "项目与文档")}
+      heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}</strong>}
+      onDismiss={exit}
     >
-      <div className="detail-header">
-        <strong data-area="overview">{t("Projects & documents", "项目与文档")}</strong>
-        <button disabled={busy} onClick={exit}>
-          {t("Close", "关闭")}
-        </button>
-      </div>
       {error && <p role="alert">{error}</p>}
       <fieldset disabled={busy}>
         <select
@@ -1080,6 +1090,6 @@ export function WorkspacePanel({
             </>
           ))}
       </fieldset>
-    </dialog>
+    </Modal>
   );
 }

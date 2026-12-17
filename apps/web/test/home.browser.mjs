@@ -75,7 +75,7 @@ try {
     if (path === "/owner/app.js")
       return r.fulfill({
         contentType: "text/javascript; charset=utf-8",
-        body: core("session-drafts.js") + core("owner.js"),
+        body: core("session-drafts.js") + core("dialog-dismiss.js") + core("owner.js"),
       });
     if (path === "/owner/devices")
       return r.fulfill({ json: { projects: [], devices: [], grants: [] } });
@@ -264,6 +264,10 @@ try {
   stream.send("calendar");
   await page.clock.runFor(350);
   assert.equal(await page.locator("dialog input").first().inputValue(), "未保存日程");
+  page.once("dialog", dialog => dialog.dismiss());
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("dialog[open] input").first().inputValue(), "未保存日程");
+  page.once("dialog", dialog => dialog.accept());
   const calendarUpdate = calendarRead();
   await page.keyboard.press("Escape");
   await calendarUpdate;
@@ -395,6 +399,14 @@ try {
     "rgb(97, 66, 184)",
   );
   const detail = page.locator("dialog.detail[open]");
+  const box = await detail.boundingBox();
+  assert.ok(Math.abs(box.x * 2 + box.width - 1280) < 2);
+  assert.ok(box.height <= 840 * 0.9);
+  await page.mouse.move(box.x + 40, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  assert.ok(await detail.isVisible());
   const task = rows[0][0];
   const before = {...task};
   for (const [State, Progress, Summary] of [
@@ -409,7 +421,22 @@ try {
   Object.assign(task, before);
   stream.send("board");
   await detail.getByText("Agent finished").waitFor({state:"detached"});
-  await page.locator("dialog.detail[open] .detail-header button").click();
+  await page.locator("dialog.detail[open] .modal-close").click();
+  await page.locator(".notice-bell:visible").first().click();
+  await page.locator(".notice-drawer[open]").waitFor();
+  await page.mouse.click(5, 100);
+  await page.locator(".notice-drawer[open]").waitFor({ state: "hidden" });
+  const menuButton = page.getByRole("button", { name: "菜单", exact: true });
+  await menuButton.click();
+  await page.getByText("完整新建任务").click();
+  await detail.locator(".edit-ticket input").first().fill("保留我的草稿");
+  await page.mouse.click(5, 100);
+  await detail.waitFor({ state: "hidden" });
+  await menuButton.click();
+  await page.getByText("继续草稿 · 保留我的草稿").click();
+  assert.equal(await detail.locator(".edit-ticket input").first().inputValue(), "保留我的草稿");
+  await page.goBack();
+  await detail.waitFor({ state: "hidden" });
   const quick = page.locator(".capture input");
   await quick.fill("未提交草稿");
   await page.locator('.rail a[href="#home"]').click();
@@ -429,6 +456,7 @@ try {
   assert.equal(await search.inputValue(), "同步");
   await page.locator(".column[data-active] .card").click();
   await page.locator("dialog.detail[open]").waitFor();
+  assert.equal((await detail.boundingBox()).width, 390);
   await page.goBack();
   await page.locator("dialog.detail[open]").waitFor({ state: "hidden" });
   assert.equal(await search.inputValue(), "同步");

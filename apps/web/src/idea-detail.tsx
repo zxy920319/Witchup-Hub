@@ -232,10 +232,14 @@ export function IdeaDetail({
     input.current?.focus();
   }
   return (
-    <dialog
+    <dialog closedby="any"
       className="idea-detail"
       ref={dialog}
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        const dirty = draft.text || draft.source || caption || address || retry;
+        if (!busy && (!dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？")))) close();
+      }}
       aria-label={v?.title || "Idea"}
     >
       <header>

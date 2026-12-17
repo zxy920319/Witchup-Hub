@@ -112,13 +112,13 @@ export async function testApp(browser, origin, password,access,ticket) {
   page.once("dialog",d=>d.accept());
   await copy.getByText("Archive project").click();
   await copy.getByText("Restore project").waitFor();
-  await copy.getByText("Close",{exact:true}).click();
+  await copy.getByRole("button",{name:"Close",exact:true}).click();
   await catalog.getByRole("button",{name:/^Archived ·/}).click();
   await templateCard.getByText("Manage / restore").click();
   page.once("dialog",d=>d.accept());
   await copy.getByText("Restore project").click();
   await copy.getByText("Archive project").waitFor();
-  await copy.getByText("Close",{exact:true}).click();
+  await copy.getByRole("button",{name:"Close",exact:true}).click();
   await catalog.getByRole("button",{name:"Active projects"}).click();
   await templateCard.getByText("Edit / archive").waitFor();
   await page.setViewportSize({width:320,height:780});

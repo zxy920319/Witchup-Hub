@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type Ref, useImperativeHandle, useEffect, useState } from "react";
 import type { RequestJSON } from "./inbox";
 import { t } from "./pwa-language";
 
@@ -44,12 +44,14 @@ async function registration() {
   return reg;
 }
 export function Preferences({
+  ref,
   initial,
   request,
   names,
   events,
   saved,
 }: {
+  ref?: Ref<{ canDismiss: () => boolean }>;
   initial: Pref;
   request: RequestJSON;
   names: Record<string, string>;
@@ -62,11 +64,16 @@ export function Preferences({
     [key, publicKey] = useState(""),
     [enabled, on] = useState(false),
     [event, select] = useState("");
+  const [dirty, mark] = useState(false);
+  useImperativeHandle(ref, () => ({
+    canDismiss: () => !busy && (!dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"))),
+  }));
   const selected = p.channels || defaults;
   const rules = p.events || {};
   const [supported, support] = useState(true);
   const [pushState, report] = useState(t("Checking…", "正在检查…"));
   function update(patch: Partial<Pref>) {
+    mark(true);
     set({ ...p, ...patch });
     message("");
   }
@@ -170,6 +177,7 @@ export function Preferences({
       }
       await request("preferences", p);
       set(await request("preferences"));
+      mark(false);
       saved();
       message(t("Saved", "已保存"));
     } catch {

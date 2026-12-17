@@ -63,6 +63,8 @@ export function Inbox({
   csrf: string;
   attention?: (n: number) => void;
 }) {
+  const settingsGuard = useRef<{ canDismiss: () => boolean }>(null);
+  const canDismiss = () => !busy && (settingsGuard.current?.canDismiss() ?? true);
   const dialog = useRef<HTMLDialogElement>(null),
     bell = useRef<HTMLButtonElement>(null);
   const [active, set] = useState<Notice[]>([]),
@@ -286,8 +288,9 @@ export function Inbox({
         {count > 0 && <b>{count}</b>}
       </button>
       {createPortal(
-        <dialog
+        <dialog closedby="any"
           className="notice-drawer"
+          onCancel={(event) => { if (!canDismiss()) event.preventDefault(); }}
           ref={dialog}
           onClose={() => {
             configure(false);
@@ -304,6 +307,7 @@ export function Inbox({
             {settings ? (
               <button
                 onClick={() => {
+                  if (!canDismiss()) return;
                   configure(false);
                   void refresh();
                 }}
@@ -321,7 +325,7 @@ export function Inbox({
             )}
             <button
               aria-label={t("Close notifications", "关闭通知")}
-              onClick={() => dialog.current?.close()}
+              onClick={() => { if (canDismiss()) dialog.current?.close(); }}
             >
               <X size={20} />
             </button>
@@ -336,6 +340,7 @@ export function Inbox({
           )}
           {settings && initial ? (
             <Preferences
+              ref={settingsGuard}
               initial={initial}
               request={request}
               names={names}
