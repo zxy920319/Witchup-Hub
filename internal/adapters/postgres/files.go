@@ -23,7 +23,7 @@ type FileInput struct {
 	Deleted bool      `json:"deleted"`
 }
 
-func (q *Queries) ReadFiles(ctx context.Context, s filestore.Store, w uuid.UUID, in remote.Request) (json.RawMessage, error) {
+func (q *Queries) ReadFiles(ctx context.Context, s filestore.Backend, w uuid.UUID, in remote.Request) (json.RawMessage, error) {
 	var f FileInput
 	if len(in.Task) > 0 && json.Unmarshal(in.Task, &f) != nil || in.Offset < 0 {
 		return nil, ErrInvalidCommand
@@ -66,7 +66,7 @@ func nullableFileID(id uuid.UUID) any {
 	}
 	return id
 }
-func (q *Queries) ChangeFile(ctx context.Context, s filestore.Store, c Command, in remote.Request) (Reply, []Message, error) {
+func (q *Queries) ChangeFile(ctx context.Context, s filestore.Backend, c Command, in remote.Request) (Reply, []Message, error) {
 	fail := func(e error) (Reply, []Message, error) { return Reply{}, nil, e }
 	w, p, id := c.WorkspaceID, c.ProjectID, in.Object
 	var f FileInput

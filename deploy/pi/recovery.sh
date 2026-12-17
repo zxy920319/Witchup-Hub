@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run with a private environment file, never credentials on the command line.
 set -euo pipefail
+deployment=$(cd "$(dirname "$0")" && pwd)
 umask 077
 source "$(dirname "$0")/staging.sh"
 exec 8>/run/witchup-recovery.lock
@@ -30,6 +31,11 @@ case ${1:-} in
     cd "$work/source"
     date -u +%s > snapshot-epoch
     docker exec -u postgres "$DB_CONTAINER" pg_dump -Fc -d witchup > database.dump
+    if [[ -n ${WITCHUP_BACKUP_WEBDAV:-} ]]; then
+      docker exec -u postgres "$DB_CONTAINER" psql -XAt -v ON_ERROR_STOP=1 -d witchup \
+        -c 'SELECT project_id,file_id,id,sha256 FROM file_versions' |
+        python3 "$deployment/backup-webdav.py" "$WITCHUP_BACKUP_WEBDAV"
+    fi
     for part in "${parts[@]}"; do
       test -e "$PI_ROOT/$part"
       unexpected=$(find "$PI_ROOT/$part" ! -type f ! -type d -print -quit)

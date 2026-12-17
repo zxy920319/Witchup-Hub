@@ -11,12 +11,21 @@ import (
 	"github.com/zxy920319/witchup/internal/remote"
 	"net/http"
 	"os"
+	"time"
 )
 
 func fileRead(kind string) bool { return kind == "list" || kind == "get" || kind == "artifacts" }
 func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Request, actor uuid.UUID, out remote.Response, check func(context.Context, *db.Queries) error) {
 	w.Header().Set("Content-Type", "application/json")
-	disk := filestore.Store{Root: os.Getenv("WITCHUP_FILE_ROOT"), Volume: os.Getenv("WITCHUP_FILE_VOLUME")}
+	var disk filestore.Backend = filestore.Store{Root: os.Getenv("WITCHUP_FILE_ROOT"), Volume: os.Getenv("WITCHUP_FILE_VOLUME")}
+	if secret, ok := os.LookupEnv("WITCHUP_FILE_WEBDAV"); ok {
+		// Only WebDAV transfers need a longer response window than ordinary RPCs.
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		defer cancel()
+		r = r.WithContext(ctx)
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(50 * time.Second))
+		disk = filestore.WebDAV(ctx, secret)
+	}
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
 	var err error
 	if fileRead(in.Kind) {
