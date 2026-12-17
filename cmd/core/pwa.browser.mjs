@@ -427,7 +427,8 @@ export async function testApp(browser, origin, password,access,ticket) {
     .selectOption({ label: "Decision record" });
   await page.getByLabel("Due date").fill("2026-12-15");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await observer.locator("dialog[open] .card").filter({hasText:"Nested capture"}).first().waitFor();
+  await observer.getByRole("button", {name: /Sub-board/}).click();
+  await observer.locator(".cards .card").filter({hasText:"Nested capture"}).first().waitFor();
   assert.ok(frames.includes("sync") && frames.includes("board"), JSON.stringify(frames));
   await observer.close();
   await page.getByText("Nested capture", { exact: true }).click();
@@ -894,7 +895,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     await destination(2).getByText(title, { exact:true }).waitFor();
     if (alreadyDone) {
       await destination(2).getByText(title, {exact:true}).click();
-      await page.getByRole("button", {name:"Browse subtasks"}).click();
+      await page.getByRole("button", {name:/Sub-board/}).click();
       for (const accept of [false, true]) {
         const warning = page.waitForEvent("dialog").then(async dialog => {
           assert.match(dialog.message(), /Finished group · .* v[0-9]+ .*Previous acceptance becomes historical/);
@@ -913,6 +914,9 @@ export async function testApp(browser, origin, password,access,ticket) {
       await drag(subtask, 2);
       await destination(2).getByText(subtask, {exact:true}).waitFor();
       await page.getByRole("button", { name: /Up one level/ }).click();
+      await page.locator("dialog[open] .subboard-link").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("dialog[open]").waitFor({state:"hidden"});
       await destination(1).getByText(title, {exact:true}).waitFor();
       await drag(title, 2);
       await destination(2).getByText(title, {exact:true}).waitFor();

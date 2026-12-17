@@ -119,7 +119,7 @@ try {
       return r.fulfill({json:visibleProjects.map(p=>({...p,Cards:rows[projects.indexOf(p)]}))});
     }
     if (path === "/app/board/" + projects[0].ID + "/" + rows[0][0].ID)
-      return r.fulfill({ json: rows[0] });
+      return r.fulfill({ json: [rows[0][0]] });
     if (path === "/app/board") {
       if (req.method() === "POST") {
         const body = req.postDataJSON();
@@ -484,6 +484,35 @@ try {
   await page.locator(".column[data-active] .card").click();
   await page.locator("dialog.detail[open]").waitFor();
   assert.equal((await detail.boundingBox()).width, 390);
+  const entry = detail.locator(".subboard-link");
+  assert.equal(await entry.count(), 0);
+  const child = { ...task, ID: crypto.randomUUID(), Parent: task.ID, Title: "检查日期", Key: "WU-40", State: "todo" };
+  rows[0].push(child,
+    { ...child, ID: crypto.randomUUID(), Title: "核对时区", Key: "WU-41", State: "done" },
+    { ...child, ID: crypto.randomUUID(), Title: "已取消", Key: "WU-42", State: "cancelled" },
+    { ...child, ID: crypto.randomUUID(), Parent: child.ID, Title: "设置格式", Key: "WU-43", State: "done" },
+  );
+  stream.send("board");
+  await entry.getByText("1 / 3 已完成").waitFor();
+  assert.equal(await detail.locator(".card").count(), 0);
+  await entry.click();
+  const firstChild = page.locator(".cards .card").filter({hasText:child.Title});
+  await firstChild.waitFor();
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await page.locator(".cards .card").filter({hasText:"设置格式"}).count(), 0);
+  await firstChild.click();
+  await entry.getByText("1 / 1 已完成").waitFor();
+  await entry.click();
+  await page.locator(".cards .card").filter({hasText:"设置格式"}).waitFor();
+  await page.locator(".project-path").getByText(child.Title).waitFor();
+  await page.getByRole("button", {name:/返回上一级/}).click();
+  await detail.getByRole("heading", {name:child.Title}).waitFor();
+  await page.keyboard.press("Escape");
+  await firstChild.waitFor();
+  await page.waitForURL(url => !url.hash.includes("ticket="));
+  await page.goBack();
+  await entry.getByText("1 / 3 已完成").waitFor();
+  assert.equal(await search.inputValue(), "同步");
   await page.goBack();
   await page.locator("dialog.detail[open]").waitFor({ state: "hidden" });
   assert.equal(await search.inputValue(), "同步");

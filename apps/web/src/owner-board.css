@@ -1504,3 +1504,49 @@
   .board-page .detail .task-tools .edit-open { padding: 0 13px; }
   .board-page .detail .task-actions :is(button:not(.card), a) { min-height: 44px; }
 }
+
+.board-page .detail button.subboard-link {
+  display: grid;
+  grid-template-columns: auto auto minmax(max-content, 1fr) minmax(72px, 30%) auto;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  margin: -6px 0 28px;
+  padding: 14px 16px;
+  border-radius: 9px;
+  color: var(--accent-dark);
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
+  font-size: 15px;
+}
+.board-page .detail button.subboard-link:hover {
+  background: var(--accent-pale);
+}
+.subboard-count {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.subboard-link progress {
+  appearance: none;
+  border: none;
+  border-radius: 8px;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  height: 6px;
+  background: var(--line);
+  accent-color: var(--accent);
+}
+.subboard-link progress::-webkit-progress-bar { background: var(--line); }
+.subboard-link progress::-webkit-progress-value { background: var(--accent); border-radius: 8px; }
+.subboard-link progress::-moz-progress-bar { background: var(--accent); }
+@media (max-width: 600px) {
+  .board-page .detail button.subboard-link {
+    grid-template-columns: auto auto 1fr auto;
+    gap: 10px 8px;
+    padding: 12px;
+  }
+  .subboard-count { text-align: right; }
+  .subboard-link progress { grid-row: 2; grid-column: 1 / -1; }
+}
