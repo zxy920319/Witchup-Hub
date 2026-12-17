@@ -146,6 +146,10 @@ try {
     await page.route("**/app/board/ideas",r=>{
      const x=r.request().postDataJSON();
      if(x.kind==="idea_search")return r.fulfill({json:{total:records.length,items:records}});
+     if(x.kind==="idea_get")return r.fulfill({json:{...records[0],original:"original",context:[{kind:"thought",attribution:"user",section:"resume",text:"**Next** ![bad](https://bad.invalid/) <script>bad()</script>",version:1}]}});
+     if(x.kind==="idea_links"||x.kind==="idea_history")return r.fulfill({json:[]});
+     if(x.kind==="idea_export")return r.fulfill({json:{markdown:"offline"}});
+     if(x.task?.note){records[0].version=2;records[0].title="Other change";return r.fulfill({status:409})}
      if(failure){const status=failure;failure=0;return r.fulfill({status})}
      assert.equal(x.task.link.target,projects[0].ID);
      records.push({id:x.object_id,version:1,title:x.task.original,status:"Inbox",tags:[],projects:[projects[0].ID],updated_at:new Date().toISOString()});
@@ -161,6 +165,19 @@ try {
     await page.locator(".pocket .primary").click();
     await page.locator(".pocket article").waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.locator(".idea-title").press("Enter");
+    const dialog=page.locator(".idea-detail");
+    await dialog.locator("strong").first().waitFor();
+    assert.equal(await dialog.locator("script,img").count(),0);
+    assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await dialog.locator("textarea").first().fill("My draft");
+    await dialog.locator(".primary").click();
+    await dialog.locator("pre").filter({hasText:"Other change"}).waitFor();
+    assert.equal(await dialog.locator("textarea").first().inputValue(),"My draft");
+    const download=page.waitForEvent("download");
+    await dialog.getByText("↓ Markdown").click();
+    assert.match((await download).suggestedFilename(),/v1\.md$/);
+    await page.keyboard.press("Escape");
     await input.fill("Offline draft");
     await page.evaluate(()=>window.dispatchEvent(new Event("offline")));
     await page.locator(".pocket [role=status]").filter({hasText:/离线|Offline/}).waitFor();

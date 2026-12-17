@@ -1,0 +1,648 @@
+import { useEffect, useRef, useState } from "react";
+import Markdown from "react-markdown";
+import { ideasApi, label, problem, states, type Idea } from "./ideas";
+import type { Project } from "./board-client";
+import { t } from "./pwa-language";
+
+type Note = {
+  section: string;
+  kind: string;
+  text: string;
+  version: number;
+  attribution: string;
+  source?: string;
+  unverified?: boolean;
+  corrects?: number;
+};
+type Full = Idea & { original: string; context: Note[] | null };
+type Entry = {
+  version: number;
+  kind: string;
+  note?: Note;
+  actor_id: string;
+  attribution: string;
+  recorded_at: string;
+};
+type Link = {
+  src: string;
+  target: string;
+  kind: string;
+  label: string;
+  address: string;
+};
+const sections = [
+  "resume",
+  "questions",
+  "origin",
+  "understanding",
+  "decisions",
+  "insights",
+];
+const names = [
+  t("Resume point", "续谈点"),
+  t("Open questions", "未决问题"),
+  t("Origin", "动机"),
+  t("Understanding", "当前认识"),
+  t("Decisions", "有效决定"),
+  t("Insights", "发现与分歧"),
+];
+const tabs = [
+  t("Context", "上下文"),
+  t("Timeline", "时间线"),
+  t("Related", "关联"),
+  t("Sources", "来源"),
+];
+const kinds = [
+  "thought",
+  "fact",
+  "hypothesis",
+  "suggestion",
+  "dissent",
+  "feedback",
+  "candidate",
+];
+const empty = {
+  section: "insights",
+  kind: "thought",
+  text: "",
+  source: "",
+  corrects: 0,
+  unverified: false,
+};
+function Safe({ text }: { text: string }) {
+  return (
+    <Markdown skipHtml disallowedElements={["img", "a"]} unwrapDisallowed>
+      {text}
+    </Markdown>
+  );
+}
+function summary(v: Full) {
+  return [
+    v.title,
+    v.status,
+    v.summary,
+    v.tags.join(", "),
+    ...(v.context || []).map(
+      (n) => n.section + " · " + n.kind + " · " + n.text,
+    ),
+  ].join("\n");
+}
+
+export function IdeaDetail({
+  id,
+  csrf,
+  projects,
+  project,
+  open,
+  close,
+}: {
+  id: string;
+  csrf: string;
+  projects: Project[];
+  project: string;
+  open: (id: string) => void;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [v, set] = useState<Full>(),
+    [tab, show] = useState(0),
+    [links, relations] = useState<Link[]>([]),
+    [events, timeline] = useState<Entry[]>([]),
+    [old, compare] = useState<Full>(),
+    [fresh, conflict] = useState<Full>();
+  const [draft, edit] = useState(empty),
+    [busy, wait] = useState(false),
+    [message, say] = useState(""),
+    [scope, select] = useState(project),
+    [relation, choose] = useState("related"),
+    [target, point] = useState(""),
+    [caption, name] = useState(""),
+    [address, url] = useState("");
+  const [count, reload] = useState(0);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [retry, pending] = useState<object>();
+  function read<T>(kind: string, extra: object = {}) {
+    return ideasApi<T>(csrf, {
+      kind,
+      object_id: id,
+      project_id: scope || undefined,
+      ...extra,
+    });
+  }
+  useEffect(() => {
+    const d = dialog.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  useEffect(() => {
+    let active = true;
+    relations([]);
+    Promise.all([
+      read<Full>("idea_get"),
+      read<Link[]>("idea_links"),
+      read<Entry[]>("idea_history"),
+    ])
+      .then(([a, b, c]) => {
+        if (active) {
+          set(a);
+          relations(b);
+          timeline(c);
+        }
+      })
+      .catch((e) => {
+        if (active) say(problem(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, count, scope]);
+  async function save(task: object, p = scope, again = false) {
+    if (!v || busy || fresh) return;
+    const request = again
+      ? retry
+      : {
+          kind: "idea_write",
+          object_id: id,
+          row_version: v.version,
+          request_id: crypto.randomUUID(),
+          project_id: p || undefined,
+          task,
+        };
+    if (!request) return;
+    wait(true);
+    say("");
+    try {
+      const result = await ideasApi<Full>(csrf, request);
+      set(result);
+      pending(undefined);
+      if ("note" in task || again) edit(empty);
+      reload((x) => x + 1);
+      say(t("Saved", "已保存"));
+    } catch (e) {
+      say(problem(e));
+      if ((e as Error).message === "409") {
+        pending(undefined);
+        try {
+          conflict(await read<Full>("idea_get"));
+        } catch (err) {
+          say(problem(err));
+        }
+      } else if (!["400", "403", "401", "404"].includes((e as Error).message))
+        pending(request);
+      else if ((e as Error).message === "400")
+        say(t("Check fields and linked object.", "请检查字段与关联对象。"));
+    } finally {
+      wait(false);
+    }
+  }
+  async function share(copy: boolean) {
+    if (!v) return;
+    try {
+      const { markdown } = await read<{ markdown: string }>("idea_export", {
+        exact_revision: v.version,
+      });
+      if (copy) {
+        await navigator.clipboard.writeText(markdown);
+        say(t("Copied", "已复制"));
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob([markdown], { type: "text/markdown;charset=utf-8" }),
+      );
+      a.download = "idea-" + id + "-v" + v.version + ".md";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) {
+      say(problem(e));
+    }
+  }
+  const disabled = busy || !!fresh || !!retry;
+  const notes = v?.context || [];
+  function start(n: Note, withdraw = false) {
+    edit({
+      section: n.section,
+      kind: withdraw ? "withdraw" : n.kind,
+      text: withdraw ? "" : n.text,
+      source: n.source || "",
+      corrects: n.version,
+      unverified: !!n.unverified,
+    });
+    input.current?.focus();
+  }
+  return (
+    <dialog
+      className="idea-detail"
+      ref={dialog}
+      onCancel={close}
+      aria-label={v?.title || "Idea"}
+    >
+      <header>
+        <button onClick={close}>{t("Close", "关闭")}</button>
+        <button onClick={() => share(true)}>{t("Copy", "复制")}</button>
+        <button onClick={() => share(false)}>↓ Markdown</button>
+      </header>
+      <div role="status">{message}</div>
+      {retry && (
+        <button onClick={() => save({}, scope, true)}>
+          {t("Retry same request", "按原请求重试")}
+        </button>
+      )}
+      {v && fresh && (
+        <section>
+          <h3>
+            {t("Concurrent edit · draft retained", "并发变更 · 草稿已保留")}
+          </h3>
+          {[v, fresh].map((x) => (
+            <pre key={x.version}>
+              v{x.version}
+              {"\n"}
+              {summary(x)}
+            </pre>
+          ))}
+          <button
+            onClick={() => {
+              set(fresh);
+              conflict(undefined);
+              reload((x) => x + 1);
+              say("");
+            }}
+          >
+            {t("Review draft against latest", "使用最新版继续核对草稿")}
+          </button>
+        </section>
+      )}
+      {!v ? (
+        message ? (
+          <button onClick={() => reload((x) => x + 1)}>
+            {t("Retry", "重试")}
+          </button>
+        ) : (
+          t("Loading…", "加载中…")
+        )
+      ) : (
+        <>
+          <h2>{v.title}</h2>
+          <small>
+            {id} · v{v.version}
+          </small>
+          <nav>
+            {tabs.map((x, i) => (
+              <button key={x} aria-pressed={tab === i} onClick={() => show(i)}>
+                {x}
+              </button>
+            ))}
+          </nav>
+          {tab === 0 && (
+            <>
+              {sections.slice(0, 2).map((s, i) => (
+                <section key={s}>
+                  <h3>{names[i]}</h3>
+                  {notes
+                    .filter((n) => n.section === s)
+                    .map((n) => (
+                      <Safe key={n.version} text={n.text} />
+                    ))}
+                  {!notes.some((n) => n.section === s) && t("Unknown", "未知")}
+                </section>
+              ))}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  save({ note: { ...draft, attribution: "user" } });
+                }}
+              >
+                <footer>
+                  <select
+                    aria-label={t("Section", "分区")}
+                    disabled={!!draft.corrects}
+                    value={draft.section}
+                    onChange={(e) =>
+                      edit({
+                        ...draft,
+                        section: e.target.value,
+                        kind:
+                          e.target.value === "decisions"
+                            ? "decision"
+                            : "thought",
+                      })
+                    }
+                  >
+                    {sections.map((s, i) => (
+                      <option key={s} value={s}>
+                        {names[i]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={t("Kind", "类型")}
+                    disabled={
+                      draft.section === "decisions" || draft.kind === "withdraw"
+                    }
+                    value={draft.kind}
+                    onChange={(e) => edit({ ...draft, kind: e.target.value })}
+                  >
+                    {(draft.kind === "withdraw" || draft.section === "decisions"
+                      ? [draft.kind]
+                      : kinds
+                    ).map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </footer>
+                <textarea
+                  ref={input}
+                  aria-label={t("Note", "内容")}
+                  placeholder={
+                    draft.kind === "withdraw"
+                      ? t("Reason", "撤回原因")
+                      : t("Add a thought…", "追加想法…")
+                  }
+                  value={draft.text}
+                  onChange={(e) => edit({ ...draft, text: e.target.value })}
+                />
+                <input
+                  aria-label={t("Source", "依据")}
+                  placeholder={t(
+                    "Shared evidence · required for decisions",
+                    "共享依据，确认决定必填",
+                  )}
+                  required={draft.kind === "decision"}
+                  value={draft.source}
+                  onChange={(e) => edit({ ...draft, source: e.target.value })}
+                />
+                <footer>
+                  {!!draft.corrects && (
+                    <button type="button" onClick={() => edit(empty)}>
+                      {t("Cancel correction", "取消更正")} v{draft.corrects}
+                    </button>
+                  )}
+                  <button
+                    disabled={disabled || !draft.text.trim()}
+                    className="primary"
+                  >
+                    {t("Save note", "保存内容")}
+                  </button>
+                </footer>
+              </form>
+              <details>
+                <summary>
+                  {t("Metadata and original", "基本信息和原话")}
+                </summary>
+                <pre>{v.original}</pre>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const d = new FormData(e.currentTarget);
+                    save({
+                      title: d.get("title"),
+                      summary: d.get("summary"),
+                      tags: String(d.get("tags"))
+                        .split(",")
+                        .map((x) => x.trim())
+                        .filter(Boolean),
+                      status: d.get("status"),
+                    });
+                  }}
+                >
+                  <label>
+                    {t("Title", "标题")}
+                    <input name="title" defaultValue={v.title} required />
+                  </label>
+                  <label>
+                    {t("Summary", "摘要")}
+                    <textarea name="summary" defaultValue={v.summary} />
+                  </label>
+                  <label>
+                    {t("Tags", "标签")}
+                    <input name="tags" defaultValue={v.tags.join(", ")} />
+                  </label>
+                  <select
+                    name="status"
+                    aria-label="Status"
+                    defaultValue={v.status}
+                  >
+                    {states.map((x) => (
+                      <option value={x} key={x}>
+                        {label(x)}
+                      </option>
+                    ))}
+                  </select>
+                  <button disabled={disabled}>{t("Save", "保存")}</button>
+                </form>
+              </details>
+              {sections.map((s, i) => (
+                <section key={s}>
+                  <h3>{names[i]}</h3>
+                  {notes
+                    .filter((n) => n.section === s)
+                    .map((n) => (
+                      <div key={n.version}>
+                        <small>
+                          {n.kind} · {n.attribution} · v{n.version}
+                        </small>
+                        <Safe text={n.text} />
+                        <footer>
+                          <button onClick={() => start(n)}>
+                            {t("Correct", "更正")}
+                          </button>
+                          <button onClick={() => start(n, true)}>
+                            {t("Withdraw", "撤回")}
+                          </button>
+                        </footer>
+                      </div>
+                    ))}
+                </section>
+              ))}
+            </>
+          )}
+          {tab === 1 && (
+            <>
+              {old && (
+                <section>
+                  {[old, v].map((x, i) => (
+                    <pre key={i}>
+                      v{x.version}
+                      {"\n"}
+                      {summary(x)}
+                    </pre>
+                  ))}
+                </section>
+              )}
+              {events.map((x) => (
+                <section key={x.version}>
+                  <small>
+                    {x.recorded_at} · {x.attribution} · {x.actor_id}
+                  </small>
+                  <p>
+                    v{x.version} · {x.kind} {x.note?.text}
+                  </p>
+                  <button
+                    onClick={() =>
+                      read<Full>("idea_version", { exact_revision: x.version })
+                        .then(compare)
+                        .catch((e) => say(problem(e)))
+                    }
+                  >
+                    {t("Compare", "比较")}
+                  </button>
+                </section>
+              ))}
+              {events.length > 0 && events[events.length - 1].version > 1 && (
+                <button
+                  onClick={() =>
+                    read<Entry[]>("idea_history", {
+                      before_revision: events[events.length - 1].version,
+                    })
+                      .then((x) => timeline([...events, ...x]))
+                      .catch((e) => say(problem(e)))
+                  }
+                >
+                  {t("Older", "更早记录")}
+                </button>
+              )}
+            </>
+          )}
+          {tab === 3 &&
+            notes.map((n) => (
+              <p key={n.version}>
+                v{n.version} ·{" "}
+                {n.unverified || !n.source ? t("Unknown", "未知") : n.source}
+              </p>
+            ))}
+          {tab >= 2 && (
+            <>
+              <select
+                aria-label={t("Reference project", "引用项目")}
+                value={scope}
+                onChange={(e) => select(e.target.value)}
+              >
+                <option value="">{t("Default project", "默认项目")}</option>
+                {projects.map((p) => (
+                  <option key={p.ID} value={p.ID}>
+                    {p.Name}
+                  </option>
+                ))}
+              </select>
+              {links
+                .filter(
+                  (l) =>
+                    (tab === 3) ===
+                    ["spec", "ticket", "conversation", "source"].includes(
+                      l.kind,
+                    ),
+                )
+                .map((l) => {
+                  const other = l.src === id ? l.target : l.src;
+                  return (
+                    <section key={l.kind + l.src + l.target}>
+                      {l.kind} ·{" "}
+                      {l.label ||
+                        projects.find((p) => p.ID === other)?.Name ||
+                        other}
+                      {["related", "part", "derived"].includes(l.kind) && (
+                        <button onClick={() => open(other)}>
+                          {t("Open", "打开")}
+                        </button>
+                      )}
+                      {l.address && /^https?:\/\//i.test(l.address) && (
+                        <a rel="noreferrer" target="_blank" href={l.address}>
+                          {l.address}
+                        </a>
+                      )}
+                      {l.src === id && (
+                        <button
+                          disabled={disabled}
+                          onClick={() =>
+                            save(
+                              {
+                                link: {
+                                  kind: l.kind,
+                                  target: l.target,
+                                  remove: true,
+                                },
+                              },
+                              l.kind === "project" ? l.target : scope,
+                            )
+                          }
+                        >
+                          {t("Unlink", "解除关联")}
+                        </button>
+                      )}
+                    </section>
+                  );
+                })}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  save({
+                    link: {
+                      kind: relation,
+                      target:
+                        relation === "project"
+                          ? scope
+                          : target || crypto.randomUUID(),
+                      label: caption,
+                      address,
+                    },
+                  });
+                }}
+              >
+                <select
+                  aria-label={t("Relation", "关系")}
+                  value={relation}
+                  onChange={(e) => {
+                    choose(e.target.value);
+                    point("");
+                  }}
+                >
+                  {[
+                    "related",
+                    "derived",
+                    "part",
+                    "project",
+                    "outcome",
+                    "spec",
+                    "ticket",
+                    "conversation",
+                    "source",
+                  ].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+                {!["project", "source", "outcome"].includes(relation) && (
+                  <input
+                    required
+                    placeholder="UUID"
+                    aria-label="UUID"
+                    value={target}
+                    onChange={(e) => point(e.target.value)}
+                  />
+                )}
+                <input
+                  placeholder={t("Description", "说明")}
+                  aria-label={t("Description", "说明")}
+                  value={caption}
+                  required={["source", "outcome"].includes(relation)}
+                  onChange={(e) => name(e.target.value)}
+                />
+                <input
+                  type="url"
+                  aria-label="URL"
+                  placeholder="https://"
+                  value={address}
+                  onChange={(e) => url(e.target.value)}
+                />
+                <button
+                  disabled={disabled || (relation === "project" && !scope)}
+                >
+                  {t("Link", "添加关联")}
+                </button>
+              </form>
+            </>
+          )}
+        </>
+      )}
+    </dialog>
+  );
+}

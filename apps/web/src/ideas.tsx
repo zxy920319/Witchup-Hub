@@ -4,6 +4,7 @@ import { HubRail } from "./hub-rail";
 import { t } from "./pwa-language";
 import type { Project } from "./board-client";
 import "./ideas.css";
+import { IdeaDetail } from "./idea-detail";
 
 export type Idea = {
   id: string;
@@ -62,6 +63,7 @@ export function Ideas({
   offline: boolean;
   initial: string;
 }) {
+  const [selected, openIdea] = useState("");
   const storage = "ideas:" + session + ":" + initial;
   const [draft, setDraft] = useState(() => {
     try {
@@ -336,7 +338,12 @@ export function Ideas({
                     {i.pinned ? <PinOff size={17} /> : <Pin size={17} />}
                   </button>
                   <div>
-                    <strong>{i.title}</strong>
+                    <button
+                      className="idea-title"
+                      onClick={() => openIdea(i.id)}
+                    >
+                      {i.title}
+                    </button>
                     {i.summary && <p>{i.summary}</p>}
                     <small>
                       {[
@@ -376,6 +383,20 @@ export function Ideas({
               )}
             </>
           ))}
+        {selected && (
+          <IdeaDetail
+            key={selected}
+            id={selected}
+            csrf={csrf}
+            projects={projects}
+            project={project}
+            open={openIdea}
+            close={() => {
+              openIdea("");
+              reload((v) => v + 1);
+            }}
+          />
+        )}
       </main>
     </div>
   );
