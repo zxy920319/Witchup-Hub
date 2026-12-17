@@ -160,6 +160,30 @@ func TestAssistant(t *testing.T) {
 		if !strings.Contains(call("owner:develop", 200), "cancelled") {
 			t.Fatal("replayed cancelled dispatch")
 		}
+		input.RequestID = uuid.New()
+		call("owner:develop", 200)
+		input.Dispatch = input.RequestID
+		if !strings.Contains(call("reserve", 200), input.Dispatch.String()) {
+			t.Fatal("missing reservation")
+		}
+		if !strings.Contains(call("reserve", 200), "idle") {
+			t.Fatal("double reservation")
+		}
+		input.Phase = "unknown"
+		input.Sequence = 2
+		input.Tests = "unverified"
+		call("progress", 200)
+		call("progress", 409)
+		input.Sequence = 1
+		call("progress", 409)
+		input.Sequence = 3
+		input.Phase = "review"
+		call("progress", 409)
+		input.Phase = "failed"
+		call("progress", 200)
+		if !strings.Contains(call("dispatchStatus", 200), "failed") || !strings.Contains(call("owner:history", 200), "failed") {
+			t.Fatal("missing progress")
+		}
 		input = original
 	}
 

@@ -22,7 +22,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
  const [device,select]=useState(()=>sessionStorage.getItem(key)||"");
  const [devices,setDevices]=useState<Device[]>([]);
  const [entries,setEntries]=useState<Entry[]>([]);
- const [dispatch,setDispatch]=useState<{id:string;device:string;state:string}|null>(null);
+ const [dispatch,setDispatch]=useState<{id:string;device:string;state:string;tests:string;execution?:string}|null>(null);
  const [ticketVersion,setTicketVersion]=useState(0);
  const [ready,setReady]=useState(false);
  const [agent,setAgent]=useState("");
@@ -53,7 +53,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
    return ()=>{sequence.current++};
  },[refresh]);
  useEffect(()=>{
-   if(dispatch?.state!=="queued"||busy)return;
+   if(!dispatch||!["queued","reserved","running","unknown"].includes(dispatch.state)||busy)return;
    const timer=setInterval(()=>void refresh(),10000);
    return ()=>clearInterval(timer);
  },[dispatch?.state,busy,refresh]);
@@ -99,9 +99,9 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
        <button type="button" disabled={busy} onClick={()=>void submit("cancelDevelopment",{ticketId:ticket,requestId:dispatch.id})}>{t("Cancel request","取消派发")}</button>
-     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):t("Expired","已失效")}
+     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.execution?.slice(0,8)} {dispatch.tests && t("Tests","测试")+" · "+dispatch.tests}</span>}
    </div>}
-   {ticket && version && current?.development && dispatch?.state!=="queued" && <div className="assistant-bar">
+   {ticket && version && current?.development && !["queued","reserved","running","unknown"].includes(dispatch?.state??"") && <div className="assistant-bar">
      <select aria-label={t("Development agent","开发 Agent")} value={agent} onChange={e=>setAgent(e.target.value)}>
        <option value="">{t("Select development agent","选择开发 Agent")}</option>
        <option value="codex">Codex</option>
