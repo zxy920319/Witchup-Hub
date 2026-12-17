@@ -137,6 +137,19 @@ infer write access. Memory requires memory_read and live product validation.
 Use only supported product interfaces. Never reuse Hub credentials for it.
 Installing or updating this Skill grants no access.
 
+## Witchup Space charter
+
+Until an approved source switch, follow the current Hub publication.
+For comparison, or after the switch for decisions that depend on the
+charter, verify the current Memory main HEAD through the authorized
+Git source. Do not copy the SHA from the search result or pin it in
+a project. After memory status, pipe {"commit":"<40 hex digits>"}
+to memory charter on the same prefix. This composes search and document
+under project authorization and returns reference:witchup-collaboration
+in Space witchup at that commit. Recheck HEAD if it moved during the read.
+On denial, offline access, stale index, or conflicts, report the gap and
+pause affected decisions. Never substitute a cached copy. Retain local rules.
+
 ## Memory in a fresh session
 
 Run witchup projects --access and select the authorized project UUID. Keep any
