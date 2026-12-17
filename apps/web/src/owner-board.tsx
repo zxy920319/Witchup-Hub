@@ -15,7 +15,6 @@ import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
 import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
-import { VaultTask } from "./vault-task";
 import mark from "./assets/witchup.svg?raw";
 import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
@@ -2465,10 +2464,7 @@ export function OwnerBoard({
               </details>
             )}
             {!current.Archived && (
-              <>
-                <AssistantReview key={project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
-                <VaultTask key={current.ID} csrf={csrf} project={project} task={current.ID} title={current.Title} />
-              </>
+              <AssistantReview key={project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
             )}
           </aside>}
           </div>
