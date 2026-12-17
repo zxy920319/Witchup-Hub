@@ -77,7 +77,7 @@ func (p profile) memoryRequest(action string, in io.Reader) (string, []byte, err
 		return "", nil, invalid
 	}
 	switch action {
-	case "search", "context", "ideas", "artifacts":
+	case "graph", "search", "context", "ideas", "artifacts":
 		fields["project_id"], _ = json.Marshal(id)
 		body, err := json.Marshal(fields)
 		return action, body, err

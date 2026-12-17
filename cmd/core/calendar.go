@@ -55,7 +55,7 @@ func calendarPreview(ctx context.Context, base http.Handler) (http.Handler, func
 func (v calendarView) routes(base http.Handler, root string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", base)
-	for route, file := range map[string]string{"/calendar": "calendar.html", "/calendar.js": "assets/calendar.js", "/calendar.css": "calendar.css"} {
+	for route, file := range map[string]string{"/calendar": "calendar.html", "/runtime.js": "assets/runtime.js", "/g6.js": "assets/g6.js", "/calendar.js": "assets/calendar.js", "/calendar.css": "calendar.css"} {
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
 			http.ServeFile(w, r, root+"/"+file)

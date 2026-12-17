@@ -10,6 +10,7 @@ await build({
   build: {
     outDir: fileURLToPath(preview),
     emptyOutDir: true,
+    rolldownOptions: { output: { chunkFileNames: chunk => chunk.isDynamicEntry ? "assets/g6.js" : "assets/runtime.js" } },
     lib: {
       entry: fileURLToPath(new URL("calendar.tsx", source)),
       formats: ["es"],

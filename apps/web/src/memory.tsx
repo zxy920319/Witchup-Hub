@@ -1,0 +1,579 @@
+import { useEffect, useRef, useState } from "react";
+import { Modal } from "./modal";
+import { t } from "./pwa-language";
+import { boardRoute } from "./board-route";
+import type { Project } from "./board-client";
+import "./memory.css";
+import MapView from "./memory-graph";
+export type Item = {
+  ID: string;
+  Title: string;
+  Kind: string;
+  Origin: string;
+  Path: string;
+  Updated: string;
+  Revision: string;
+};
+export type Link = { From: string; To: string; Kind: string; Evidence: string };
+export type Library = { Nodes: Item[]; Edges: Link[] };
+type Data = {
+  library: Library;
+  commit: string;
+  snapshot: string;
+  markdown: string;
+  hits: string[];
+};
+type Props = {
+  project: string;
+  csrf: string;
+  projects?: Project[];
+  task?: { ID: string; Title: string; Description?: string };
+  compact?: boolean;
+};
+async function request(
+  project: string,
+  csrf: string,
+  Action: string,
+  fields = {},
+  signal?: AbortSignal,
+): Promise<Data> {
+  const res = await fetch("/app/board/memory", {
+    method: "POST",
+    cache: "no-store",
+    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ Project: project, Action, ...fields }),
+    signal,
+  });
+  if (!res.ok) throw Error(String(res.status));
+  if (res.status === 204) return {} as Data;
+  const result = await res.json();
+  if (
+    !result.snapshot ||
+    (Action === "library" &&
+      (!Array.isArray(result.library?.Nodes) ||
+        !Array.isArray(result.library?.Edges)))
+  )
+    throw Error("503");
+  return result;
+}
+export function MemoryDialog(props: Props & { close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <Modal
+      dialog={ref}
+      className="memory-dialog"
+      heading={<strong>Memory · {t("Knowledge library", "项目知识库")}</strong>}
+      onDismiss={props.close}
+      onClose={props.close}
+    >
+      <Memory {...props} />
+    </Modal>
+  );
+}
+export function TaskMemory(props: Props) {
+  const [open, toggle] = useState(false);
+  return (
+    <details onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>{t("Related memory", "相关记忆")}</summary>
+      {open && <Memory {...props} />}
+    </details>
+  );
+}
+export function Memory(props: Props) {
+  const { project, csrf, task, compact } = props;
+  const [version, refresh] = useState(0),
+    [data, set] = useState<Data>(),
+    [error, fail] = useState("");
+  const [other, compare] = useState(""),
+    [extra, load] = useState<Data>();
+  const [locked, lock] = useState("");
+  useEffect(() => {
+    const controller = new AbortController(),
+      signal = controller.signal;
+    set(undefined);
+    load(undefined);
+    fail("");
+    lock("");
+    let busy = false;
+    async function read() {
+      if (busy || signal.aborted || document.hidden) return;
+      busy = true;
+      let target = project;
+      try {
+        const main = await request(project, csrf, "library", {}, signal);
+        target = other;
+        const second = other
+          ? await request(other, csrf, "library", {}, signal)
+          : undefined;
+        if (!signal.aborted && !document.hidden) {
+          set(main);
+          load(second);
+          fail("");
+          lock("");
+        }
+      } catch (e) {
+        if (!signal.aborted) {
+          set(undefined);
+          load(undefined);
+          lock(target);
+          fail((e as Error).message);
+        }
+      } finally {
+        busy = false;
+      }
+    }
+    void read();
+    const timer = setInterval(read, 60000);
+    const channel = new BroadcastChannel("witchup-memory-scope");
+    channel.onmessage = (event) => {
+      if ([project, other].includes(event.data)) {
+        set(undefined);
+        load(undefined);
+        refresh((x) => x + 1);
+      }
+    };
+    function visibility() {
+      if (document.hidden) {
+        set(undefined);
+        load(undefined);
+      } else void read();
+    }
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      channel.close();
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [version, project, csrf, other]);
+  async function change(id: string, action: string) {
+    set(undefined);
+    load(undefined);
+    try {
+      await request(id, csrf, action);
+      const notify = new BroadcastChannel("witchup-memory-scope");
+      notify.postMessage(id);
+      notify.close();
+      refresh((x) => x + 1);
+    } catch {
+      fail("503");
+    }
+  }
+  return (
+    <div className="mem">
+      {other && (
+        <button type="button" onClick={() => compare("")}>
+          {t("Current project only", "仅当前项目")}
+        </button>
+      )}
+      {error === "403" ? (
+        <button type="button" onClick={() => change(locked, "enable")}>
+          {t(
+            "Enable memory:read for this session",
+            "为当前会话启用记忆只读权限",
+          )}{" "}
+          · {props.projects?.find((p) => p.ID === locked)?.Name || locked}
+        </button>
+      ) : error ? (
+        <button type="button" onClick={() => refresh((x) => x + 1)}>
+          {t("Memory unavailable · retry", "记忆暂不可用 · 重试")}
+        </button>
+      ) : !data ? (
+        <p>{t("Loading…", "加载中…")}</p>
+      ) : (
+        <Browser
+          key={[project, data.snapshot, other, extra?.snapshot].join()}
+          {...props}
+          data={data}
+          extra={extra}
+          other={other}
+          compare={(id) => {
+            set(undefined);
+            compare(id);
+          }}
+          invalidate={() => refresh((x) => x + 1)}
+        />
+      )}
+      {data && !compact && !task && (
+        <footer>
+          {[project, other].filter(Boolean).map((id) => (
+            <button
+              type="button"
+              key={id}
+              onClick={() => change(id, "disable")}
+            >
+              {t("Revoke session access", "撤销本会话授权")} ·{" "}
+              {props.projects?.find((p) => p.ID === id)?.Name}
+            </button>
+          ))}
+        </footer>
+      )}
+    </div>
+  );
+}
+function Browser({
+  data,
+  extra,
+  other,
+  compare,
+  project,
+  csrf,
+  task,
+  compact,
+  projects,
+  invalidate,
+}: Props & {
+  data: Data;
+  extra?: Data;
+  other: string;
+  compare: (id: string) => void;
+  invalidate: () => void;
+}) {
+  const ticket = task ? "hub:ticket:" + task.ID : "";
+  const [unverified, mark] = useState(false);
+  const [tab, go] = useState(task ? "related" : "overview"),
+    [query, search] = useState(""),
+    [kind, filter] = useState("");
+  const [selected, select] = useState(""),
+    [body, read] = useState({ id: "", text: "" }),
+    [hits, show] = useState<string[]>([]),
+    [busy, wait] = useState(false);
+  const nodes = new Map(
+    [...(extra?.library.Nodes || []), ...data.library.Nodes].map((n) => [
+      n.ID,
+      n,
+    ]),
+  );
+  const edges = [
+    ...new Map(
+      [...data.library.Edges, ...(extra?.library.Edges || [])].map((e) => [
+        JSON.stringify(e),
+        e,
+      ]),
+    ).values(),
+  ];
+  // Shared documents can bridge two independently authorised project views.
+  if (extra) {
+    const fromOther = new Set(
+      extra.library.Nodes.filter((n) => n.Path).map((n) => n.ID),
+    );
+    for (const n of data.library.Nodes) {
+      if (n.Path && fromOther.has(n.ID)) {
+        for (const id of [project, other])
+          edges.push({
+            From: "origin:" + id,
+            To: n.ID,
+            Kind: "共享",
+            Evidence: "Memory · " + id,
+          });
+      }
+    }
+  }
+  const docs = [...nodes.values()]
+    .filter((n) => n.Path)
+    .sort((a, b) => b.Updated.localeCompare(a.Updated));
+  const types = [...new Set(docs.map((n) => n.Kind))];
+  const item = nodes.get(selected);
+  const source = data.library.Nodes.some((n) => n.ID === selected)
+    ? data
+    : extra;
+  const related = (id: string) =>
+    edges.filter(
+      (e) =>
+        (e.From === id || e.To === id) && nodes.has(e.From) && nodes.has(e.To),
+    );
+  const links = related(ticket);
+  const q =
+    query.trim() ||
+    (tab === "recommend"
+      ? (task?.Title + " " + (task?.Description || "")).slice(0, 180) || ""
+      : "");
+  useEffect(() => {
+    const ctrl = new AbortController();
+    show([]);
+    wait(!!q);
+    if (!q) return;
+    const timer = setTimeout(() => {
+      Promise.all([
+        request(
+          project,
+          csrf,
+          "search",
+          { Query: q, Snapshot: data.snapshot },
+          ctrl.signal,
+        ),
+        ...(extra
+          ? [
+              request(
+                other,
+                csrf,
+                "search",
+                { Query: q, Snapshot: extra.snapshot },
+                ctrl.signal,
+              ),
+            ]
+          : []),
+      ])
+        .then((rs) => {
+          show(rs.flatMap((r) => r.hits));
+          wait(false);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) invalidate();
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [q, data.snapshot, extra?.snapshot]);
+  useEffect(() => {
+    mark(false);
+    read({ id: "", text: "" });
+    if (!item?.Path || !source) return;
+    const ctrl = new AbortController();
+    request(
+      source === data ? project : other,
+      csrf,
+      "document",
+      { Snapshot: source.snapshot, Document: selected },
+      ctrl.signal,
+    )
+      .then((result) => {
+        if (!ctrl.signal.aborted) read({ id: selected, text: result.markdown });
+      })
+      .catch((e) => {
+        if (!ctrl.signal.aborted) {
+          if (
+            selected === "reference:witchup-collaboration" &&
+            ["409", "503"].includes(e.message)
+          )
+            mark(true);
+          else invalidate();
+        }
+      });
+    return () => ctrl.abort();
+  }, [selected, source?.snapshot]);
+  const list = (items: Item[]) =>
+    items.length ? (
+      <div className="mem-list">
+        {items.map((n) => (
+          <button
+            type="button"
+            key={n.ID}
+            aria-pressed={selected === n.ID}
+            onClick={() => select(n.ID)}
+          >
+            <small>
+              {n.Kind} · {n.Updated.slice(0, 10)}{" "}
+              {n.Revision && "· v" + n.Revision}
+            </small>
+            <strong>{n.Title}</strong>
+          </button>
+        ))}
+      </div>
+    ) : (
+      <p>{t("No matching records", "暂无匹配记录")}</p>
+    );
+  const overview = (
+    <>
+      <h3>{t("Recently updated", "近期更新")}</h3>
+      {list(docs.filter((n) => n.Updated).slice(0, 4))}
+      <h3>{t("Key decisions", "关键决策")}</h3>
+      {list(docs.filter((n) => n.Kind === "decision").slice(0, 4))}
+    </>
+  );
+  const detail = item && (
+    <aside key={selected}>
+      <button type="button" onClick={() => select("")}>
+        {t("Close", "关闭")}
+      </button>
+      <h3>{item.Title}</h3>
+      <small>
+        {item.Kind} · {item.Origin} {item.Revision && "· v" + item.Revision}
+      </small>
+      {item.Kind === "Ticket" && (
+        <a
+          href={boardRoute(item.Origin, { ticket: item.Title.split(" · ")[0] })}
+          target="_blank"
+          rel="noopener"
+        >
+          {t("Open ticket", "打开任务")}
+        </a>
+      )}
+      {unverified && (
+        <p>{t("Cannot verify current charter", "无法核实当前宪章版本")}</p>
+      )}
+      {item.Path && source && !unverified && body.id === selected && (
+        <>
+          <a
+            href={
+              "https://github.com/zxy920319/Witchup-Memory/blob/" +
+              source.commit +
+              "/" +
+              item.Path.split("/").map(encodeURIComponent).join("/")
+            }
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t("Open in Memory", "在 Memory 打开原文")} ↗{" "}
+            {source.commit.slice(0, 10)}
+          </a>
+          <pre>{body.text}</pre>
+        </>
+      )}
+      {related(selected).map((e, i) => (
+        <button
+          type="button"
+          key={i}
+          title={e.Evidence}
+          onClick={() => select(e.From === selected ? e.To : e.From)}
+        >
+          {e.From === selected ? "→" : "←"} {e.Kind} ·{" "}
+          {nodes.get(e.From === selected ? e.To : e.From)?.Title}
+          <small>{e.Evidence}</small>
+        </button>
+      ))}
+    </aside>
+  );
+  if (compact)
+    return (
+      <>
+        {overview}
+        {detail}
+      </>
+    );
+  const tabs = task
+    ? [
+        ["related", t("Related", "已有关系")],
+        ["recommend", t("Suggested", "推荐")],
+        ["produced", t("Outcomes", "经验与决策")],
+        ["cited", t("AI citations", "AI 实际引用")],
+      ]
+    : [
+        ["overview", t("Overview", "概览")],
+        ["decision", t("Decisions", "历史决策")],
+        ["lesson", t("Lessons", "经验总结")],
+        ["reference", t("References", "关联资料")],
+        ["recent", t("Recent", "最近更新")],
+        ["stats", t("Statistics", "统计")],
+      ];
+  tabs.push(["all", t("All", "全部知识")], ["graph", t("Graph", "知识图谱")]);
+  const visible = docs
+    .filter((n) => !kind || kind === n.Kind)
+    .filter((n) =>
+      q
+        ? hits.includes(n.ID) || n.Title.toLowerCase().includes(q.toLowerCase())
+        : tab === "related" || tab === "produced" || tab === "cited"
+          ? links.some(
+              (e) =>
+                (e.From === n.ID || e.To === n.ID) &&
+                (tab === "related" ||
+                  e.Kind === (tab === "cited" ? "AI 引用" : "产生")),
+            )
+          : tab === "recent"
+            ? !!n.Updated
+            : tab === "all" || tab === n.Kind,
+    );
+  if (q)
+    visible.sort(
+      (a, b) =>
+        (hits.indexOf(a.ID) + 1 || 999) - (hits.indexOf(b.ID) + 1 || 999),
+    );
+  return (
+    <>
+      <div className="mem-tools">
+        {tabs.map(([id, label]) => (
+          <button
+            type="button"
+            key={id}
+            aria-pressed={tab === id}
+            onClick={() => {
+              go(id);
+              filter("");
+              search("");
+              select("");
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab !== "graph" && (
+        <div className="mem-tools">
+          <input
+            type="search"
+            placeholder={t("Search knowledge", "搜索知识与原文")}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          <select
+            value={kind}
+            onChange={(e) => {
+              filter(e.target.value);
+              go("all");
+            }}
+          >
+            <option value="">
+              {t("All categories", "全部分类")} · {docs.length}
+            </option>
+            {types.map((k) => (
+              <option key={k} value={k}>
+                {k} · {docs.filter((n) => n.Kind === k).length}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {tab === "graph" && projects && (
+        <select value={other} onChange={(e) => compare(e.target.value)}>
+          <option value="">{t("Current project", "当前项目")}</option>
+          {projects
+            .filter((p) => p.ID !== project)
+            .map((p) => (
+              <option value={p.ID} key={p.ID}>
+                + {p.Name}
+              </option>
+            ))}
+        </select>
+      )}
+      <div className="mem-body">
+        <div>
+          {tab === "graph" ? (
+            <MapView
+              projects={projects || []}
+              nodes={[...nodes.values()]}
+              edges={edges}
+              initial={ticket}
+              select={select}
+              selected={selected}
+            />
+          ) : busy ? (
+            <p>…</p>
+          ) : !q && tab === "overview" ? (
+            overview
+          ) : !q && tab === "stats" && !types.length ? (
+            <p>{t("No records", "暂无记录")}</p>
+          ) : !q && tab === "stats" ? (
+            types.map((k) => (
+              <p key={k}>
+                {k} · {docs.filter((n) => n.Kind === k).length}
+                <meter
+                  min={0}
+                  max={docs.length}
+                  value={docs.filter((n) => n.Kind === k).length}
+                />
+              </p>
+            ))
+          ) : (
+            list(visible)
+          )}
+        </div>
+        {detail}
+      </div>
+    </>
+  );
+}

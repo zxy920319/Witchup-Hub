@@ -55,3 +55,11 @@ Owner 模式下，WITCHUP_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WI
 各档可见 ID 均为本项目文档、成员空间文档和指定的跨空间文档。关闭共享时额外查询为零。样本含连接及缓存波动，未测旧实现延迟，不能据此推算生产加速倍数。
 
 按项目签发的 P13 Memory 凭据在每个请求重新校验。允许本项目、获准的 Global 和成员 Space，仓库需与 Hub 有效绑定匹配。当前没有可核验的组件登记来源，组件资料默认拒绝。单篇跨空间引用还需同一设备对该空间一个实际成员项目有有效 Memory 授权。只返回被引用文档，不列出其他成员或兄弟项目正文。单篇引用不授予指令权限。
+
+## 222 · 项目只读浏览与关系图
+
+迁移 00066 记录 Owner 的会话和项目只读授权。回退时先回退应用，再执行 Down 清除此表。不会修改 Memory 文档。Owner 登录后通过项目导航 Memory 启用或撤销本会话的读取权限。独立的 POST /app/board/memory 沿用 Owner 认证和 CSRF 校验。请求含 Project、Action。enable 和 disable 幂等切换当前会话的授权，library 返回可见目录和关系，search 另传 Query，document 另传 Document 与 Snapshot。拒绝后清空结果，409 重新载入目录。跨项目浏览需要分别启用。每次读取都检查会话、项目、共享范围与活动快照，浏览器不会获得设备令牌。额外引入的其他 Space 文档在无法核验成员授权时隐藏。
+
+设备执行 witchup memory status 后，用相同项目和设备前缀向 memory graph 输入 {} 或 {"include_shared":false}。该操作调用 POST /api/memory/v1/graph，按设备 memory:read 返回 snapshot、commit 与 library.Nodes、library.Edges。设备接口仅返回 Memory 文档及明确的 Markdown 关系。任务和已发布 Spec 只在 Owner 视图汇合，不通过 Memory 令牌读取 Hub 私有数据。
+
+每条关系包含 From、To、Kind、Evidence，反向查找按 To 过滤。来源可通过 source.ticket_id 或 source.task_id 指向项目内票号或 UUID，通过 source.spec_id 指向已发布规格。经验分类识别 category 为 lesson 或 lessons 目录。实际引用以已完成执行的验收 evidence 中显式记录的 [memory:文档ID@四十位提交SHA] 为准，且文档当前必须可见。检索推荐不产生引用。版本链接指向固定 Git 提交，无法核验分支时不展示当前宪章正文。图谱首屏至多 100 个节点，每次可增加 100 个。布局在浏览器运行，首屏上限仅限制绘制，目录查询仍按授权快照读取。

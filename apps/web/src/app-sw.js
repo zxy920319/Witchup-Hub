@@ -5,6 +5,8 @@ import { NetworkFirst } from "workbox-strategies";
 const shell = [
   "/app/",
   "/app/calendar.js",
+  "/app/runtime.js",
+  "/app/g6.js",
   "/app/calendar.css",
   "/app/192.png",
   "/app/512.png",

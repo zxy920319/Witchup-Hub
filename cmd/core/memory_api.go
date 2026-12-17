@@ -66,6 +66,10 @@ func parseMemoryPost(r *http.Request, kind string) (memoryRequest, bool) {
 		delete(fields, "types")
 		fields["concepts"] = &req.concepts
 	}
+	if kind == "graph" {
+		fields = map[string]any{"project_id": &project, "include_shared": &req.shared}
+		req.query = "graph"
+	}
 	if kind == "context" {
 		fields = map[string]any{"project_id": &project, "include_shared": &req.shared, "task": &req.query, "token_budget": &req.budget, "repository_id": &req.repository, "component_id": &req.component}
 	}
@@ -130,7 +134,7 @@ func (req memoryRequest) allowed(v *db.MemoryView) []string {
 func parseMemory(r *http.Request) (memoryRequest, bool) {
 	var req memoryRequest
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, memoryPrefix), "/")
-	if r.Method == "POST" && len(parts) == 1 && (parts[0] == "artifacts" || parts[0] == "ideas" || parts[0] == "search" || parts[0] == "context") && r.URL.RawQuery == "" {
+	if r.Method == "POST" && len(parts) == 1 && (parts[0] == "graph" || parts[0] == "artifacts" || parts[0] == "ideas" || parts[0] == "search" || parts[0] == "context") && r.URL.RawQuery == "" {
 		return parseMemoryPost(r, parts[0])
 	}
 	if r.Method != "GET" || len(parts) < 2 || parts[1] == "" {
@@ -219,6 +223,9 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 	q := db.New(s.store.Pool)
 	var out memoryResult
 	switch req.kind {
+	case "graph":
+		out = memoryResult{}
+		out["library"], err = s.memoryLibrary(ctx, v, false)
 	case "projects":
 		includes := []string{}
 		for _, id := range v.Project.Includes {

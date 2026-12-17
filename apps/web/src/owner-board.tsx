@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {TaskMemory,MemoryDialog} from "./memory";
 import { TaskLink } from "./task-link";
 import { Modal } from "./modal";
 import { Artifacts } from "./artifact-panel";
@@ -139,6 +140,7 @@ export function OwnerBoard({
   );
   const [synced, sync] = useState(0);
   const [draft, newDraft] = useState<Card | null>(null);
+  const [memory,openMemory]=useState(false);
   const [section, setSection]=useState("");
   const [panel, manage] = useState(initial.current.has("change"));
   const [outline, tree] = useState(initial.current.has("tree"));
@@ -1269,6 +1271,7 @@ export function OwnerBoard({
             {calendar}
             <p>{t("Project tools","项目工具")}</p>
             <button type="button" className="project-shortcut" disabled={!project||offline} onClick={()=>{setAssistantOpen(true);assistantPanel.current?.showModal()}}>Assistant</button>
+            <button type="button" className="project-shortcut" disabled={!project||offline} onClick={()=>openMemory(true)}>Memory</button>
             {[[t("Overview","概览"),"overview"],["Spec","docs"],["Instructions","docs"],[t("Activity","活动记录"),"activity"],[t("Settings","设置"),"settings"]].map(([label,id])=><button type="button" className="project-shortcut" key={label} disabled={!project||offline||busy||!!title} onClick={()=>{setSection(id);manage(true)}}>{label}</button>)}
           </nav>
         </div>
@@ -2033,6 +2036,7 @@ export function OwnerBoard({
           )}
         </div>
       </section>
+      {memory&&!offline&&<MemoryDialog key={project} project={project} csrf={csrf} projects={projects} close={()=>openMemory(false)}/>}
       {panel && (
         <WorkspacePanel
           section={section}
@@ -2270,6 +2274,7 @@ export function OwnerBoard({
                   <h2><HubIcon name="AlignLeft" />{t("Description", "说明")}</h2>
                   <p>{current.Description}</p>
                 </section>}
+                {!offline&&<TaskMemory key={project+current.ID} project={project} csrf={csrf} task={current}/>}
                 {current.CanStop && !current.Archived && !offline && (
                   <button
                     disabled={!ready || record?.ID !== current.ID}
