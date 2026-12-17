@@ -173,6 +173,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		id := uuid.New()
 		defer exec("DELETE FROM ideas WHERE id=$1", id)
 		defer exec("DELETE FROM idea_events WHERE idea_id=$1", id)
+		defer exec("DELETE FROM idea_links WHERE src=$1", id)
 		get := remote.Request{Kind: "idea_get", Object: id}
 		req := remote.Request{Kind: "idea_write", Object: id, Key: uuid.New(), Task: json.RawMessage(`{"original":"一行\n原话"}`)}
 		send("manage", reader, req, 403)
@@ -226,6 +227,39 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				t.Fatalf("invalid %s", kind)
 			}
 		}
+		other := uuid.New()
+		defer exec("DELETE FROM ideas WHERE id=$1", other)
+		defer exec("DELETE FROM idea_events WHERE idea_id=$1", other)
+		defer exec("DELETE FROM idea_links WHERE src=$1", other)
+		link := func(src, dst uuid.UUID, version int64, kind string, remove bool, want int) {
+			task := map[string]any{"link": db.IdeaLink{Target: dst, Kind: kind, Remove: remove, Label: "reference"}}
+			if version == 0 {
+				task["original"] = "new thought"
+			}
+			raw, _ := json.Marshal(task)
+			send("manage", key, remote.Request{Kind: "idea_write", Key: uuid.New(), Object: src, Version: version, Task: raw}, want)
+		}
+		link(other, id, 0, "derived", false, 200)
+		link(id, other, 4, "part", false, 400)
+		link(id, id, 4, "related", false, 400)
+		link(id, other, 4, "related", false, 200)
+		link(other, id, 1, "related", false, 400)
+		link(id, p, 5, "project", false, 200)
+		link(id, uuid.New(), 6, "project", false, 400)
+		link(id, uuid.New(), 6, "outcome", false, 200)
+		links := send("manage", reader, remote.Request{Kind: "idea_links", Object: id}, 200)
+		if !bytes.Contains(links.Context, []byte("derived")) || !bytes.Contains(links.Context, []byte("outcome")) {
+			t.Fatal("missing links")
+		}
+		hidden, err := q.IdeaLinks(ctx, w, uuid.New(), id)
+		must(err)
+		if bytes.Contains(hidden, []byte("outcome")) {
+			t.Fatal("reference leak")
+		}
+		link(id, p, 7, "project", true, 200)
+		link(id, other, 8, "related", true, 200)
+		send("manage", reader, remote.Request{Kind: "idea_version", Object: id, ExactRevision: 6}, 200)
+		send("manage", reader, remote.Request{Kind: "idea_get", Object: other}, 200)
 		must(grants.RevokeGrant(ctx, owner, gid))
 		send("manage", key, get, 401)
 		send("manage", key, req, 401)

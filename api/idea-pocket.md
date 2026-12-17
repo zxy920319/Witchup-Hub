@@ -18,3 +18,13 @@ Supply one note per idea_write patch. Example payload is `{"note":{"section":"in
 Sections are origin, understanding, insights, questions, resume and decisions. Kinds include fact, hypothesis, suggestion, dissent, thought, feedback, candidate and decision. A decision needs user attribution and a shared source excerpt. Missing or unverified evidence produces a candidate. Only include workspace-public text. Do not copy restricted references. Mark a lost source with unverified=true in a correction. Use corrects with an active note version to replace it, or kind withdraw with a reason to retire it. Withdraw an invalid decision before recording a new candidate.
 
 Read by object_id with idea_brief (five latest entries per section, 240 characters each, truncated flag), idea_get (full), idea_version (exact_revision) or idea_history (descending pages of 25, pass the last version as before_revision until empty). Read both base and current versions on conflict. Never silently replace a concurrent decision.
+
+## Relationships
+
+Migration 58 adds versioned links. Back up before upgrade. Keep the table when reverting application code because populated links prevent downgrade.
+
+Use idea_write with a link patch, for example `{"link":{"kind":"derived","target":"SOURCE_UUID"}}`. On creation supply original with just the necessary background. Do not copy source history. Each patch changes the source Idea version. To unlink repeat kind and target with remove=true. Use idea_links with object_id for current outgoing and incoming Idea edges. Use src for edits. Removing a link retains both endpoints.
+
+- related is symmetric. derived points to the original and part to the parent. Neither can form hierarchy cycles.
+- project uses the current project UUID. Add another by selecting that project with its own write grant. This never changes visibility of shared Idea text or history.
+- spec, ticket and conversation target existing project objects. source and outcome require a new reference UUID and a label. Optional address must be HTTP(S), without credentials. References are returned only in their project session. An Outcome records a result without changing status, execution or delivery.
