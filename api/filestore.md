@@ -37,3 +37,8 @@ files extract is a CLI adapter. It checks a project-visible trace and selects on
 | preview | missing reason and optional preview bytes | no claim of editability |
 
 TestMaterialMatrix optionally emits diagram and chart samples to an existing disposable WITCHUP_RENDER_FIXTURE directory. The isolated Edge rendering check used Mermaid 11 strict mode and Chart.js 4 with networking blocked. The samples reproduced an SVG graph and two bars.
+
+## Recovery and edits
+memory artifacts accepts the ideas query and concepts format and returns current project-scoped descriptions with stable artifact IDs. Query with files artifacts for exact versions. files derive takes the artifact object_id, expected artifact row_version, request_id and task {version_id,data}. Both metadata and source version advance together or neither is published. Previous revisions remain accessible via exact_revision, stale previews are dropped. Project readers can view text up to 1 MiB inline. Larger files and unsupported formats are download-only. Script, SVG and Markdown are treated as literal text. Offline idea_export references require an authorized online fetch.
+
+Use WITCHUP_TEST_REMOTE=1 and WITCHUP_ARTIFACT_TRIAL=fixture with go test -v ./cmd/witchup -run TestRemoteWindows -count=1 on Windows with Docker for the synthetic CLI journey. A private test directory instead of fixture opts into CPU inference with local qwen.gguf, node-llama-cpp and the ip233 Ollama model on loopback port 18673. Only disposable synthetic input is used.

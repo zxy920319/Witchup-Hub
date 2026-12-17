@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/zxy920319/witchup/internal/remote"
 	"regexp"
 	"strings"
 	"time"
@@ -59,7 +60,35 @@ func (q *Queries) ExportIdea(ctx context.Context, w, p uuid.UUID, v IdeaView) (s
 	if !found {
 		b.WriteString("未知\n")
 	}
-	return b.String(), rows.Err()
+	if rows.Err() != nil {
+		return "", rows.Err()
+	}
+	filter, _ := json.Marshal(map[string]any{"idea_id": v.ID, "history": true})
+	for offset := 0; ; offset += 25 {
+		raw, e := q.Artifacts(ctx, w, remote.Request{Project: p, Task: filter, Offset: offset})
+		if e != nil {
+			return "", e
+		}
+		var items []Artifact
+		if e = json.Unmarshal(raw, &items); e != nil {
+			return "", e
+		}
+		for _, a := range items {
+			if a.Content > v.Version {
+				continue
+			}
+			fmt.Fprintf(&b, "\n## 成果 %s · r%d · Idea v%d\n\n%s\n\n离线不包含文件。请在原项目核验授权与版本。\n", a.ID, a.Revision, a.Content, sharedText(a.Description))
+			for i, r := range []*ArtifactFile{a.Source, a.Preview, a.Config} {
+				if r != nil {
+					fmt.Fprintf(&b, "\n%s %s @ %s\n", []string{"source", "preview", "config"}[i], r.ID, r.Version)
+				}
+			}
+		}
+		if len(items) < 25 {
+			break
+		}
+	}
+	return b.String(), nil
 }
 func (q *Queries) IdeaMarkdown(ctx context.Context, w, p uuid.UUID, v IdeaView) (json.RawMessage, int64, error) {
 	md, err := q.ExportIdea(ctx, w, p, v)

@@ -246,6 +246,13 @@ func TestRemoteWindows(t *testing.T) {
 			t.Fatal("unlink audit")
 		}
 	}
+	if trial := os.Getenv("WITCHUP_ARTIFACT_TRIAL"); trial != "" {
+		cmd := exec.CommandContext(ctx, "node", "../../scripts/idea-artifact-trial.mjs", exe, trial)
+		cmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID="+native)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		must(cmd.Run())
+	}
 	if trial := os.Getenv("WITCHUP_IDEA_TRIAL"); trial != "" {
 		trialCmd := exec.CommandContext(ctx, "node", "../../scripts/idea-trial.mjs", exe, trial)
 		trialCmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID="+native)

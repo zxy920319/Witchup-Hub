@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { Artifacts } from "./artifact-panel";
 import { FileLibrary, FileCover } from "./file-library";
 import {Inbox} from "./inbox";
 import {ProjectSearch} from "./projects";
@@ -2222,6 +2223,7 @@ export function OwnerBoard({
                     csrf={csrf}
                   />
                 )}
+                {!draft && !offline && <Artifacts project={project} csrf={csrf} ticket={current.ID} />}
                 {!draft && !offline && <FileLibrary key={project+current.ID} csrf={csrf} project={project} target={current.ID} changed={()=>reload(n=>n+1)} />}
                 {record?.ID === current.ID && (record.Background || ideaOffset > 0) && (
                   <details className="detail-review" open>

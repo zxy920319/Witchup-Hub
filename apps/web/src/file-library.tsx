@@ -24,6 +24,7 @@ export async function files<T>(
   task: object = {},
   offset = 0,
   request_id = crypto.randomUUID(),
+  row_version = 0,
 ): Promise<T> {
   const res = await fetch("/app/board/files", {
     method: "POST",
@@ -35,6 +36,7 @@ export async function files<T>(
       task,
       offset,
       request_id,
+      row_version,
     }),
     cache: "no-store",
     redirect: "error",
