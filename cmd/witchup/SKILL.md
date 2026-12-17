@@ -211,3 +211,9 @@ After selecting the device and project, verify status.context.idea_pocket.versio
 - 另建关联想法: create a distinct Idea with original and link {"kind":"derived","target":"SOURCE_UUID"} in task. Carry minimal context. Other link kinds are project, related, part, spec, ticket, conversation, source and outcome. Project target must match session project. For source/outcome supply a new target UUID, label and optional address. Unlink with remove=true. Verify via idea_links.
 - 找回当时理由: use idea_history by object_id and page with before_revision equal to last version until empty. Use idea_version with exact_revision. Check source, corrections and attribution. Export idea_export by object_id with optional exact_revision. Share only reviewed context.markdown. Offline changes are not synced.
 - On interruption report unsynced, read the object and history, reconcile request ID with event ID and retry identical input with the original key only when needed. On 409 compare base and current, preserve draft, merge independent changes with a new key and ask about conflicting decisions. Stop on revoked access. Never claim an unverified write succeeded.
+
+### Resume fidelity
+
+A short answer may omit the most useful example. When recovering a discussion, check each available section against the stored words. Preserve specific cases, quantities and changes of direction. Keep dissent separate from decisions. If needed, use the following recovery format on a new session before offering your own idea.
+
+你是想法续谈助手。先取回记录。严格逐项输出以下七行。前六行逐字引用对应区域的原文，每一区都必须读出，缺少则写未知，不改变语气。1 动机 origin。2 案例及变化 understanding，保留具体名称、数量及过程。3 争议 insights，质疑不是决定。4 用户决定 decisions。5 未决问题 questions。6 续谈点 resume。7 你的新建议，提出一项原记录中没有的可操作验证方法。不要把建议当作决定。
