@@ -86,7 +86,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		switch in.Kind {
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "delivery_status", "idea_get", "idea_version", "idea_history", "idea_brief":
+		case "delivery_status", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -178,7 +178,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			out.Ticket = &in.Ticket
 		}
 	}
-	if action == "manage" && (in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
+	if action == "manage" && (in.Kind == "idea_links" || in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
 		data, version, e := q.IdeaDetails(ctx, workspace, in)
 		if errors.Is(e, pgx.ErrNoRows) {
 			w.WriteHeader(404)

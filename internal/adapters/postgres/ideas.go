@@ -34,6 +34,7 @@ func (q *Queries) ReadIdea(ctx context.Context, w, id uuid.UUID) (IdeaView, erro
 }
 
 type IdeaPatch struct {
+	Link           *IdeaLink
 	Note           *idea.Note
 	Original       *string
 	Title, Summary *string
@@ -51,6 +52,12 @@ func (q *Queries) WriteIdea(ctx context.Context, c Command, in remote.Request) (
 		return fail(ErrInvalidCommand)
 	}
 	w, id := c.WorkspaceID, in.Object
+	if patch.Link != nil {
+		// Serialize graph validation across projects before taking any Idea row lock.
+		if _, err := q.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 58))", w.String()); err != nil {
+			return fail(err)
+		}
+	}
 	var v IdeaView
 	event := "MetadataUpdated"
 	if in.Version == 0 {
@@ -115,6 +122,14 @@ func (q *Queries) WriteIdea(ctx context.Context, c Command, in remote.Request) (
 		v.LastNote = &note
 		event = note.Kind
 	}
+	if patch.Link != nil {
+		event = "Linked"
+		if patch.Link.Remove {
+			event = "Unlinked"
+		} else if patch.Link.Kind == "outcome" {
+			event = "Outcome"
+		}
+	}
 	data, err := json.Marshal(v)
 	if err != nil {
 		return fail(err)
@@ -134,6 +149,11 @@ func (q *Queries) WriteIdea(ctx context.Context, c Command, in remote.Request) (
 	} else {
 		_, err = q.db.Exec(ctx, "UPDATE ideas SET data=$3,version=$4,updated_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2", w, id, data, v.Version)
 		if err != nil {
+			return fail(err)
+		}
+	}
+	if patch.Link != nil {
+		if err = q.changeLink(ctx, c, v, *patch.Link); err != nil {
 			return fail(err)
 		}
 	}

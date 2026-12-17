@@ -14,6 +14,9 @@ func (q *Queries) IdeaDetails(ctx context.Context, w uuid.UUID, in remote.Reques
 	}
 	var value any = v
 	switch in.Kind {
+	case "idea_links":
+		data, e := q.IdeaLinks(ctx, w, in.Project, v.ID)
+		return data, v.Version, e
 	case "idea_brief":
 		brief := v.Context.Brief()
 		brief["id"], brief["version"], brief["title"], brief["summary"] = v.ID, v.Version, v.Title, v.Summary
