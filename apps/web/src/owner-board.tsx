@@ -644,6 +644,45 @@ export function OwnerBoard({
     return () => window.removeEventListener("beforeunload", guard);
   }, [title]);
   const children = (id: string) => childrenByParent.get(id) ?? [];
+  const directChildren = current ? children(current.ID) : [];
+  const completedChildren = directChildren.filter(child => child.State === "done").length;
+
+  // Preserve the source entry, including filters that aren't encoded in the URL.
+  // Pushing a separate board entry lets Back and Up share the same restore path.
+  function openSubboard(parent: Card) {
+    const nav = window.history;
+    const source = {
+      project, ticket: parent.ID, scope, query, owner, tag, priority, state, history, all,
+      outline, dense, stage, activityOpen, scroll: window.scrollY,
+      modalScroll: detail.current?.querySelector(".modal-content")?.scrollTop ?? 0,
+      mainScroll: detail.current?.querySelector(".task-main")?.scrollTop ?? 0,
+      activityScroll: detail.current?.querySelector(".task-activity")?.scrollTop ?? 0,
+    };
+    nav.replaceState({ ...nav.state, source }, "", location.href);
+    const includeHistory = parent.Archived || parent.State === "cancelled" ||
+      directChildren.some(child => child.Archived || child.State === "cancelled");
+    nav.pushState({ subboard: parent.ID }, "", boardRoute(project, {
+      scope: parent.ID, history: includeHistory,
+    }));
+    reset();
+    setHistory(includeHistory);
+    setScope(parent.ID);
+    const first = columns.findIndex(group => directChildren.some(c => group.includes(c.State)));
+    setStage(Math.max(first, 0));
+    inspect("");
+    trigger.current = null;
+    detail.current?.close();
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>(".work .scope-up")?.focus({ preventScroll: true });
+      jump("work");
+    });
+  }
+
+  function upOneLevel() {
+    if (window.history.state?.subboard === scope) window.history.back();
+    else setScope(byID.get(scope)?.Parent || "");
+  }
+
   const chain: Card[] = [];
   for (let c = current; c?.Parent && byID.has(c.Parent); ) {
     c = byID.get(c.Parent);
@@ -653,7 +692,10 @@ export function OwnerBoard({
   useEffect(() => {
     function navigate() {
       if (!location.hash.startsWith("#board")) return;
-      const id = new URLSearchParams(location.hash.split("?")[1]).get("ticket");
+      const params = new URLSearchParams(location.hash.split("?")[1]);
+      const id = params.get("ticket");
+      const source = window.history.state?.source;
+      const subboard = window.history.state?.subboard;
       if (!id && detail.current?.open) {
         if (!dismissDetail()) {
           window.history.pushState(
@@ -663,9 +705,43 @@ export function OwnerBoard({
           );
           return;
         }
+        // Browser Forward from a restored parent to its subboard.
+        if (subboard && subboard === focus && params.get("scope") === subboard) {
+          reset();
+          setScope(subboard);
+          setHistory(params.has("history"));
+          const first = columns.findIndex(group => children(subboard).some(c => group.includes(c.State)));
+          setStage(Math.max(first, 0));
+        }
       } else if (id && !detail.current?.open) {
         const card = cards.find((c) => c.ID === id || c.Key === id.toUpperCase());
-        if (card) show(card, true);
+        if (!card) return;
+        show(card, true);
+        if (source?.project === project && source.ticket === card.ID) {
+          setScope(source.scope);
+          search(source.query);
+          setOwner(source.owner);
+          setTag(source.tag);
+          setPriority(source.priority);
+          setState(source.state);
+          setHistory(source.history);
+          setAll(source.all);
+          tree(source.outline);
+          compact(source.dense);
+          setStage(source.stage);
+          setActivityOpen(source.activityOpen);
+          requestAnimationFrame(() => {
+            if (!detail.current?.open) return;
+            window.scrollTo(0, source.scroll);
+            trigger.current = document.querySelector<HTMLButtonElement>(
+              '[data-card="' + CSS.escape(card.ID) + '"]',
+            );
+            detail.current.querySelector(".modal-content")?.scrollTo(0, source.modalScroll);
+            detail.current.querySelector(".task-main")?.scrollTo(0, source.mainScroll);
+            detail.current.querySelector(".task-activity")?.scrollTo(0, source.activityScroll);
+            detail.current.querySelector<HTMLButtonElement>(".subboard-link")?.focus({ preventScroll: true });
+          });
+        }
       }
     }
     window.addEventListener("popstate", navigate);
@@ -1083,7 +1159,7 @@ export function OwnerBoard({
       c.Due
     );
   }
-  function meta(c: Card) {
+  function meta(c: Card, list = true) {
     const kids = children(c.ID);
     return (
       <span className="card-meta">
@@ -1116,7 +1192,7 @@ export function OwnerBoard({
         ))}
         {c.Priority && <span>{priorityLabel(c.Priority)}</span>}
         {c.Archived && <span>{t("Archived", "已归档")}</span>}
-        {!!kids.length && (
+        {list && !!kids.length && (
           <span>
             {t("Ended", "已结束")}{" "}
             {kids.filter((k) => ["done", "cancelled"].includes(k.State)).length}
@@ -1533,7 +1609,7 @@ export function OwnerBoard({
                 {scope && (
                   <button
                     className="scope-up"
-                    onClick={() => setScope(byID.get(scope)?.Parent || "")}
+                    onClick={upOneLevel}
                   >
                     <HubIcon name="ArrowUp" /> {t("Up one level", "返回上一级")} ·{" "}
                     {byID.get(scope)?.Title}
@@ -2123,9 +2199,20 @@ export function OwnerBoard({
               {draft ? t("New task", "新建任务") : current.Title}
             </h1>
             {!draft && <div className="task-properties">
-              {meta(current)}
+              {meta(current, false)}
               {current.Due && <time dateTime={current.Due}><HubIcon name="CalendarDays" /> {dueLabel(current)}</time>}
             </div>}
+            {!editing && directChildren.length > 0 && (
+              <button type="button" className="subboard-link" onClick={() => openSubboard(current)}>
+                <HubIcon name="Columns3" />
+                <strong>{t("Sub-board", "子看板")}</strong>
+                <span className="subboard-count">
+                  {completedChildren} / {directChildren.length} {t("completed", "已完成")}
+                </span>
+                <progress aria-hidden="true" value={completedChildren} max={directChildren.length} />
+                <HubIcon name="ChevronRight" />
+              </button>
+            )}
             {editing ? (
               <EditTicket
                 ref={editor}
@@ -2421,32 +2508,6 @@ export function OwnerBoard({
                 <code>{current.Commit}</code>
               </section>
             )}
-            {!!children(current.ID).length && (
-              <button
-                onClick={() => {
-                  reset();
-                  setScope(current.ID);
-                  const index = columns.findIndex((states) =>
-                    children(current.ID).some(
-                      (k) =>
-                        !k.Archived &&
-                        k.State !== "cancelled" &&
-                        states.includes(k.State),
-                    ),
-                  );
-                  if (index >= 0) setStage(index);
-                  detail.current?.close();
-                  jump("work");
-                }}
-              >
-                {t("Browse subtasks", "浏览子任务")} <HubIcon name="ChevronRight" />
-              </button>
-            )}
-            {children(current.ID).map((c) => (
-              <button key={c.ID} className="card" onClick={() => show(c)}>
-                <HubIcon name="CornerDownRight" /> {c.Key} · {c.Title} · {labels[c.State]}
-              </button>
-            ))}
           </div>
           {!editing && <aside id="task-activity" className="task-activity">
             <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
