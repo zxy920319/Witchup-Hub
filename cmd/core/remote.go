@@ -86,7 +86,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		switch in.Kind {
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "delivery_status", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+		case "delivery_status", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -192,7 +192,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
-	if action == "manage" && (in.Kind == "idea_links" || in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
+	if action == "manage" && (in.Kind == "idea_export" || in.Kind == "idea_links" || in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
 		data, version, e := q.IdeaDetails(ctx, workspace, in)
 		if errors.Is(e, pgx.ErrNoRows) {
 			w.WriteHeader(404)
@@ -306,7 +306,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory})
+		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}

@@ -161,6 +161,34 @@ func TestRemoteWindows(t *testing.T) {
 	if bytes.Contains(sealed, []byte(data.Token)) {
 		t.Fatal("plaintext token")
 	}
+	if !bytes.Contains(call("", "", "status").Context, []byte("idea_pocket")) {
+		t.Fatal("missing Idea capability")
+	}
+	ideaID := uuid.New()
+	ideaCall := func(kind string, key uuid.UUID, v int64, raw, want string) remote.Response {
+		b, e := json.Marshal(remote.Request{Kind: kind, Object: ideaID, Key: key, Version: v, Task: json.RawMessage(raw)})
+		must(e)
+		return call(string(b), want, "manage")
+	}
+	capture := uuid.New()
+	ideaCall("idea_write", capture, 0, `{"original":"Continue tomorrow"}`, "HTTPS connection failed")
+	if !bytes.Contains(ideaCall("idea_history", uuid.Nil, 0, "{}", "").Context, []byte(capture.String())) {
+		t.Fatal("missing committed request")
+	}
+	for range 2 {
+		if ideaCall("idea_write", capture, 0, `{"original":"Continue tomorrow"}`, "").Version != 1 {
+			t.Fatal("replay")
+		}
+	}
+	ideaCall("idea_write", uuid.New(), 1, `{"status":"Active","note":{"section":"resume","kind":"thought","attribution":"user","text":"Next step","source":"meeting"}}`, "")
+	ideaCall("idea_write", uuid.New(), 1, `{"status":"Archived"}`, "current idea version 2")
+	ideaCall("idea_write", uuid.New(), 2, `{"link":{"kind":"project","target":"`+data.Project.String()+`"}}`, "")
+	for _, kind := range []string{"idea_get", "idea_brief", "idea_links", "idea_history", "idea_search", "idea_export"} {
+		out := ideaCall(kind, uuid.Nil, 0, "{}", "")
+		if len(out.Context) < 3 || kind == "idea_export" && !bytes.Contains(out.Context, []byte("Next step")) {
+			t.Fatal(kind)
+		}
+	}
 	var before int64
 	for want := 33; want > 0; {
 		req, err := json.Marshal(remote.Request{Object: data.Doc, HistoryPage: "revisions", BeforeRevision: before})
@@ -340,8 +368,10 @@ func TestRemoteWindows(t *testing.T) {
 		t.Fatal("failed revocation or duplicate report")
 	}
 	call("", "401", "status")
+	ideaCall("idea_get", uuid.Nil, 0, "{}", "401")
 	native = second
 	call("", "401", "status")
+	ideaCall("idea_get", uuid.Nil, 0, "{}", "401")
 	native = initial
 	alive, err := peer("status", remote.Request{})
 	must(err)
