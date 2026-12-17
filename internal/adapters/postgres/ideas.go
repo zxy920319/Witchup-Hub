@@ -7,6 +7,7 @@ import (
 	"github.com/zxy920319/witchup/internal/core/idea"
 	"github.com/zxy920319/witchup/internal/remote"
 	"strings"
+	"time"
 )
 
 type IdeaConflict struct {
@@ -17,11 +18,13 @@ func (e IdeaConflict) Error() string { return "idea version conflict" }
 
 type IdeaView struct {
 	idea.Record
-	ID      uuid.UUID `json:"id"`
-	Version int64     `json:"version"`
-	Summary string    `json:"summary"`
-	Tags    []string  `json:"tags"`
-	Pinned  bool      `json:"pinned"`
+	Context  idea.Context `json:"context"`
+	LastNote *idea.Note   `json:"last_note,omitempty"`
+	ID       uuid.UUID    `json:"id"`
+	Version  int64        `json:"version"`
+	Summary  string       `json:"summary"`
+	Tags     []string     `json:"tags"`
+	Pinned   bool         `json:"pinned"`
 }
 
 func (q *Queries) ReadIdea(ctx context.Context, w, id uuid.UUID) (IdeaView, error) {
@@ -31,6 +34,7 @@ func (q *Queries) ReadIdea(ctx context.Context, w, id uuid.UUID) (IdeaView, erro
 }
 
 type IdeaPatch struct {
+	Note           *idea.Note
 	Original       *string
 	Title, Summary *string
 	Status         *idea.Status
@@ -93,6 +97,24 @@ func (q *Queries) WriteIdea(ctx context.Context, c Command, in remote.Request) (
 		event = "StatusChanged"
 	}
 	v.Version++
+	v.LastNote = nil
+	if patch.Note != nil {
+		note := *patch.Note
+		note.Version = v.Version
+		if note.Occurred.IsZero() {
+			note.Occurred = time.Now().UTC()
+		}
+		updated, e := v.Context.Apply(note, v.Version)
+		if e != nil {
+			return fail(ErrInvalidCommand)
+		}
+		v.Context = updated
+		if note.Kind != "withdraw" {
+			note = updated[len(updated)-1]
+		}
+		v.LastNote = &note
+		event = note.Kind
+	}
 	data, err := json.Marshal(v)
 	if err != nil {
 		return fail(err)
