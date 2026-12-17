@@ -606,6 +606,8 @@ export function OwnerBoard({
     !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline);
 
   const [record, setRecord] = useState<Card | null>(null);
+  const [ideaPage, setIdeaPage] = useState({ticket:"",offset:0});
+  const ideaOffset = ideaPage.ticket === focus ? ideaPage.offset : 0;
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (draft || !focus || !project || offline) return;
@@ -614,7 +616,7 @@ export function OwnerBoard({
     setRecord(old => old?.ID === focus ? old : null);
     async function readEvidence() {
       const res = await fetch(
-        url + "/" + project + "/" + encodeURIComponent(focus),
+        url + "/" + project + "/" + encodeURIComponent(focus) + (ideaOffset ? "?idea_offset="+ideaOffset : ""),
         { cache: "no-store", redirect: "error", signal: controller.signal },
       );
       if (!res.ok) throw Error();
@@ -626,7 +628,7 @@ export function OwnerBoard({
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, [project, focus, offline, revision, updates]);
+  }, [project, focus, offline, revision, updates, ideaOffset]);
   useEffect(() => {
     if (!title) return;
     const guard = (e: BeforeUnloadEvent) => {
@@ -2216,6 +2218,20 @@ export function OwnerBoard({
                     ticket={current.ID}
                     csrf={csrf}
                   />
+                )}
+                {record?.ID === current.ID && (record.Background || ideaOffset > 0) && (
+                  <details className="detail-review" open>
+                    <summary>{t("Idea background", "想法背景")} · {record.Background?.items.length || 0}{record.Background?.next_offset ? "+" : ""}</summary>
+                    <p>{t("Ticket requirements take precedence. Check changes before relying on decisions.", "以正式票据要求为准。若版本有变，请核对决定是否已被更正。")}</p>
+                    {record.Background?.items.map(item => <article key={item.id}>
+                      <a href={"#ideas?project="+project+"&id="+item.id}>{item.title}</a> · v{item.linked_version}{item.content_version !== item.linked_version && <strong> → v{item.content_version}</strong>}
+                      {item.status === "Archived" && t("Archived", "已归档")}
+                      {Object.entries(item.sections || {}).map(([section, lines]) => <p key={section}><b>{t(section, ({origin:"动机",understanding:"当前认识",decisions:"决定",insights:"洞察",questions:"未决问题",resume:"续谈点",summary:"摘要"} as Record<string,string>)[section])}</b> {lines.join(" · ")}</p>)}
+                      {item.truncated && <small>{t("Open the Idea for full history", "打开想法查看完整历史")}</small>}
+                    </article>)}
+                    {ideaOffset > 0 && <button type="button" onClick={()=>setIdeaPage({ticket:record.ID,offset:0})}>{t("First page","首页")}</button>}
+                    {record.Background?.next_offset && <button type="button" onClick={()=>setIdeaPage({ticket:record.ID,offset:record.Background?.next_offset || 0})}>{t("More ideas","更多想法")}</button>}
+                  </details>
                 )}
                 {record?.ID === current.ID && record.Sessions && (
                   <details className="detail-review">

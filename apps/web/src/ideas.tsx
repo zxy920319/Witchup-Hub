@@ -63,7 +63,7 @@ export function Ideas({
   offline: boolean;
   initial: string;
 }) {
-  const [selected, openIdea] = useState("");
+  const [selected, openIdea] = useState(() => new URLSearchParams(location.hash.split("?")[1]).get("id") || "");
   const storage = "ideas:" + session + ":" + initial;
   const [draft, setDraft] = useState(() => {
     try {

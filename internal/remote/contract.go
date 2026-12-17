@@ -63,6 +63,9 @@ type Request struct {
 }
 
 type Response struct {
+	ContentVersion int64             `json:"content_version,omitempty"`
+	WriteOutcome   string            `json:"write_outcome,omitempty"`
+	GitSHA         string            `json:"git_sha,omitempty"`
 	RelatedKeys    map[string]string `json:"related_ticket_keys,omitempty"`
 	CodexDevice    bool              `json:"codex_device,omitempty"`
 	Continuable    *uuid.UUID        `json:"continuable_execution_id,omitempty"`
