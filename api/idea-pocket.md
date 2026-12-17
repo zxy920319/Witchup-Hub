@@ -45,7 +45,7 @@ Open #ideas or #ideas?project=UUID. A selected project is offered on capture and
 
 Select a title to open Context, Timeline, Related and Sources. Compare a previous version before correcting a note. Retractions keep the original version. Select the corresponding project to see protected references. Copy and download request the displayed version. The Markdown preview disables embedded HTML, images and active links. If another writer updates the record, review both versions before resubmitting a draft.
 
-## Phase 2 · project provenance (migration 60)
+## Phase 2 · project provenance (migration 61)
 
 The CLI and remote manage endpoint accept the same JSON. Run status first. With plan:write use idea_trace and supply a fresh object_id (stable link UUID), request_id and row_version (current Idea version). Example task with placeholders:
 
@@ -55,4 +55,8 @@ The CLI and remote manage endpoint accept the same JSON. Run status first. With 
 
 Ticket and Spec are optional. A supplied Spec needs a real revision. Reuse a message range for distinct tickets. The session must be the authenticated writer's current project session. Provider and inclusive message IDs are declared pointers, never proof of live access. Use only a permitted topic label, not a transcript. Speaker is user, assistant, tool or mixed. Availability is unknown, available, unavailable, deleted or unsupported. Relation is produced, cites, adds or supersedes. For supersedes supply replaces with an existing active link ID on the same Idea. Ticket version is the row version at attachment. This operation never assigns work, modifies an Idea revision or starts execution.
 
-With read access send idea_sources, object_id and task {"from":"ticket"}. Other origins are idea, session, spec and source. Page by offset in batches of 25. An empty page reports unknown. Only project-authorized metadata is returned, never raw messages. Old links marked superseded provide historical context only. For audit include history=true. Unlink with idea_untrace, link object_id, its recorded Idea row_version and a fresh request_id. Exact repeats replay the receipt, duplicate live edges or stale versions return 409. Reconcile via idea_sources. Keep migration 60 on application rollback whenever any link history exists.
+With read access send idea_sources, object_id and task {"from":"ticket"}. Other origins are idea, session, spec and source. Page by offset in batches of 25. An empty page reports unknown. Only project-authorized metadata is returned, never raw messages. Old links marked superseded provide historical context only. For audit include history=true. Unlink with idea_untrace, link object_id, its recorded Idea row_version and a fresh request_id. Exact repeats replay the receipt, duplicate live edges or stale versions return 409. Reconcile via idea_sources. Keep migration 61 on application rollback whenever any link history exists.
+
+## Local topic drafts
+
+The distributed Witchup Skill selects evidence from mixed discussion. Run witchup idea-draft on stdin before network writes. This command works offline and does not read a profile. Its six-section JSON output contains only selected excerpts and attribution. Source quotes must match supplied messages. A draft cannot certify intent or prove a provider ID. Recheck original evidence before correcting a prior version. See TestIdeaDraft for an interleaved two-topic fixture with an unrelated weather message, an indirect rationale, an AI proposal and a user question.
