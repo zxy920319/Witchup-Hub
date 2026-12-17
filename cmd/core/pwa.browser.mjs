@@ -1029,6 +1029,7 @@ export async function testApp(browser, origin, password,access,ticket) {
       "/app/calendar.css",
       "/app/calendar.js",
       "/app/manifest.webmanifest",
+      "/app/runtime.js",
     ],
   );
   assert.equal(

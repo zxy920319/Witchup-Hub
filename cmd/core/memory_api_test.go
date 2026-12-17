@@ -98,6 +98,12 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	testMemoryBrowser(t, h, p)
+	graph := post("graph", `{"project_id":"`+p.String()+`"}`, 200)
+	encoded, _ := json.Marshal(graph)
+	if !strings.Contains(string(encoded), "spec:demo") || strings.Contains(string(encoded), "spec:hidden") || strings.Contains(string(encoded), extra.ID) {
+		t.Fatal("graph visibility")
+	}
 	if os.Getenv("WITCHUP_TEST_MEMORY_SCALE") == "1" {
 		who, e := (db.Grants{Owners: h.store, Keys: h.keys}).AuthorizeMemory(ctx, p, token)
 		if e != nil {
@@ -264,6 +270,7 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		get(spaces, 401)
 		get("documents/"+doc.ID+query+newID.String(), 401)
 		get(chunk+query+id.String(), 401)
+		post("graph", `{"project_id":"`+p.String()+`"}`, 401)
 		post("search", search+"}", 401)
 		post("context", task+"128000}", 401)
 	}

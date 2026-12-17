@@ -1,0 +1,120 @@
+dialog.hub-modal.memory-dialog {
+  width: min(96vw, 1440px);
+}
+.mem {
+  color: var(--ink);
+  background: var(--paper);
+  padding: 12px 0;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.mem:fullscreen {
+  padding: 24px;
+}
+.mem .mem-tools,
+.mem footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.mem button,
+.mem input,
+.mem select {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  padding: 8px 11px;
+  max-width: 100%;
+  font: inherit;
+  font-size: 13px;
+}
+.mem button:hover,
+.mem button[aria-pressed="true"] {
+  color: #fff;
+  background: #166e67;
+  border-color: #166e67;
+}
+.mem input {
+  flex: 1;
+  min-width: 140px;
+}
+.mem-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+.mem-body > div {
+  flex: 1;
+  min-width: 0;
+}
+.mem aside {
+  flex: 0 0 36%;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  max-height: 68dvh;
+  overflow: auto;
+  position: sticky;
+  top: 0;
+}
+.mem pre {
+  font:
+    14px/1.65 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mem .mem-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  gap: 8px;
+}
+.mem .mem-list button,
+.mem aside button {
+  text-align: left;
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  padding: 13px;
+}
+.mem small,
+.mem a {
+  display: block;
+  margin: 6px 0;
+}
+.mem h3 {
+  margin: 18px 0 10px;
+}
+.mem meter {
+  margin-left: 12px;
+  width: 55%;
+}
+.mem .mem-canvas {
+  height: clamp(320px, 50vh, 650px);
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background:
+    radial-gradient(#d7e2e8 1px, transparent 1px) 0 0/18px 18px,
+    #f8fafc;
+}
+.mem-map .mem-tools:last-child {
+  max-height: 120px;
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .mem-body {
+    display: block;
+  }
+  .mem aside {
+    position: sticky;
+    bottom: 0;
+    background: var(--paper);
+    max-height: 45dvh;
+    box-shadow: 0 -4px 24px #0001;
+  }
+}

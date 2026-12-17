@@ -1,3 +1,4 @@
+import {Memory} from "./memory";
 import { Modal } from "./modal";
 import { FileLibrary } from "./file-library";
 import {useLive} from "./live";
@@ -423,12 +424,12 @@ export function WorkspacePanel({
                 <>
                   <h3>{p.name}</h3>
                   {!p.archived && (
-                    <ProjectCharter
+                    <> <Memory compact key={"mem"+p.id} project={p.id} csrf={csrf}/> <ProjectCharter
                       key={p.id}
                       project={p.id}
                       projects={projects}
                       csrf={csrf}
-                    />
+                    /></>
                   )}
                   <p>{p.description || t("Goal not recorded", "目标未记录")}</p>
                   {p.guidance && (

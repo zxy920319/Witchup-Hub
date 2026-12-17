@@ -18,6 +18,7 @@
     "workbox-strategies": "7.4.1"
   },
   "dependencies": {
+    "@antv/g6": "^5.1.1",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

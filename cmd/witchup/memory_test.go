@@ -66,7 +66,7 @@ func TestMemorySession(t *testing.T) {
 	p := hub
 	p.Native = device.String()
 	p.Token = "test-memory"
-	for cmd, body := range map[string]string{"status": "", "spaces": "", "search": `{"query":"示例"}`, "context": `{"task":"test","token_budget":99}`, "document": `{"document_id":"x","snapshot":"v"}`, "chunk": `{"chunk_id":"x","snapshot":"v"}`} {
+	for cmd, body := range map[string]string{"status": "", "graph": "{}", "spaces": "", "search": `{"query":"示例"}`, "context": `{"task":"test","token_budget":99}`, "document": `{"document_id":"x","snapshot":"v"}`, "chunk": `{"chunk_id":"x","snapshot":"v"}`} {
 		var out bytes.Buffer
 		if err := hub.memory(p, device, cmd, strings.NewReader(body), &out); err != nil || !json.Valid(out.Bytes()) || strings.Contains(out.String(), "test-") {
 			t.Fatal(cmd, err)
