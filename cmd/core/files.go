@@ -1,0 +1,65 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/filestore"
+	"github.com/zxy920319/witchup/internal/remote"
+	"net/http"
+	"os"
+)
+
+func fileRead(kind string) bool { return kind == "list" || kind == "get" }
+func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Request, actor uuid.UUID, out remote.Response, check func(context.Context, *db.Queries) error) {
+	w.Header().Set("Content-Type", "application/json")
+	disk := filestore.Store{Root: os.Getenv("WITCHUP_FILE_ROOT"), Volume: os.Getenv("WITCHUP_FILE_VOLUME")}
+	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
+	var err error
+	if fileRead(in.Kind) {
+		out.Context, err = db.New(pool).ReadFiles(ctx, disk, ws, in)
+	} else {
+		raw, _ := json.Marshal(in)
+		cmd := db.Command{WorkspaceID: ws, ProjectID: in.Project, ActorID: actor, Key: in.Key, Operation: "POST " + r.URL.Path, Payload: raw}
+		if check != nil {
+			cmd.SessionID = &out.Session
+		}
+		var reply db.Reply
+		reply, _, err = db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+			if check != nil {
+				if e := check(ctx, q); e != nil {
+					return db.Reply{}, nil, e
+				}
+			}
+			return q.ChangeFile(ctx, disk, cmd, in)
+		})
+		if err == nil {
+			var receipt remote.Response
+			err = json.Unmarshal(reply.Body, &receipt)
+			if receipt.Session != out.Session {
+				err = db.ErrInvalidCommand
+			}
+			out.State, out.Context = receipt.State, receipt.Context
+		}
+	}
+	switch {
+	case errors.Is(err, db.ErrInvalidCommand):
+		w.WriteHeader(400)
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, db.ErrKeyReused):
+		if fileRead(in.Kind) {
+			w.WriteHeader(404)
+		} else {
+			w.WriteHeader(409)
+		}
+	case err == filestore.Offline || err == filestore.ReadOnly || err == filestore.Full || err == filestore.Corrupt:
+		w.WriteHeader(503)
+		_ = json.NewEncoder(w).Encode(map[string]string{"code": err.Error()})
+	case err != nil:
+		w.WriteHeader(503)
+	default:
+		_ = json.NewEncoder(w).Encode(out)
+	}
+}

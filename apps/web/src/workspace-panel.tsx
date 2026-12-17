@@ -1,3 +1,4 @@
+import { FileLibrary } from "./file-library";
 import {useLive} from "./live";
 import { HubIcon } from "./hub-icon";
 import { ProjectRecords } from "./project-records";
@@ -1032,6 +1033,7 @@ export function WorkspacePanel({
                   </button>
                 </>
               )}
+              {d.kind === "spec" && !!d.row_version && p && <FileLibrary project={p.id} csrf={csrf} target={d.id} kind="spec" />}
               {d.kind === "spec" && !!d.row_version && (
                 <button
                   disabled={dirty || p.archived}

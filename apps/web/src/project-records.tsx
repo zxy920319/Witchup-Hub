@@ -1,3 +1,4 @@
+import { FileLibrary } from "./file-library";
 import {useLive} from "./live";
 import { useState, useEffect } from "react";
 import { t } from "./pwa-language";
@@ -89,6 +90,7 @@ export function ProjectRecords({
       <summary>
         {t("Resources, tools and follow-ups", "资料、工具与复盘行动")}
       </summary>
+      {!disabled && <FileLibrary csrf={csrf} project={project} />}
       {problem && (
         <p role="alert">
           {t(

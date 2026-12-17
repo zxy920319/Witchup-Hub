@@ -182,6 +182,16 @@ func TestRemoteWindows(t *testing.T) {
 	}
 	ideaCall("idea_write", uuid.New(), 1, `{"status":"Active","note":{"section":"resume","kind":"thought","attribution":"user","text":"Next step","source":"meeting"}}`, "")
 	ideaCall("idea_write", uuid.New(), 1, `{"status":"Archived"}`, "current idea version 2")
+	fileID, versionID := uuid.New(), uuid.New()
+	fileCall := func(kind, want string) remote.Response {
+		b, e := json.Marshal(remote.Request{Kind: kind, Object: fileID, Key: uuid.New(), Task: json.RawMessage(`{"name":"proof.txt","version_id":"` + versionID.String() + `","data":"cHJvb2Y="}`)})
+		must(e)
+		return call(string(b), want, "files")
+	}
+	fileCall("put", "")
+	if !bytes.Contains(fileCall("get", "").Context, []byte("cHJvb2Y=")) {
+		t.Fatal("file read")
+	}
 	ideaCall("idea_write", uuid.New(), 2, `{"link":{"kind":"project","target":"`+data.Project.String()+`"}}`, "")
 	for _, kind := range []string{"idea_get", "idea_brief", "idea_links", "idea_history", "idea_search", "idea_export"} {
 		out := ideaCall(kind, uuid.Nil, 0, "{}", "")
@@ -408,9 +418,11 @@ func TestRemoteWindows(t *testing.T) {
 		t.Fatal("failed revocation or duplicate report")
 	}
 	call("", "401", "status")
+	fileCall("get", "401")
 	ideaCall("idea_get", uuid.Nil, 0, "{}", "401")
 	native = second
 	call("", "401", "status")
+	fileCall("get", "401")
 	ideaCall("idea_get", uuid.Nil, 0, "{}", "401")
 	native = initial
 	alive, err := peer("status", remote.Request{})

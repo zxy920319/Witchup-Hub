@@ -62,7 +62,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		vaultJSON(w, bundle)
 		return
 	}
-	scope, ok := map[string]authority.Scope{"manage": authority.PlanWrite, "history": authority.Read, "resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart, "handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete}[action]
+	scope, ok := map[string]authority.Scope{"files": authority.PlanWrite, "manage": authority.PlanWrite, "history": authority.Read, "resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart, "handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete}[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -78,9 +78,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		return
 	}
-	if !readLimited(w, r, &in, limit) || in.Project == uuid.Nil || in.Native == "" || action != "resume-check" && action != "status" && action != "overview" && action != "manage" && action != "history" && in.Ticket == uuid.Nil && in.TicketKey == "" {
+	if !readLimited(w, r, &in, limit) || in.Project == uuid.Nil || in.Native == "" || action != "files" && action != "resume-check" && action != "status" && action != "overview" && action != "manage" && action != "history" && in.Ticket == uuid.Nil && in.TicketKey == "" {
 		w.WriteHeader(400)
 		return
+	}
+	if action == "files" && fileRead(in.Kind) {
+		scope = authority.Read
 	}
 	if action == "manage" {
 		switch in.Kind {
@@ -158,6 +161,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "files" {
+		s.files(w, r, in, session.ActorID, out, func(ctx context.Context, q *db.Queries) error {
+			return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+		})
+		return
+	}
 	if in.TicketKey != "" {
 		if in.Ticket != uuid.Nil || in.Object != uuid.Nil || (action != "context" && action != "history" && action != "evidence") {
 			w.WriteHeader(400)

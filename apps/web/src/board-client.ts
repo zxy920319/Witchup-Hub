@@ -9,6 +9,8 @@ export type Project = {
   Name: string;
 };
 export type Card = {
+  FileCount?: number;
+  Cover?: import("./file-library").FileKey;
   Type?: string;
   WorkBranch?: string;
   TargetBranch?: string;

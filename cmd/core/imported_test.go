@@ -9,8 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/witchup/internal/filestore"
 	"github.com/zxy920319/witchup/internal/remote"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -164,6 +167,97 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		return out
 	}
+	t.Run("shared file versions", func(t *testing.T) {
+		root := t.TempDir()
+		t.Setenv("WITCHUP_FILE_ROOT", root)
+		t.Setenv("WITCHUP_FILE_VOLUME", "isolation")
+		defer exec("TRUNCATE file_refs,file_versions,project_files")
+		id, v1, v2 := uuid.New(), uuid.New(), uuid.New()
+		req := func(kind string, f db.FileInput) remote.Request {
+			raw, _ := json.Marshal(f)
+			return remote.Request{Object: id, Kind: kind, Key: uuid.New(), Task: raw}
+		}
+		data := []byte("\x89PNG\r\n\x1a\nfixture")
+		input := db.FileInput{Version: v1, Name: "test.png", Data: data, Kind: "ticket", Target: ticket}
+		create := req("put", input)
+		send("files", reader, create, 403)
+		send("files", token, create, 503)
+		must(os.WriteFile(filepath.Join(root, ".witchup-volume"), []byte("isolation"), 0600))
+		for range 2 {
+			send("files", token, create, 200)
+		}
+		old := req("get", db.FileInput{Version: v1})
+		check := func() {
+			var got db.FileInput
+			must(json.Unmarshal(send("files", reader, old, 200).Context, &got))
+			if !bytes.Equal(data, got.Data) || got.SHA != filestore.Digest(data) {
+				t.Fatal("file read")
+			}
+		}
+		check()
+		input.Base = v1
+		input.Version = v2
+		input.Data = []byte("edited")
+		input.Kind = "delivery"
+		input.Name = "../bad"
+		send("files", token, req("put", input), 400)
+		input.Name = "test.png"
+		invalid := input
+		invalid.Target = uuid.New()
+		send("files", token, req("put", invalid), 409)
+		send("files", reader, req("get", db.FileInput{Version: v2}), 404)
+		send("files", token, req("put", input), 200)
+		send("files", token, req("put", input), 409)
+		check()
+		send("files", token, req("cover", db.FileInput{Version: v1, Kind: "ticket", Target: ticket}), 200)
+		for _, kind := range []string{"memory", "messenger", "ticket"} {
+			ref := db.FileInput{Kind: kind, Target: next, Version: v1}
+			send("files", token, req("link", ref), 200)
+			if !bytes.Contains(send("files", reader, req("list", db.FileInput{Target: next, Kind: kind}), 200).Context, []byte(v1.String())) {
+				t.Fatal("missing reference", kind)
+			}
+			send("files", token, req("unlink", ref), 200)
+			check()
+		}
+		send("files", token, req("delete", db.FileInput{}), 200)
+		send("files", reader, old, 404)
+		send("files", token, req("restore", db.FileInput{}), 200)
+		check()
+		restored := t.TempDir()
+		must(os.CopyFS(restored, os.DirFS(root)))
+		// Simulate restoring the three catalog tables and their paired volume.
+		exec(`CREATE TABLE backup_files AS TABLE project_files;
+ CREATE TABLE backup_versions AS TABLE file_versions;
+ CREATE TABLE backup_refs AS TABLE file_refs;
+ TRUNCATE file_refs,file_versions,project_files;
+ INSERT INTO project_files SELECT * FROM backup_files;
+ INSERT INTO file_versions SELECT * FROM backup_versions;
+ INSERT INTO file_refs SELECT * FROM backup_refs;
+ DROP TABLE backup_files,backup_versions,backup_refs`)
+		t.Setenv("WITCHUP_FILE_ROOT", restored)
+		alt := uuid.New()
+		exec("INSERT INTO projects(workspace_id,id,project_key,name,default_ticket_type) VALUES($1,$2,'IPOTHER','Other files','general')", w, alt)
+		second := old
+		second.Project = alt
+		q := db.New(h.store.Pool)
+		disk := filestore.Store{Root: restored, Volume: "isolation"}
+		if _, err := q.ReadFiles(ctx, disk, w, second); err != pgx.ErrNoRows {
+			t.Fatal("cross-project file", err)
+		}
+		otherID := uuid.New()
+		payload, _ := json.Marshal(db.FileInput{Name: "test.png", Data: []byte("other"), Version: v1})
+		must(pgx.BeginFunc(ctx, h.store.Pool, func(tx pgx.Tx) error {
+			_, _, e := db.New(tx).ChangeFile(ctx, disk, db.Command{WorkspaceID: w, ProjectID: alt, Key: uuid.New(), ActorID: owner}, remote.Request{Kind: "put", Project: alt, Object: otherID, Task: payload})
+			return e
+		}))
+		second.Object = otherID
+		got, err := q.ReadFiles(ctx, disk, w, second)
+		must(err)
+		if !bytes.Contains(got, []byte(filestore.Digest([]byte("other")))) {
+			t.Fatal("collision")
+		}
+		check()
+	})
 	peerWriter := issue(authority.Read, authority.PlanWrite)
 	t.Run("idea metadata", func(t *testing.T) {
 		q := db.New(h.store.Pool)

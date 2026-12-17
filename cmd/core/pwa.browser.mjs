@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-export async function testApp(browser, origin, password) {
+import {request} from "playwright-core";
+import {randomUUID} from "node:crypto";
+export async function testApp(browser, origin, password,access,ticket) {
   const context = await browser.newContext({
     locale: "en-GB",
     ignoreHTTPSErrors: true,
@@ -308,6 +310,68 @@ export async function testApp(browser, origin, password) {
   await panel.locator("summary").filter({hasText:/Memory Space · witchup.*Decision record v1/}).waitFor();
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Parent item", { exact: true }).click();
+  {
+    const shelf = page.locator(".file-library").filter({hasText:"Attachments"}).first();
+    await shelf.locator("summary").first().click();
+    await shelf.locator(".file-drop input").setInputFiles({name:"proof.png",mimeType:"image/png",buffer:Buffer.from(pixel,"base64")});
+    await shelf.getByText("proof.png",{exact:true}).waitFor();
+    await shelf.getByText("Preview / download",{exact:true}).click();
+    await shelf.locator("img").evaluate(img=>img.decode());
+    const [download]=await Promise.all([page.waitForEvent("download"),shelf.getByText("Download original").click()]);
+    assert.equal(download.suggestedFilename(),"proof.png");
+    for(const action of ["paste","drop"]){
+      await shelf.locator(".file-drop").evaluate((el,{action,pixel})=>{
+        const dt=new DataTransfer();
+        dt.items.add(new File([Uint8Array.from(atob(pixel),c=>c.charCodeAt(0))],action+".png",{type:"image/png"}));
+        el.dispatchEvent(action==="paste"?new ClipboardEvent("paste",{bubbles:true,clipboardData:dt}):new DragEvent("drop",{bubbles:true,dataTransfer:dt}));
+      },{action,pixel});
+      await shelf.getByText(action+".png",{exact:true}).waitFor();
+    }
+    await shelf.getByText("Set cover",{exact:true}).first().click();
+    await page.locator(".file-cover").first().evaluate(img=>img.decode());
+    const client=await request.newContext({ignoreHTTPSErrors:true});
+    const invoke=async(kind,task,object_id)=>{
+      const result=await client.post(origin+"/remote/v1/files",{headers:{Origin:origin,Authorization:"Bearer "+access,"Witchup-Version":"1"},data:{project_id:deliveryProject,native_id:"file-fixture",request_id:randomUUID(),object_id,kind,task}});
+      assert.equal(result.status(),200);
+      return (await result.json()).context;
+    };
+    const source=(await invoke("list",{target:ticket})).find(x=>x.name==="paste.png");
+    const original=await invoke("get",{version_id:source.version_id},source.file_id);
+    assert.equal(original.data,pixel);
+    const edited=await page.evaluate(async data=>{
+      const img=new Image();img.src="data:image/png;base64,"+data;await img.decode();
+      const canvas=document.createElement("canvas");canvas.width=2;canvas.height=1;
+      const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);ctx.fillStyle="green";ctx.fillRect(1,0,1,1);
+      return canvas.toDataURL().split(",")[1];
+    },original.data);
+    await invoke("put",{target:ticket,kind:"delivery",name:"result.png",data:edited,version_id:randomUUID(),base_version:source.version_id},source.file_id);
+    await client.dispose();
+    await shelf.locator("summary").first().click();
+    await shelf.locator(".file-drop").waitFor({state:"detached"});
+    await shelf.locator("summary").first().click();
+    const result=shelf.locator("section").filter({hasText:"result.png"});
+    await result.getByText("Preview / download",{exact:true}).click();
+    assert.equal(await result.locator("img").evaluate(async img=>{await img.decode();return img.naturalWidth}),2);
+    for(const name of ["proof.png","paste.png","drop.png","result.png"]){
+      const row=shelf.locator("section").filter({hasText:name});
+      await row.getByText("Unlink",{exact:true}).click();
+      await row.waitFor({state:"detached"});
+    }
+    await page.locator(".file-cover").waitFor({state:"detached"});
+    for(const [name,bytes,selector] of [
+      ["manual.pdf","%PDF-1.4\n%%EOF","iframe"],
+      ["video.webm","\x1a\x45\xdf\xa3","video"],
+      ["notes.docx","PK\x03\x04","a[download]"]
+    ]){
+      await shelf.locator(".file-drop input").setInputFiles({name,mimeType:"application/octet-stream",buffer:Buffer.from(bytes,"latin1")});
+      const row=shelf.locator("section").filter({hasText:name});
+      await row.getByText("Preview / download",{exact:true}).click();
+      await row.locator(selector).waitFor({state:"attached"});
+      await row.getByText("Unlink",{exact:true}).click();
+      await row.waitFor({state:"detached"});
+    }
+    await shelf.locator("summary").first().click();
+  }
   const observer = await context.newPage();
   observer.setDefaultTimeout(9000);
   const frames = [];

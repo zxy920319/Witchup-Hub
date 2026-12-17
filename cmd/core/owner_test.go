@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/witchup/internal/core/authority"
 	"github.com/zxy920319/witchup/migrations"
 )
 
@@ -79,7 +81,7 @@ func TestOwnerSessions(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	ctx, stop := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, stop := context.WithTimeout(t.Context(), 180*time.Second)
 	defer stop()
 	must := func(err error) {
 		t.Helper()
@@ -326,6 +328,10 @@ func TestOwnerSessions(t *testing.T) {
 			server.Config.Handler = handler
 			server.StartTLS()
 			defer server.Close()
+			root := t.TempDir()
+			t.Setenv("WITCHUP_FILE_ROOT", root)
+			t.Setenv("WITCHUP_FILE_VOLUME", "browser-fixture")
+			must(os.WriteFile(filepath.Join(root, ".witchup-volume"), []byte("browser-fixture"), 0600))
 			cmd := exec.CommandContext(ctx, "node", "owner.browser.mjs")
 			spki := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
 			cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin, "OWNER_TEST_SPKI=" + base64.StdEncoding.EncodeToString(spki[:])}
@@ -334,13 +340,29 @@ func TestOwnerSessions(t *testing.T) {
 					cmd.Env = append(cmd.Env, name+"="+value)
 				}
 			}
-			cmd.Stdin = strings.NewReader(password)
+			login := func() uuid.UUID {
+				token, err := store.Login(ctx, password)
+				must(err)
+				ident, err := store.Resolve(ctx, token)
+				must(err)
+				return uuid.MustParse(ident.SessionID)
+			}
+			ownerID := login()
+			sid, _ := registerBoundSession(t, ctx, db.New(pool), store.Workspace, projectID, "file-fixture", "test")
+			g := db.Grants{Owners: store, Keys: handler.keys}
+			gid, access, err := g.Issue(ctx, ownerID, db.GrantRequest{Session: sid, Project: projectID, Scopes: []authority.Scope{authority.Read, authority.PlanWrite}, Expires: time.Now().Add(time.Hour)})
+			must(err)
+			_, err = pool.Exec(ctx, "UPDATE owner_sessions SET created_at=now()-interval '2 days', expires_at=now()-interval '1 day' WHERE id=$1", ownerID)
+			must(err)
+			input, _ := json.Marshal(map[string]string{"password": password, "access": access, "ticket": ticketID.String()})
+			cmd.Stdin = strings.NewReader(string(input))
 			cmd.Stderr = os.Stderr
 			if err := cmd.Run(); err != nil {
 				t.Fatal("browser verification failed", err)
 			}
+			must(g.RevokeGrant(ctx, login(), gid))
 			// Clear browser-only Ideas before testing the guarded downgrade.
-			_, err = pool.Exec(ctx, "TRUNCATE idea_provenance,idea_links,idea_events,ideas")
+			_, err = pool.Exec(ctx, "TRUNCATE file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
 			must(err)
 			// The browser now redeems a real consent in this disposable schema.
 			// Verify both revocations before removing its fixture for downgrade tests.

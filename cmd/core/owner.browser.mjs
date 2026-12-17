@@ -3,7 +3,7 @@ import { chromium, request } from 'playwright-core';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-const password = readFileSync(0,'utf8');
+const {password,access,ticket}=JSON.parse(readFileSync(0,'utf8'));
 const url = process.env.OWNER_TEST_ORIGIN + '/owner/';
 const browsers = [];
 try {
@@ -117,7 +117,7 @@ try {
   await b.getByLabel('所有者口令').waitFor();
   if (process.env.WITCHUP_TEST_CALENDAR_BROWSER === '1') {
     const {testApp} = await import('./pwa.browser.mjs');
-    await testApp(browsers[0], process.env.OWNER_TEST_ORIGIN, password);
+    await testApp(browsers[0], process.env.OWNER_TEST_ORIGIN, password,access,ticket);
   }
 } finally {
   await Promise.all(browsers.map(browser=>browser.close()));
