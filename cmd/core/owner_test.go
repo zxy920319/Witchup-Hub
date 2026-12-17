@@ -339,6 +339,9 @@ func TestOwnerSessions(t *testing.T) {
 			if err := cmd.Run(); err != nil {
 				t.Fatal("browser verification failed", err)
 			}
+			// Clear browser-only Ideas before testing the guarded downgrade.
+			_, err = pool.Exec(ctx, "TRUNCATE idea_links,idea_events,ideas")
+			must(err)
 			// The browser now redeems a real consent in this disposable schema.
 			// Verify both revocations before removing its fixture for downgrade tests.
 			var browserDevice uuid.UUID

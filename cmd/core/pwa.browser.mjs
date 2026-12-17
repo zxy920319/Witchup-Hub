@@ -38,6 +38,29 @@ export async function testApp(browser, origin, password) {
     assert.equal(target.url(),before);
     assert.ok(await bell.evaluate(el=>document.activeElement===el));
   }
+  const pocket = await context.newPage();
+  pocket.setDefaultTimeout(9000);
+  for(const width of [390,1280]){
+    await pocket.setViewportSize({width,height:844});
+    await pocket.goto(app+"#ideas");
+    const title="Tomorrow "+width;
+    await pocket.getByLabel("New idea").fill(title);
+    await pocket.locator(".pocket .primary").click();
+    await pocket.getByRole("button",{name:title,exact:true}).click();
+    const detail=pocket.locator(".idea-detail");
+    await detail.getByLabel("Section",{exact:true}).selectOption("resume");
+    await detail.getByLabel("Note",{exact:true}).fill("**Continue here**");
+    await detail.getByText("Save note",{exact:true}).click();
+    await detail.locator("strong").first().waitFor();
+    await detail.getByText("Timeline",{exact:true}).click();
+    await detail.getByText("Compare",{exact:true}).last().click();
+    await detail.locator("pre").first().waitFor();
+    const download=pocket.waitForEvent("download");
+    await detail.getByText("↓ Markdown").click();
+    assert.match((await download).suggestedFilename(),/v2\.md$/);
+    await pocket.keyboard.press("Escape");
+  }
+  await pocket.close();
   await responsiveBoard(page, app);
   await checkDrawer(page);
   await page.locator(".mobile-hub a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
