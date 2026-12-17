@@ -329,6 +329,17 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		ownerLink(13, db.IdeaLink{Kind: "project", Target: b, Remove: true})
 		verify(14)
+		defer exec("DELETE FROM idea_provenance WHERE idea_id=$1", id)
+		traceID := uuid.New()
+		traceBody, _ := json.Marshal(map[string]any{"idea_id": id, "session_id": sid, "ticket_id": ticket, "topic": "Scoped", "first_message": "1", "last_message": "2", "speaker": "user", "provider": "fixture", "availability": "unknown", "relation": "cites"})
+		traceReq := remote.Request{Kind: "idea_trace", Object: traceID, Version: 14, Task: traceBody, Key: uuid.New()}
+		send("manage", reader, traceReq, 403)
+		send("manage", key, traceReq, 200)
+		hiddenSources, e := q.IdeaSources(ctx, w, remote.Request{Project: b, Object: id, Task: json.RawMessage(`{"from":"idea"}`)})
+		must(e)
+		if bytes.Contains(hiddenSources, []byte(traceID.String())) || bytes.Contains(hiddenSources, []byte(sid.String())) || !bytes.Contains(hiddenSources, []byte("unknown")) {
+			t.Fatal("source metadata leaked")
+		}
 		if strings.Contains(search(`{"project":"`+b.String()+`"}`, 0), id.String()) {
 			t.Fatal("stale B")
 		}
