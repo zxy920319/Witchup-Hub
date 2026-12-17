@@ -495,6 +495,15 @@ try {
   stream.send("board");
   await entry.getByText("1 / 3 已完成").waitFor();
   assert.equal(await detail.locator(".card").count(), 0);
+  await page.setViewportSize({width: 1280, height: 360});
+  const mainPane = detail.locator(".task-main");
+  await mainPane.evaluate(el => { el.scrollTop = 48; });
+  assert.equal(await mainPane.evaluate(el => el.scrollTop), 48);
+  await entry.click();
+  await page.getByRole("button", { name: /返回上一级/ }).click();
+  await entry.waitFor();
+  await page.waitForFunction(() => document.querySelector(".task-main")?.scrollTop === 48);
+  await page.setViewportSize({width: 390, height: 844});
   await entry.click();
   const firstChild = page.locator(".cards .card").filter({hasText:child.Title});
   await firstChild.waitFor();

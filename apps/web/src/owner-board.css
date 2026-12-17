@@ -1346,9 +1346,12 @@
   .task-layout {
     display: grid;
     grid-template-columns: minmax(0, 62fr) minmax(330px, 38fr);
+    grid-template-rows: minmax(0, 1fr);
     max-height: calc(90dvh - 61px);
   }
   .task-layout > :is(.task-main, .task-activity) {
+    min-height: 0;
+    max-height: calc(90dvh - 61px);
     overflow: auto;
     overscroll-behavior: contain;
     padding: 24px var(--gutter) 32px;
