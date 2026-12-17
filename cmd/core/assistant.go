@@ -15,10 +15,13 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
-	Agent                                               string `json:",omitempty"`
-	TicketVersion                                       int64  `json:",omitempty"`
-	Development                                         bool   `json:",omitempty"`
-	ConfirmDevelopment                                  bool   `json:",omitempty"`
+	Dispatch, Execution                                 uuid.UUID `json:",omitzero"`
+	Phase, Tests                                        string    `json:",omitempty"`
+	Sequence                                            int64     `json:",omitempty"`
+	Agent                                               string    `json:",omitempty"`
+	TicketVersion                                       int64     `json:",omitempty"`
+	Development                                         bool      `json:",omitempty"`
+	ConfirmDevelopment                                  bool      `json:",omitempty"`
 	ConfirmEndpoint                                     string
 	ConfirmCodex                                        bool
 	TicketID, SnapshotID, ReviewID                      uuid.UUID
@@ -123,6 +126,10 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		var valid bool
 		if tx.QueryRow(ctx, "SELECT fingerprint=$4 AND revoked_at IS NULL FROM assistant_devices WHERE "+key+" FOR UPDATE", ws, p, d, hash[:]).Scan(&valid) != nil || !valid {
 			w.WriteHeader(403)
+			return
+		}
+		if op == "reserve" || op == "progress" || op == "dispatchStatus" {
+			s.development(w, r, tx, in, op, respond)
 			return
 		}
 		if op == "take" || op == "result" {
