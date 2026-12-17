@@ -398,6 +398,7 @@ function Editor({
   );
 }
 
+import { Ideas } from "./ideas";
 import { Projects } from "./projects";
 import { Home } from "./home";
 import { Install, OwnerBoard } from "./owner-board.js";
@@ -405,14 +406,15 @@ import { Install, OwnerBoard } from "./owner-board.js";
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
   const home = installed && (!route || route === "#home" || route==="#notifications");
+  const ideas=installed && (route==="#ideas"||route.startsWith("#ideas?"));
   const catalog=installed && route==="#projects";
   const onBoard =
-    installed && (route === "#board" || route.startsWith("#board?") || home || catalog);
+    installed && (route === "#board" || route.startsWith("#board?") || home || catalog || ideas);
   useLayoutEffect(() => {
-    const page = home ? "home-page" : onBoard ? "board-page" : "calendar-page";
+    const page = home || ideas ? "home-page" : onBoard ? "board-page" : "calendar-page";
     document.documentElement.classList.add(page);
     return () => document.documentElement.classList.remove(page);
-  }, [home, onBoard]);
+  }, [home, ideas, onBoard]);
   useEffect(() => {
     const change = () => setRoute(location.hash);
     window.addEventListener("hashchange", change);
@@ -804,6 +806,7 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
+  if(session && ideas) return <Ideas key={session.current+route} session={session.current} csrf={session.csrf} offline={offline} initial={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
   if(session && catalog) return <Projects key={session.current} session={session.current} csrf={session.csrf} offline={offline}/>;
   if (session && home) return <Home key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
   if (session && onBoard)

@@ -1,0 +1,138 @@
+.pocket {
+  width: min(920px, 92%);
+  margin: 0 auto;
+  padding: clamp(20px, 5vh, 56px) 0;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pocket * {
+  box-sizing: border-box;
+}
+.pocket :is(header, nav, footer, .filters, article, button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pocket header {
+  color: var(--accent);
+  margin-bottom: 20px;
+}
+.pocket h1 {
+  font-size: 32px;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  margin: 0;
+}
+.pocket :is(input, textarea, button, select) {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+.pocket button {
+  cursor: pointer;
+  justify-content: center;
+}
+.pocket button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pocket :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.pocket form {
+  padding: 14px;
+  background: var(--paper);
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 24px #29145208;
+}
+.pocket form textarea {
+  border: 0;
+  resize: vertical;
+  min-height: 84px;
+  width: 100%;
+  line-height: 1.55;
+}
+.pocket footer {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.pocket footer label {
+  margin-right: auto;
+}
+.pocket .primary {
+  background: var(--accent);
+  color: white;
+  border-color: transparent;
+}
+.pocket [role="status"] {
+  min-height: 32px;
+  padding: 6px;
+  color: var(--accent);
+}
+.pocket nav {
+  gap: 4px;
+}
+.pocket :is(nav, article) button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.pocket button[aria-pressed="true"],
+.pocket button:not(:disabled):hover {
+  background: var(--accent-pale);
+  color: var(--accent-dark);
+}
+.pocket .filters {
+  margin: 14px 0 20px;
+}
+.pocket .filters > * {
+  flex: 1 1 125px;
+}
+.pocket .filters input[type="search"] {
+  flex: 3 1 220px;
+}
+.pocket article {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.pocket article div {
+  flex: 1;
+  min-width: 0;
+}
+.pocket article p {
+  margin: 5px 0;
+}
+.pocket small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.pocket article select {
+  font-size: 14px;
+  border: 0;
+  background: var(--well);
+}
+@media (max-width: 550px) {
+  .pocket article {
+    gap: 4px;
+  }
+  .pocket article select {
+    width: 100%;
+    margin-left: 44px;
+  }
+  .pocket nav button {
+    padding: 9px;
+  }
+  .pocket .filters input[type="search"] {
+    flex-basis: 100%;
+  }
+}
