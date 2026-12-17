@@ -38,3 +38,7 @@ Migration 59 adds a two-character GIN index with exact substring verification an
 ## CLI handoff
 
 Check status.context.idea_pocket for version, read and write. The distributed cmd/witchup/SKILL.md includes end-to-end examples for manage. Send idea_export with object_id and optionally exact_revision. Save context.markdown as UTF-8. It identifies an offline snapshot and includes the six sections, provenance and visible outgoing links at that revision. Review before sharing. Common credential markers and URL query strings are suppressed, which cannot identify all private prose. Never put secrets into an Idea.
+
+## Browser
+
+Open #ideas or #ideas?project=UUID. A selected project is offered on capture and can be unchecked. The signed-in owner uses POST /app/board/ideas with the same JSON requests, session and X-CSRF-Token. The response is the context value. project_id selects the reference or write project. Without it the Hub default project scopes command receipts only. The optional oldest search flag reverses update order within each pin group. Run WITCHUP_IDEA_TEST=1 node apps/web/test/home.browser.mjs after building to exercise the desktop and phone layouts with fixture responses.

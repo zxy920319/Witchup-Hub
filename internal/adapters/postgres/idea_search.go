@@ -13,6 +13,7 @@ type IdeaFilter struct {
 	Project    *uuid.UUID
 	Status     idea.Status
 	Limit      int
+	Oldest     bool
 }
 
 func (q *Queries) SearchIdeas(ctx context.Context, w uuid.UUID, raw json.RawMessage, offset int) (json.RawMessage, error) {
@@ -41,10 +42,10 @@ func (q *Queries) SearchIdeas(ctx context.Context, w uuid.UUID, raw json.RawMess
  AND ($5='' OR (idea_pairs(idea_text(data)) @> idea_pairs(lower($5)) AND strpos(idea_text(data),lower($5))>0))
  ), page AS (
  SELECT m.*,ARRAY(SELECT target FROM idea_links WHERE workspace_id=$1 AND src=m.id AND kind='project' AND until_version IS NULL ORDER BY target) projects
- FROM matches m ORDER BY pinned DESC,updated_at DESC,id LIMIT $6 OFFSET $7
+ FROM matches m ORDER BY pinned DESC,CASE WHEN $8::boolean THEN updated_at END ASC,updated_at DESC,id LIMIT $6 OFFSET $7
  )
  SELECT jsonb_build_object('total',(SELECT count(*) FROM matches),'items',
- coalesce(jsonb_agg(page ORDER BY pinned DESC,updated_at DESC,id),'[]'))
- FROM page`, w, f.Status, f.Tag, f.Project, strings.TrimSpace(f.Query), f.Limit, offset).Scan(&result)
+ coalesce(jsonb_agg(page ORDER BY pinned DESC,CASE WHEN $8::boolean THEN updated_at END ASC,updated_at DESC,id),'[]'))
+ FROM page`, w, f.Status, f.Tag, f.Project, strings.TrimSpace(f.Query), f.Limit, offset, f.Oldest).Scan(&result)
 	return result, err
 }

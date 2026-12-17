@@ -273,6 +273,21 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		link(id, p, 7, "project", true, 200)
 		link(id, other, 8, "related", true, 200)
+		var ownerActor uuid.UUID
+		must(h.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", w).Scan(&ownerActor))
+		update, _ := json.Marshal(remote.Request{Project: p, Kind: "idea_write", Key: uuid.New(), Version: 9, Object: id, Task: json.RawMessage(`{"status":"Active"}`)})
+		for range 2 {
+			r := httptest.NewRequest("POST", "/app/board/ideas", bytes.NewReader(update))
+			r.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.board(rec, r, ownerActor)
+			if rec.Code != 200 {
+				t.Fatalf("owner update %d", rec.Code)
+			}
+		}
+		if out := send("manage", reader, get, 200); out.Version != 10 || !bytes.Contains(out.Context, []byte("Active")) {
+			t.Fatal("owner and agent disagree")
+		}
 		send("manage", reader, remote.Request{Kind: "idea_version", Object: id, ExactRevision: 6}, 200)
 		send("manage", reader, remote.Request{Kind: "idea_get", Object: other}, 200)
 		must(grants.RevokeGrant(ctx, owner, gid))

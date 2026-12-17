@@ -1,0 +1,382 @@
+import { useEffect, useState } from "react";
+import { Lightbulb, Pin, PinOff, Plus } from "lucide-react";
+import { HubRail } from "./hub-rail";
+import { t } from "./pwa-language";
+import type { Project } from "./board-client";
+import "./ideas.css";
+
+export type Idea = {
+  id: string;
+  title: string;
+  version: number;
+  status: string;
+  summary: string;
+  updated_at: string;
+  projects: string[];
+  tags: string[];
+  pinned: boolean;
+};
+type Result = { items: Idea[]; total: number };
+export const states = ["Inbox", "Active", "Parked", "Realized", "Archived"];
+export const label = (s: string) =>
+  t(
+    s,
+    ["最近捕捉", "继续思考", "暂缓", "已实现", "已归档"][states.indexOf(s)] ||
+      s,
+  );
+export async function ideasApi<T>(
+  csrf: string,
+  body: object,
+  signal?: AbortSignal,
+): Promise<T> {
+  const res = await fetch("/app/board/ideas", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+    body: JSON.stringify(body),
+    signal,
+    redirect: "error",
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+export function problem(e: unknown) {
+  const code = (e as Error).message;
+  return code === "409"
+    ? t(
+        "Changed elsewhere. Refresh before editing.",
+        "内容已变化，请刷新后比较。",
+      )
+    : ["401", "403"].includes(code)
+      ? t("Access denied. Check your session.", "无权访问，请检查登录状态。")
+      : t("Could not confirm. Retry.", "未能确认结果，请重试。");
+}
+export function Ideas({
+  session,
+  csrf,
+  offline,
+  initial,
+}: {
+  session: string;
+  csrf: string;
+  offline: boolean;
+  initial: string;
+}) {
+  const storage = "ideas:" + session + ":" + initial;
+  const [draft, setDraft] = useState(() => {
+    try {
+      return sessionStorage.getItem(storage) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [project, setProject] = useState(initial),
+    [attach, setAttach] = useState(!!initial),
+    [projects, setProjects] = useState<Project[]>([]);
+  const [query, search] = useState(""),
+    [status, filter] = useState(""),
+    [tag, setTag] = useState(""),
+    [offset, page] = useState(0);
+  const [data, setData] = useState<Result>(),
+    [revision, reload] = useState(0),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [message, say] = useState("");
+  const [pending, retry] = useState<object>(),
+    [oldest, sort] = useState(false);
+  const name = (id: string) => projects.find((p) => p.ID === id)?.Name || id;
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(storage, draft);
+    } catch {}
+  }, [draft, storage]);
+  useEffect(() => {
+    if (offline) return;
+    const ctrl = new AbortController();
+    setError("");
+    setData(undefined);
+    const timer = setTimeout(async () => {
+      try {
+        const r = await fetch("/app/board", {
+          signal: ctrl.signal,
+          cache: "no-store",
+        });
+        if (!r.ok) throw Error(String(r.status));
+        setProjects(await r.json());
+        const result = await ideasApi<Result>(
+          csrf,
+          {
+            kind: "idea_search",
+            task: { query, status, tag, project: project || null, oldest },
+            offset,
+          },
+          ctrl.signal,
+        );
+        if (!ctrl.signal.aborted) setData(result);
+      } catch (e) {
+        if (!ctrl.signal.aborted) setError(problem(e));
+      }
+    }, 180);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [csrf, offline, revision, query, status, tag, project, offset, oldest]);
+  async function save(body: object, create = false) {
+    setBusy(true);
+    say("");
+    try {
+      await ideasApi(csrf, body);
+      if (create) {
+        setDraft("");
+        retry(undefined);
+        filter("");
+        search("");
+        setTag("");
+        if (!attach) setProject("");
+      }
+      say(t("Saved", "已保存"));
+      reload((v) => v + 1);
+      page(0);
+    } catch (e) {
+      say(problem(e));
+      if (create) retry(body);
+      else reload((v) => v + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const update = (i: Idea, task: object) =>
+    save({
+      kind: "idea_write",
+      object_id: i.id,
+      row_version: i.version,
+      request_id: crypto.randomUUID(),
+      task,
+    });
+  return (
+    <div className="hub-shell">
+      <HubRail
+        page="ideas"
+        csrf={offline ? undefined : csrf}
+        project={project}
+      />
+      <main className="pocket">
+        <header>
+          <Lightbulb aria-hidden size={29} />
+          <h1>Ideas</h1>
+          {project && <a href={"#board?project=" + project}>{name(project)}</a>}
+        </header>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!draft.trim() || busy || offline) return;
+            save(
+              pending || {
+                kind: "idea_write",
+                object_id: crypto.randomUUID(),
+                request_id: crypto.randomUUID(),
+                project_id: attach && project ? project : undefined,
+                task: {
+                  original: draft,
+                  link:
+                    attach && project
+                      ? { kind: "project", target: project }
+                      : undefined,
+                },
+              },
+              true,
+            );
+          }}
+        >
+          <textarea
+            aria-label={t("New idea", "新想法")}
+            placeholder={t(
+              "What would you like to pick up later?",
+              "有什么想法想留到下次继续？",
+            )}
+            value={draft}
+            disabled={busy || !!pending}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
+                e.currentTarget.form?.requestSubmit();
+            }}
+          />
+          <footer>
+            {project && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={attach}
+                  disabled={!!pending || busy}
+                  onChange={(e) => setAttach(e.target.checked)}
+                />{" "}
+                {name(project)}
+              </label>
+            )}
+            {pending && (
+              <button
+                type="button"
+                onClick={() => retry(undefined)}
+                disabled={busy}
+              >
+                {t("Edit draft", "编辑草稿")}
+              </button>
+            )}
+            <button
+              className="primary"
+              disabled={!draft.trim() || busy || offline}
+            >
+              <Plus size={16} />
+              {pending ? t("Retry", "重试") : t("Capture", "记录")}
+            </button>
+          </footer>
+        </form>
+        <div role="status">
+          {offline
+            ? t("Offline · draft only", "当前离线，草稿未同步")
+            : busy
+              ? t("Saving…", "保存中…")
+              : message}
+        </div>
+        <nav>
+          {["", "Active", "Inbox", "Parked", "Realized", "Archived"].map(
+            (s) => (
+              <button
+                key={s}
+                aria-pressed={status === s}
+                onClick={() => {
+                  filter(s);
+                  page(0);
+                }}
+              >
+                {s ? label(s) : t("All", "全部")}
+              </button>
+            ),
+          )}
+        </nav>
+        <div className="filters">
+          <input
+            type="search"
+            placeholder={t("Search ideas", "搜索想法")}
+            aria-label={t("Search ideas", "搜索想法")}
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              page(0);
+            }}
+          />
+          <select
+            aria-label={t("Project", "项目")}
+            value={project}
+            disabled={busy || !!pending}
+            onChange={(e) => {
+              setProject(e.target.value);
+              setAttach(!!e.target.value);
+              page(0);
+            }}
+          >
+            <option value="">{t("All projects", "所有项目")}</option>
+            {projects.map((p) => (
+              <option key={p.ID} value={p.ID}>
+                {p.Name}
+              </option>
+            ))}
+          </select>
+          <input
+            aria-label={t("Tag", "标签")}
+            placeholder={t("Tag", "标签")}
+            value={tag}
+            onChange={(e) => {
+              setTag(e.target.value);
+              page(0);
+            }}
+          />
+          <button
+            onClick={() => {
+              sort(!oldest);
+              page(0);
+            }}
+          >
+            {oldest
+              ? t("Oldest first", "最早更新 ↑")
+              : t("Latest first", "最近更新 ↓")}
+          </button>
+        </div>
+        {!offline &&
+          (error ? (
+            <button onClick={() => reload((v) => v + 1)}>{error}</button>
+          ) : !data ? (
+            <p>{t("Loading…", "加载中…")}</p>
+          ) : (
+            <>
+              {!data.total && (
+                <p>
+                  {project || tag || status || query
+                    ? t(
+                        "No matches. Try fewer filters.",
+                        "没有匹配项，请放宽筛选条件。",
+                      )
+                    : t(
+                        "Write your first idea above.",
+                        "在上方写下第一条想法。",
+                      )}
+                </p>
+              )}
+              {data.items.map((i) => (
+                <article key={i.id}>
+                  <button
+                    disabled={busy}
+                    aria-label={
+                      i.pinned ? t("Unpin", "取消置顶") : t("Pin", "置顶")
+                    }
+                    onClick={() => update(i, { pinned: !i.pinned })}
+                  >
+                    {i.pinned ? <PinOff size={17} /> : <Pin size={17} />}
+                  </button>
+                  <div>
+                    <strong>{i.title}</strong>
+                    {i.summary && <p>{i.summary}</p>}
+                    <small>
+                      {[
+                        ...i.projects.map(name),
+                        ...i.tags.map((x) => "#" + x),
+                        new Date(i.updated_at).toLocaleString(),
+                      ].join(" · ")}
+                    </small>
+                  </div>
+                  <select
+                    aria-label={t("Status", "状态") + " " + i.title}
+                    disabled={busy}
+                    value={i.status}
+                    onChange={(e) => update(i, { status: e.target.value })}
+                  >
+                    {states.map((s) => (
+                      <option key={s} value={s}>
+                        {label(s)}
+                      </option>
+                    ))}
+                  </select>
+                </article>
+              ))}
+              {data.total > 25 && (
+                <footer>
+                  <button disabled={!offset} onClick={() => page(offset - 25)}>
+                    ←
+                  </button>
+                  {offset + 1} / {data.total}
+                  <button
+                    disabled={offset + 25 >= data.total}
+                    onClick={() => page(offset + 25)}
+                  >
+                    →
+                  </button>
+                </footer>
+              )}
+            </>
+          ))}
+      </main>
+    </div>
+  );
+}

@@ -161,6 +161,15 @@ func (q *Queries) WriteIdea(ctx context.Context, c Command, in remote.Request) (
 	if err != nil {
 		return fail(err)
 	}
-	body, err := json.Marshal(remote.Response{Session: *c.SessionID, State: in.Kind, Version: v.Version, Context: data})
+	var session uuid.UUID
+	if c.SessionID != nil {
+		session = *c.SessionID
+	}
+	body, err := json.Marshal(remote.Response{Session: session, State: in.Kind, Version: v.Version, Context: data})
 	return Reply{Status: 200, Body: body}, nil, err
+}
+
+func (q *Queries) ActiveIdeaProject(ctx context.Context, w, p uuid.UUID) error {
+	var id uuid.UUID
+	return q.db.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR SHARE", w, p).Scan(&id)
 }

@@ -138,6 +138,40 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if(process.env.WITCHUP_IDEA_TEST==="1"){
+   for(const width of [1280,390]){
+    await page.setViewportSize({width,height:820});
+    let failure=403;
+    const records=[];
+    await page.route("**/app/board/ideas",r=>{
+     const x=r.request().postDataJSON();
+     if(x.kind==="idea_search")return r.fulfill({json:{total:records.length,items:records}});
+     if(failure){const status=failure;failure=0;return r.fulfill({status})}
+     assert.equal(x.task.link.target,projects[0].ID);
+     records.push({id:x.object_id,version:1,title:x.task.original,status:"Inbox",tags:[],projects:[projects[0].ID],updated_at:new Date().toISOString()});
+     return r.fulfill({json:records[0]});
+    });
+    await page.goto("https://fixture.invalid/app/#ideas?project="+projects[0].ID);
+    await page.locator(".pocket p").first().waitFor();
+    const input=page.locator(".pocket textarea");
+    await input.fill("Keep thinking");
+    await input.press("Control+Enter");
+    await page.locator(".pocket [role=status]").filter({hasText:/无权|denied/}).waitFor();
+    assert.equal(await input.inputValue(),"Keep thinking");
+    await page.locator(".pocket .primary").click();
+    await page.locator(".pocket article").waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await input.fill("Offline draft");
+    await page.evaluate(()=>window.dispatchEvent(new Event("offline")));
+    await page.locator(".pocket [role=status]").filter({hasText:/离线|Offline/}).waitFor();
+    assert.equal(await input.inputValue(),"Offline draft");
+    await page.unroute("**/app/board/ideas");
+    await page.goto("about:blank");
+   }
+   assert.deepEqual(errors,[]);
+   await browser.close();
+   process.exit(0);
+  }
   await page.clock.install({time:new Date("2026-03-11T15:59:00Z")});
   if (process.env.WITCHUP_TEST_HOME_SCALE === "1") {
     page.setDefaultTimeout(30000);
