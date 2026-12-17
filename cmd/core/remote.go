@@ -437,7 +437,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd := db.Command{WorkspaceID: workspace, ProjectID: in.Project, ActorID: session.ActorID, SessionID: &sid, Key: in.Key, Operation: "POST " + r.URL.Path, Payload: payload}
-	if action == "manage" && in.Kind == "task" {
+	if action == "manage" && (in.Kind == "task" || in.Kind == "discussion_task") {
 		cmd.Operation += "/task/" + in.Object.String()
 	}
 	var check deliveryCheck
@@ -481,6 +481,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			}
 			if in.Kind == "idea_trace" || in.Kind == "idea_untrace" {
 				return q.ChangeSource(ctx, cmd, in)
+			}
+			if in.Kind == "discussion_task" {
+				return q.DiscussionTask(ctx, cmd, in)
 			}
 			if in.Kind == "idea_write" {
 				return q.WriteIdea(ctx, cmd, in)
@@ -637,7 +640,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			receipt.Device, receipt.CodexDevice = session.DeviceID, id.Shared
-			if in.Kind == "task" {
+			if in.Kind == "task" || in.Kind == "discussion_task" {
 				receipt.Ticket = &in.Object
 				if err = s.store.Pool.QueryRow(ctx, ticketKeySQL, workspace, in.Project, in.Object).Scan(&receipt.TicketKey); err != nil {
 					w.WriteHeader(503)

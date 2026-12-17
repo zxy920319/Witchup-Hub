@@ -335,6 +335,30 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		traceReq := remote.Request{Kind: "idea_trace", Object: traceID, Version: 14, Task: traceBody, Key: uuid.New()}
 		send("manage", reader, traceReq, 403)
 		send("manage", key, traceReq, 200)
+		for _, topic := range []string{"First topic", "Second topic"} {
+			tid, trace := uuid.New(), uuid.New()
+			defer exec("DELETE FROM owner_captures WHERE id=$1", tid)
+			build := func(last string) remote.Request {
+				body, _ := json.Marshal(map[string]any{"ticket": map[string]any{"Title": topic, "Tags": []string{}}, "trace_id": trace, "reason": "explicit request", "idea_version": 14, "source": map[string]any{"idea_id": id, "topic": topic, "first_message": "1", "last_message": last, "speaker": "user", "provider": "fixture", "availability": "unknown", "relation": "cites"}})
+				return remote.Request{Kind: "discussion_task", Object: tid, Task: body, Key: uuid.New()}
+			}
+			send("manage", key, build(""), 400)
+			create := build("2")
+			send("manage", reader, create, 403)
+			for range 2 {
+				res := send("manage", key, create, 200)
+				if res.TicketKey == "" || !bytes.Contains(res.Context, []byte(trace.String())) {
+					t.Fatal("missing receipt")
+				}
+			}
+			for from, target := range map[string]uuid.UUID{"ticket": tid, "idea": id} {
+				data, e := q.IdeaSources(ctx, w, remote.Request{Project: p, Object: target, Task: json.RawMessage(`{"from":"` + from + `"}`)})
+				must(e)
+				if bytes.Count(data, []byte(trace.String())) != 1 || !bytes.Contains(data, []byte(topic)) || from == "ticket" && bytes.Contains(data, []byte("Scoped")) {
+					t.Fatal("discussion source")
+				}
+			}
+		}
 		hiddenSources, e := q.IdeaSources(ctx, w, remote.Request{Project: b, Object: id, Task: json.RawMessage(`{"from":"idea"}`)})
 		must(e)
 		if bytes.Contains(hiddenSources, []byte(traceID.String())) || bytes.Contains(hiddenSources, []byte(sid.String())) || !bytes.Contains(hiddenSources, []byte("unknown")) {

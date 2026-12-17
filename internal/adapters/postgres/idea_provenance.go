@@ -123,3 +123,46 @@ func (q *Queries) IdeaSources(ctx context.Context, w uuid.UUID, in remote.Reques
  'items',coalesce(jsonb_agg(visible ORDER BY created_at DESC,id),'[]')) FROM visible`, w, in.Project, in.Object, f.History, in.Offset).Scan(&data)
 	return data, err
 }
+
+// DiscussionTask runs in the same command transaction and receipt as task creation.
+func (q *Queries) DiscussionTask(ctx context.Context, c Command, in remote.Request) (Reply, []Message, error) {
+	var d struct {
+		Ticket  json.RawMessage `json:"ticket"`
+		Trace   uuid.UUID       `json:"trace_id"`
+		Version int64           `json:"idea_version"`
+		Source  json.RawMessage `json:"source"`
+		Reason  string          `json:"reason"`
+	}
+	dec := json.NewDecoder(strings.NewReader(string(in.Task)))
+	dec.DisallowUnknownFields()
+	var edit BoardEdit
+	if in.Version != 0 || dec.Decode(&d) != nil || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > 1024 || json.Unmarshal(d.Ticket, &edit) != nil || edit.State != "" || edit.Archived != nil || len(edit.Reopen) > 0 {
+		return Reply{}, nil, ErrInvalidCommand
+	}
+	var source IdeaSource
+	dec = json.NewDecoder(strings.NewReader(string(d.Source)))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&source) != nil || source.Ticket != nil || source.Replaces != nil {
+		return Reply{}, nil, ErrInvalidCommand
+	}
+	source.Ticket = &in.Object
+	source.Session = *c.SessionID
+	raw, _ := json.Marshal(source)
+	in.Kind = "task"
+	in.Task = d.Ticket
+	reply, msg, err := q.ManageProject(ctx, c, in)
+	if err != nil {
+		return Reply{}, nil, err
+	}
+	_, _, err = q.ChangeSource(ctx, c, remote.Request{Kind: "idea_trace", Object: d.Trace, Version: d.Version, Task: raw})
+	if err != nil {
+		return Reply{}, nil, err
+	}
+	var res remote.Response
+	if err = json.Unmarshal(reply.Body, &res); err != nil {
+		return Reply{}, nil, err
+	}
+	res.Context, _ = json.Marshal(map[string]any{"idea_id": source.Idea, "idea_version": d.Version, "trace_id": d.Trace, "reason": d.Reason})
+	reply.Body, err = json.Marshal(res)
+	return reply, msg, err
+}
