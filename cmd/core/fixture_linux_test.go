@@ -161,7 +161,33 @@ func TestRemoteFixture(t *testing.T) {
 	}
 	_, err = os.Stdout.Write(launch.Body.Bytes())
 	must(err)
-	if !scanner.Scan() || scanner.Text() != "revoke" {
+	if !scanner.Scan() {
+		t.Fatal("missing next step")
+	}
+	if scanner.Text() == "restart" {
+		// Recreate the HTTPS server, pool and Hub with the original database and volume.
+		handler := server.Config.Handler
+		server.Close()
+		reopened, e := pgxpool.New(ctx, "host=/var/run/postgresql user=postgres dbname=postgres sslmode=disable")
+		must(e)
+		defer reopened.Close()
+		restored := db.Owners{Pool: reopened, Workspace: w}
+		h, err = ownerHandler(restored, origin, "")
+		must(err)
+		h.keys, err = secretfiles.Load(dir)
+		must(err)
+		restarted := httptest.NewUnstartedServer(handler)
+		must(restarted.Listener.Close())
+		restarted.Listener, err = net.Listen("tcp", ":8443")
+		must(err)
+		restarted.StartTLS()
+		defer restarted.Close()
+		fmt.Println("ready")
+		if !scanner.Scan() {
+			t.Fatal("missing revoke")
+		}
+	}
+	if scanner.Text() != "revoke" {
 		t.Fatal("missing revoke")
 	}
 	must(grants.RevokeDevice(ctx, uuid.MustParse(owner.SessionID), device))
