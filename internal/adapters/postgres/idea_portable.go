@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/google/uuid"
+	"github.com/zxy920319/witchup/internal/remote"
 	"strings"
 )
 
@@ -14,6 +15,7 @@ type ideaArchive struct {
 	ID         uuid.UUID    `json:"idea_id"`
 	Versions   []IdeaView   `json:"versions"`
 	References []archiveRef `json:"references"`
+	Artifacts  []Artifact   `json:"artifacts,omitempty"`
 }
 type archiveRef struct {
 	Kind    string    `json:"kind"`
@@ -80,6 +82,25 @@ func (q *Queries) portableIdea(ctx context.Context, w, p uuid.UUID, v IdeaView) 
 	}
 	if rows.Err() != nil {
 		return nil, 0, rows.Err()
+	}
+	filter, _ := json.Marshal(map[string]any{"idea_id": v.ID, "history": true})
+	for offset := 0; ; offset += 25 {
+		data, e := q.Artifacts(ctx, w, remote.Request{Project: p, Task: filter, Offset: offset})
+		if e != nil {
+			return nil, 0, e
+		}
+		var items []Artifact
+		if e = json.Unmarshal(data, &items); e != nil {
+			return nil, 0, e
+		}
+		for _, item := range items {
+			if item.Content <= v.Version {
+				a.Artifacts = append(a.Artifacts, item)
+			}
+		}
+		if len(items) < 25 {
+			break
+		}
 	}
 	doc, err := a.markdown()
 	if err != nil {

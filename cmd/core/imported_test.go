@@ -172,6 +172,17 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		t.Setenv("WITCHUP_FILE_ROOT", root)
 		t.Setenv("WITCHUP_FILE_VOLUME", "isolation")
 		defer exec("TRUNCATE file_refs,file_versions,project_files")
+		iid, aid := uuid.New(), uuid.New()
+		defer exec("DELETE FROM ideas WHERE id=$1", iid)
+		defer exec("DELETE FROM idea_events WHERE idea_id=$1", iid)
+		defer exec("DELETE FROM idea_artifacts WHERE idea_id=$1", iid)
+		send("manage", token, remote.Request{Kind: "idea_write", Object: iid, Key: uuid.New(), Task: json.RawMessage(`{"original":"Workflow"}`)}, 200)
+		artifact := func(a db.Artifact, version int64) remote.Request {
+			raw, _ := json.Marshal(a)
+			return remote.Request{Object: aid, Kind: "artifact", Key: uuid.New(), Version: version, Task: raw}
+		}
+		a := db.Artifact{Idea: iid, Content: 1, Ticket: &ticket, Kind: "image", Description: "workflow diagram", Missing: "volume offline"}
+		send("files", token, artifact(a, 0), 200)
 		id, v1, v2 := uuid.New(), uuid.New(), uuid.New()
 		req := func(kind string, f db.FileInput) remote.Request {
 			raw, _ := json.Marshal(f)
@@ -185,6 +196,18 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		must(os.WriteFile(filepath.Join(root, ".witchup-volume"), []byte("isolation"), 0600))
 		for range 2 {
 			send("files", token, create, 200)
+		}
+		a.Source = &db.ArtifactFile{ID: id, Version: v1}
+		a.Missing = ""
+		bind := artifact(a, 1)
+		send("files", reader, bind, 403)
+		for range 2 {
+			send("files", token, bind, 200)
+		}
+		send("files", token, artifact(a, 1), 409)
+		lookup := remote.Request{Kind: "artifacts", Object: aid, ExactRevision: 2}
+		if !bytes.Contains(send("files", reader, lookup, 200).Context, []byte(v1.String())) {
+			t.Fatal("missing source")
 		}
 		old := req("get", db.FileInput{Version: v1})
 		check := func() {
@@ -221,6 +244,13 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		send("files", token, req("delete", db.FileInput{}), 200)
 		send("files", reader, old, 404)
+		export := remote.Request{Kind: "idea_portable", Object: iid}
+		if bytes.Contains(send("manage", reader, export, 200).Context, []byte(v1.String())) {
+			t.Fatal("deleted export")
+		}
+		if string(send("files", reader, lookup, 200).Context) != "[]" {
+			t.Fatal("deleted artifact")
+		}
 		send("files", token, req("restore", db.FileInput{}), 200)
 		check()
 		restored := t.TempDir()
@@ -237,6 +267,20 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		t.Setenv("WITCHUP_FILE_ROOT", restored)
 		alt := uuid.New()
 		exec("INSERT INTO projects(workspace_id,id,project_key,name,default_ticket_type) VALUES($1,$2,'IPOTHER','Other files','general')", w, alt)
+		if !bytes.Contains(send("manage", reader, export, 200).Context, []byte(v1.String())) {
+			t.Fatal("missing restored export")
+		}
+		a.Source.Version = v2
+		send("files", token, artifact(a, 2), 200)
+		if !bytes.Contains(send("files", reader, lookup, 200).Context, []byte(v1.String())) {
+			t.Fatal("lost original version")
+		}
+		lookup.Project = alt
+		found, e := db.New(h.store.Pool).Artifacts(ctx, w, lookup)
+		must(e)
+		if string(found) != "[]" {
+			t.Fatal("cross project artifact")
+		}
 		second := old
 		second.Project = alt
 		q := db.New(h.store.Pool)

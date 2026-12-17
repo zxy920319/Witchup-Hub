@@ -32,6 +32,9 @@ func (q *Queries) ReadFiles(ctx context.Context, s filestore.Store, w uuid.UUID,
 	if err := q.ActiveIdeaProject(ctx, w, p); err != nil {
 		return nil, err
 	}
+	if in.Kind == "artifacts" {
+		return q.Artifacts(ctx, w, in)
+	}
 	if in.Kind == "get" {
 		var hash, name, mime string
 		if err := q.db.QueryRow(ctx, `SELECT v.sha256,v.name,v.mime FROM file_versions v JOIN project_files f ON (f.workspace_id,f.project_id,f.id)=(v.workspace_id,v.project_id,v.file_id) WHERE f.workspace_id=$1 AND f.project_id=$2 AND f.id=$3 AND v.id=$4 AND f.deleted_at IS NULL`, w, p, id, f.Version).Scan(&hash, &name, &mime); err != nil {
@@ -73,6 +76,9 @@ func (q *Queries) ChangeFile(ctx context.Context, s filestore.Store, c Command, 
 	var ok bool
 	if err := q.db.QueryRow(ctx, "SELECT true FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", w, p).Scan(&ok); err != nil {
 		return fail(err)
+	}
+	if in.Kind == "artifact" {
+		return q.recordArtifact(ctx, c, in)
 	}
 	if in.Kind == "put" && f.Base == uuid.Nil {
 		tag, err := q.db.Exec(ctx, "INSERT INTO project_files(workspace_id,project_id,id,current_version) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", w, p, id, f.Version)
