@@ -399,6 +399,7 @@ try {
     "rgb(97, 66, 184)",
   );
   const detail = page.locator("dialog.detail[open]");
+  assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).overflow), "hidden");
   const box = await detail.boundingBox();
   assert.ok(Math.abs(box.x * 2 + box.width - 1280) < 2);
   assert.ok(box.height <= 840 * 0.9);
@@ -422,6 +423,8 @@ try {
   stream.send("board");
   await detail.getByText("Agent finished").waitFor({state:"detached"});
   await page.locator("dialog.detail[open] .modal-close").click();
+  await detail.waitFor({state:"hidden"});
+  assert.ok(!await page.locator("html.hub-modal-open").count());
   await page.locator(".notice-bell:visible").first().click();
   await page.locator(".notice-drawer[open]").waitFor();
   await page.mouse.click(5, 100);

@@ -1,4 +1,4 @@
-html:has(.hub-modal[open]) {
+html.hub-modal-open {
   overflow: hidden;
 }
 dialog.hub-modal {

@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { HubIcon } from "./hub-icon";
 import { t } from "./pwa-language";
 import "./modal.css";
@@ -19,6 +19,21 @@ type ModalProps = {
 export function Modal({
   dialog, heading, label, labelledBy, className = "", onDismiss, onClose, children,
 }: ModalProps) {
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    const sync = () => document.documentElement.classList.toggle(
+      "hub-modal-open", Boolean(document.querySelector("dialog.hub-modal[open]")),
+    );
+    const observer = new MutationObserver(sync);
+    observer.observe(element, { attributeFilter: ["open"] });
+    sync();
+    return () => {
+      observer.disconnect();
+      queueMicrotask(sync);
+    };
+  }, [dialog]);
+
   return (
     <dialog
       ref={dialog}
