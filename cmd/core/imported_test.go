@@ -335,6 +335,47 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		traceReq := remote.Request{Kind: "idea_trace", Object: traceID, Version: 14, Task: traceBody, Key: uuid.New()}
 		send("manage", reader, traceReq, 403)
 		send("manage", key, traceReq, 200)
+		func() {
+			ask := remote.Request{Kind: "idea_evidence", Object: ticket, Task: json.RawMessage(`{"question":"latency","speaker":"user"}`)}
+			var prev *uuid.UUID
+			for idx, quote := range []string{"reject for latency", "revised choice"} {
+				tid := uuid.New()
+				src := map[string]any{"idea_id": id, "session_id": sid, "ticket_id": ticket, "topic": "network", "first_message": "3", "last_message": "4", "speaker": "user", "provider": "fixture", "availability": "available", "relation": "cites"}
+				if prev != nil {
+					src["relation"] = "supersedes"
+					src["replaces"] = prev
+				}
+				raw, _ := json.Marshal(src)
+				send("manage", key, remote.Request{Kind: "idea_trace", Object: tid, Version: 14, Task: raw, Key: uuid.New()}, 200)
+				share := func(text string, want int) {
+					data, _ := json.Marshal(map[string]any{"text": text, "before": "context", "status": []string{"objection", "correction"}[idx], "at": time.Now(), "project_readers": true})
+					send("manage", key, remote.Request{Kind: "idea_excerpt", Object: tid, Version: 14, Task: data, Key: uuid.New()}, want)
+				}
+				share("password=unsafe", 400)
+				share(quote, 200)
+				prev = &tid
+			}
+			got := send("manage", reader, ask, 200).Context
+			for _, str := range []string{"superseded", "revised choice", "reject for latency"} {
+				if !bytes.Contains(got, []byte(str)) {
+					t.Fatal(string(got))
+				}
+			}
+			meta := send("manage", reader, remote.Request{Kind: "idea_sources", Object: ticket, Task: json.RawMessage(`{"from":"ticket"}`)}, 200)
+			if bytes.Contains(meta.Context, []byte("revised choice")) {
+				t.Fatal("metadata quote leak")
+			}
+			send("manage", key, remote.Request{Kind: "idea_untrace", Object: *prev, Version: 14, Key: uuid.New()}, 200)
+			if bytes.Contains(send("manage", reader, ask, 200).Context, []byte("revised choice")) {
+				t.Fatal("withdrawn excerpt")
+			}
+			ask.Project = b
+			data, e := q.IdeaEvidence(ctx, w, ask)
+			must(e)
+			if bytes.Contains(data, []byte("latency")) {
+				t.Fatal("cross project")
+			}
+		}()
 		for _, topic := range []string{"First topic", "Second topic"} {
 			tid, trace := uuid.New(), uuid.New()
 			defer exec("DELETE FROM owner_captures WHERE id=$1", tid)

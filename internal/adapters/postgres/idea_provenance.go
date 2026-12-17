@@ -29,7 +29,7 @@ func (q *Queries) ChangeSource(ctx context.Context, c Command, in remote.Request
 		return fail(ErrInvalidCommand)
 	}
 	if in.Kind == "idea_untrace" {
-		tag, err := q.db.Exec(ctx, `UPDATE idea_provenance SET removed_at=now(),removed_by=$4 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND idea_version=$5 AND removed_at IS NULL`, w, p, id, c.ActorID, in.Version)
+		tag, err := q.db.Exec(ctx, `UPDATE idea_provenance SET excerpt=NULL,removed_at=now(),removed_by=$4 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND idea_version=$5 AND removed_at IS NULL`, w, p, id, c.ActorID, in.Version)
 		if err != nil {
 			return fail(err)
 		}
@@ -120,7 +120,7 @@ func (q *Queries) IdeaSources(ctx context.Context, w uuid.UUID, in remote.Reques
  FROM idea_provenance a WHERE workspace_id=$1 AND project_id=$2 AND `+col+`=$3 AND (removed_at IS NULL OR $4)
  ORDER BY created_at DESC,id LIMIT 25 OFFSET $5)
  SELECT jsonb_build_object('source',CASE WHEN count(*)>0 THEN 'known' ELSE 'unknown' END,
- 'items',coalesce(jsonb_agg(visible ORDER BY created_at DESC,id),'[]')) FROM visible`, w, in.Project, in.Object, f.History, in.Offset).Scan(&data)
+ 'items',coalesce(jsonb_agg(to_jsonb(visible)-'excerpt' ORDER BY created_at DESC,id),'[]')) FROM visible`, w, in.Project, in.Object, f.History, in.Offset).Scan(&data)
 	return data, err
 }
 
