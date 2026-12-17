@@ -14,6 +14,13 @@ func (q *Queries) IdeaDetails(ctx context.Context, w uuid.UUID, in remote.Reques
 	}
 	var value any = v
 	switch in.Kind {
+	case "idea_export":
+		if in.ExactRevision > 0 {
+			if err = q.db.QueryRow(ctx, "SELECT snapshot FROM idea_events WHERE workspace_id=$1 AND idea_id=$2 AND version=$3", w, v.ID, in.ExactRevision).Scan(&v); err != nil {
+				return nil, 0, err
+			}
+		}
+		return q.IdeaMarkdown(ctx, w, in.Project, v)
 	case "idea_links":
 		data, e := q.IdeaLinks(ctx, w, in.Project, v.ID)
 		return data, v.Version, e

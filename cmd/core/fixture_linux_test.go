@@ -4,12 +4,14 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -102,8 +104,23 @@ func TestRemoteFixture(t *testing.T) {
  LATERAL (SELECT rpad(n::text,1048576,'x') b) payload`, w, p, doc)
 	must(err)
 	// Commit the first report but drop its response before the CLI sees it.
-	var dropped atomic.Bool
+	var dropped, ideaDropped atomic.Bool
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/manage") && !ideaDropped.Load() {
+			payload, e := io.ReadAll(r.Body)
+			if e != nil {
+				panic(http.ErrAbortHandler)
+			}
+			r.Body = io.NopCloser(bytes.NewReader(payload))
+			if bytes.Contains(payload, []byte(`"kind":"idea_write"`)) && ideaDropped.CompareAndSwap(false, true) {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, r)
+				if rec.Code != 200 {
+					t.Errorf("idea capture status %d", rec.Code)
+				}
+				panic(http.ErrAbortHandler)
+			}
+		}
 		if strings.HasSuffix(r.URL.Path, "/report") && dropped.CompareAndSwap(false, true) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, r)

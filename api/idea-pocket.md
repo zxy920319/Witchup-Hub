@@ -34,3 +34,7 @@ Use idea_write with a link patch, for example `{"link":{"kind":"derived","target
 Call idea_search with optional task fields query (literal case-insensitive substring), project (UUID), tag, status and limit (1–100, default 25). Set offset on the request. The response context contains total and items with ID, title, summary, version, projects, tags, status, pinned and updated_at. Unspecified status hides Archived. Search includes original text and active note text. Empty results should prompt broader filters. Never write based on an ambiguous name.
 
 Migration 59 adds a two-character GIN index with exact substring verification and an ordering index. Single-character queries use exact matching. Order is pinned first, newest update first, then ID. Restart pagination after edits. Downgrade drops only these indexes and helper functions.
+
+## CLI handoff
+
+Check status.context.idea_pocket for version, read and write. The distributed cmd/witchup/SKILL.md includes end-to-end examples for manage. Send idea_export with object_id and optionally exact_revision. Save context.markdown as UTF-8. It identifies an offline snapshot and includes the six sections, provenance and visible outgoing links at that revision. Review before sharing. Common credential markers and URL query strings are suppressed, which cannot identify all private prose. Never put secrets into an Idea.

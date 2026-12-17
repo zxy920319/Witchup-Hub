@@ -102,6 +102,12 @@ func (p profile) callWithClient(client *http.Client, action string, in remote.Re
 			return out, fmt.Errorf("delivery: %s", gap.Delivery)
 		}
 	}
+	if res.StatusCode == 409 && action == "manage" && in.Kind == "idea_write" {
+		var conflict struct{ Version int64 }
+		if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&conflict) == nil && conflict.Version > 0 {
+			return out, fmt.Errorf("Core returned HTTP 409: current idea version %d; compare versions before retrying", conflict.Version)
+		}
+	}
 	if res.StatusCode == 409 && action == "manage" && in.Kind == "task" {
 		var preview struct {
 			Preview   string
