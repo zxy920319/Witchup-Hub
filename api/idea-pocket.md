@@ -10,3 +10,11 @@ Use the existing authenticated remote manage endpoint. The project selects the s
 ## Storage
 
 Back up PostgreSQL before applying migration 57. Current metadata and an event snapshot commit in the same command transaction. The event records the request ID, session and actor. Roll back application code while retaining the additive tables if data exists. The down migration refuses to discard populated records. Verify restoration on an isolated database before any production upgrade.
+
+## Context and history
+
+Supply one note per idea_write patch. Example payload is `{"note":{"section":"insights","kind":"dissent","text":"Is an Experiment necessary?","attribution":"user"}}`. Attribution names the speaker. The authenticated writer is recorded separately. Optional occurred is RFC3339 and defaults to recording time. Other fields remain intact.
+
+Sections are origin, understanding, insights, questions, resume and decisions. Kinds include fact, hypothesis, suggestion, dissent, thought, feedback, candidate and decision. A decision needs user attribution and a shared source excerpt. Missing or unverified evidence produces a candidate. Only include workspace-public text. Do not copy restricted references. Mark a lost source with unverified=true in a correction. Use corrects with an active note version to replace it, or kind withdraw with a reason to retire it. Withdraw an invalid decision before recording a new candidate.
+
+Read by object_id with idea_brief (five latest entries per section, 240 characters each, truncated flag), idea_get (full), idea_version (exact_revision) or idea_history (descending pages of 25, pass the last version as before_revision until empty). Read both base and current versions on conflict. Never silently replace a concurrent decision.

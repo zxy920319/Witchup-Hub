@@ -209,6 +209,23 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if n != 2 {
 			t.Fatal("duplicate event")
 		}
+		req.Key = uuid.New()
+		req.Task = json.RawMessage(`{"note":{"section":"decisions","kind":"decision","text":"MVP","attribution":"user","source":"owner chose MVP"}}`)
+		send("manage", key, req, 200)
+		req.Key = uuid.New()
+		req.Version = 3
+		req.Task = json.RawMessage(`{"note":{"section":"resume","kind":"thought","text":"next","attribution":"AI"}}`)
+		send("manage", key, req, 200)
+		for _, kind := range []string{"idea_brief", "idea_history", "idea_version"} {
+			query := remote.Request{Kind: kind, Object: id}
+			if kind == "idea_version" {
+				query.ExactRevision = 3
+			}
+			body := send("manage", reader, query, 200).Context
+			if !bytes.Contains(body, []byte("MVP")) || bytes.Contains(body, []byte("next")) != (kind != "idea_version") {
+				t.Fatalf("invalid %s", kind)
+			}
+		}
 		must(grants.RevokeGrant(ctx, owner, gid))
 		send("manage", key, get, 401)
 		send("manage", key, req, 401)
