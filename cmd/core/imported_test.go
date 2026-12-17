@@ -288,6 +288,56 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if out := send("manage", reader, get, 200); out.Version != 10 || !bytes.Contains(out.Context, []byte("Active")) {
 			t.Fatal("owner and agent disagree")
 		}
+		// T4: the reader holds only A. Owner adds B and a private reference.
+		b := uuid.New()
+		_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: b, ProjectKey: "IDEAB", Name: "B", DefaultTicketType: "general"})
+		must(err)
+		ownerLink := func(version int64, l db.IdeaLink) {
+			patch, _ := json.Marshal(map[string]any{"link": l})
+			buf, _ := json.Marshal(remote.Request{Project: b, Kind: "idea_write", Key: uuid.New(), Version: version, Object: id, Task: patch})
+			r := httptest.NewRequest("POST", "/app/board/ideas", bytes.NewReader(buf))
+			r.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.board(rec, r, ownerActor)
+			if rec.Code != 200 {
+				t.Fatalf("owner link %d", rec.Code)
+			}
+		}
+		verify := func(version int64) {
+			for _, kind := range []string{"idea_get", "idea_history", "idea_links", "idea_export", "idea_version", "idea_brief"} {
+				req := remote.Request{Kind: kind, Object: id}
+				if kind == "idea_version" {
+					req.ExactRevision = version
+				}
+				out := send("manage", reader, req, 200)
+				if out.Version != version || bytes.Contains(out.Context, []byte("restricted excerpt")) {
+					t.Fatalf("wrong scope %s v%d", kind, version)
+				}
+			}
+			if !strings.Contains(search(`{"query":"修改"}`, 0), id.String()) {
+				t.Fatal("missing global match")
+			}
+		}
+		verify(10)
+		ownerLink(10, db.IdeaLink{Kind: "project", Target: b})
+		ownerLink(11, db.IdeaLink{Kind: "source", Label: "restricted excerpt", Target: uuid.New()})
+		verify(12)
+		link(id, p, 12, "project", false, 200)
+		verify(13)
+		if !strings.Contains(search(`{"project":"`+b.String()+`"}`, 0), id.String()) {
+			t.Fatal("missing B")
+		}
+		ownerLink(13, db.IdeaLink{Kind: "project", Target: b, Remove: true})
+		verify(14)
+		if strings.Contains(search(`{"project":"`+b.String()+`"}`, 0), id.String()) {
+			t.Fatal("stale B")
+		}
+		for _, rev := range []int64{6, 12, 13} {
+			out := send("manage", reader, remote.Request{Kind: "idea_export", Object: id, ExactRevision: rev}, 200)
+			if out.Version != rev || bytes.Contains(out.Context, []byte("restricted excerpt")) {
+				t.Fatal("historical export")
+			}
+		}
 		send("manage", reader, remote.Request{Kind: "idea_version", Object: id, ExactRevision: 6}, 200)
 		send("manage", reader, remote.Request{Kind: "idea_get", Object: other}, 200)
 		must(grants.RevokeGrant(ctx, owner, gid))

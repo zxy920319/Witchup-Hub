@@ -22,7 +22,7 @@ func TestRemoteWindows(t *testing.T) {
 	if os.Getenv("WITCHUP_TEST_REMOTE") != "1" {
 		t.Skip("requires Docker Linux containers")
 	}
-	ctx, stop := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, stop := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer stop()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -61,7 +61,7 @@ func TestRemoteWindows(t *testing.T) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	native := uuid.NewString()
-	server := exec.CommandContext(ctx, "docker", "exec", "-i", "-u", "postgres", "-e", "WITCHUP_TEST_REMOTE_ORIGIN="+origin, "-e", "TEST_NATIVE="+native, "-e", "TEST_DIR="+dir, container, "/tmp/fixture", "-test.run=^TestRemoteFixture$", "-test.timeout=90s")
+	server := exec.CommandContext(ctx, "docker", "exec", "-i", "-u", "postgres", "-e", "WITCHUP_TEST_REMOTE_ORIGIN="+origin, "-e", "TEST_NATIVE="+native, "-e", "TEST_DIR="+dir, container, "/tmp/fixture", "-test.run=^TestRemoteFixture$", "-test.timeout=5m")
 	stdin, err := server.StdinPipe()
 	must(err)
 	defer stdin.Close()
@@ -188,6 +188,13 @@ func TestRemoteWindows(t *testing.T) {
 		if len(out.Context) < 3 || kind == "idea_export" && !bytes.Contains(out.Context, []byte("Next step")) {
 			t.Fatal(kind)
 		}
+	}
+	if trial := os.Getenv("WITCHUP_IDEA_TRIAL"); trial != "" {
+		trialCmd := exec.CommandContext(ctx, "node", "../../scripts/idea-trial.mjs", exe, trial)
+		trialCmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID="+native)
+		trialCmd.Stdout = os.Stdout
+		trialCmd.Stderr = os.Stderr
+		must(trialCmd.Run())
 	}
 	var before int64
 	for want := 33; want > 0; {

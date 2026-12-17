@@ -39,7 +39,7 @@ func TestRemoteFixture(t *testing.T) {
 	if !strings.HasPrefix(origin, "https://127.0.0.1:") {
 		t.Skip("requires disposable CLI container")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	must := func(err error) {
 		t.Helper()
