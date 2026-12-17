@@ -48,6 +48,9 @@ func (p profile) call(action string, in remote.Request) (remote.Response, error)
 	if err != nil {
 		return out, err
 	}
+	if action == "files" {
+		client.Timeout = 55 * time.Second
+	}
 	return p.callWithClient(client, action, in)
 }
 

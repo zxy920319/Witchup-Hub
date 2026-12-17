@@ -50,4 +50,3 @@ def fetch(config, root):
 
 if __name__ == "__main__":
     fetch(sys.argv[1], Path("filestore"))
-
