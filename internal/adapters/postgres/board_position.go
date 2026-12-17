@@ -315,7 +315,16 @@ func (q *Queries) recordOwnerMove(ctx context.Context, w, actor uuid.UUID, e Boa
 	if err != nil {
 		return err
 	}
-	_, err = q.db.Exec(ctx, "UPDATE ticket_work SET state=$4,row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, e.Project, e.ID, p.Lane)
+	// The move and release share one version. A manual In progress card
+	// still requires an owner move to Todo before a new agent can claim it.
+	_, err = q.db.Exec(ctx, `WITH move AS (
+ SELECT id, $4 IN ('todo','in_progress') AND session_id IS NOT NULL AND completed_assignment(t) AS release_assignment
+ FROM ticket_work t WHERE workspace_id=$1 AND project_id=$2 AND id=$3
+)
+UPDATE ticket_work t SET state=$4,row_version=row_version+1,
+ session_id=CASE WHEN move.release_assignment THEN NULL ELSE t.session_id END,
+ assignment_epoch=t.assignment_epoch+move.release_assignment::int
+FROM move WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=move.id`, w, e.Project, e.ID, p.Lane)
 	return err
 }
 
