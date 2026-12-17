@@ -1298,13 +1298,13 @@
 .assistant-pair output {display:block; text-align:center; font:600 1.35rem monospace; letter-spacing:.06em; padding:14px; border-radius:10px; background:color-mix(in srgb,currentColor 6%,transparent)}
 
 /* Keep board controls and project tools in their native visual language. */
-.board-page .hub-modal .modal-bar small { font-size: 14px; }
+
 .board-page .task-properties {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 18px;
-  margin-bottom: 20px;
+  margin: 16px 0 28px;
 }
 .board-page .task-properties .card-meta { font-size: 14px; }
 .board-page .task-layout h2 {
@@ -1359,4 +1359,148 @@
     margin-top: 0;
     padding-inline: 26px;
   }
+}
+
+.board-page .detail .modal-bar {
+  position: relative;
+  z-index: 2;
+  gap: 6px;
+}
+.task-path, .task-tools, .task-layout h2, .task-properties time,
+.task-layout .task-actions :is(a, button), .task-tools .edit-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.task-path {
+  color: var(--muted);
+  font-size: 14px;
+}
+.task-path > span, .task-path > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-path > span { flex: 0 1 auto; }
+.task-path > strong { color: var(--ink); flex-shrink: 0; max-width: 55%; }
+/* Truncate the project prefix first, keeping the ticket number visible. */
+.task-path > strong[title] { direction: rtl; }
+.task-path > svg, .task-tools, .task-link { flex: none; }
+.task-link [role="status"]:not(:empty), .manual-link {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: var(--gutter);
+  padding: 8px 14px;
+  border-radius: 9px;
+  color: var(--paper);
+  background: var(--ink);
+  box-shadow: 0 6px 20px #21183424;
+}
+.manual-link {
+  width: min(460px, calc(100% - 2 * var(--gutter)));
+  white-space: normal;
+}
+.manual-link input {
+  width: 100%;
+  color: var(--ink);
+  background: var(--paper);
+  margin: 8px 0;
+  padding: 8px;
+}
+.board-page .detail .task-tools .edit-open {
+  background: var(--accent);
+  color: white;
+  padding: 0 16px;
+  min-height: 44px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.board-page .detail .task-tools .edit-open:hover { background: var(--accent-dark); }
+.board-page .detail .task-tools {
+  padding-right: 8px;
+  border-right: 1px solid var(--line);
+}
+.board-page .detail .task-link button[data-copied="true"] { color: #18655b; }
+.task-layout h2 svg { color: var(--muted); }
+.task-properties time { font-size: 14px; color: var(--muted); }
+.board-page .task-layout .task-actions { margin: 18px 0; gap: 6px; }
+.board-page .detail .task-actions :is(button:not(.card), a) {
+  min-height: 40px;
+  padding: 8px 10px;
+  font-size: 14px;
+  border-radius: 9px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.board-page .detail .task-actions :is(button:not(.card), a):hover {
+  background: #f5f1fc;
+  color: var(--accent-dark);
+}
+.task-criteria, .activity-log {
+  padding: 0;
+  margin: 14px 0;
+  list-style: none;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.task-criteria { counter-reset: criterion; }
+.task-criteria li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 10px 0;
+  counter-increment: criterion;
+}
+.task-criteria li::before {
+  content: counter(criterion);
+  flex: none;
+  width: 24px;
+  border-radius: 8px;
+  text-align: center;
+  background: #f1ecfb;
+  color: var(--accent-dark);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.activity-log li {
+  position: relative;
+  margin-left: 5px;
+  border-left: 1px solid var(--line);
+  padding: 0 0 18px 18px;
+  white-space: pre-wrap;
+}
+.activity-log li:last-child { border-color: transparent; padding-bottom: 0; }
+.activity-log li::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.board-page .task-layout .task-hint { font-size: 14px; }
+.board-page .task-layout .activity-empty { margin-bottom: 22px; }
+@media (min-width: 1000px) {
+  .task-layout[data-activity="false"] { grid-template-columns: minmax(0, 1fr); }
+  .task-layout[data-activity="false"] .task-activity { display: none; }
+  .task-layout[data-activity="false"] .task-main { width: min(100%, 940px); margin: auto; max-height: 100%; }
+}
+@media (max-width: 999px) {
+  dialog.hub-modal button.activity-toggle { display: none; }
+}
+@media (max-width: 680px) {
+  .task-path > span, .task-path > svg, .task-tools .edit-open span { display: none; }
+  .task-path > strong { max-width: calc(100% - 50px); }
+  .task-path { gap: 4px; }
+  .task-link [role="status"]:not(:empty) {
+    position: fixed;
+    top: auto;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    pointer-events: none;
+  }
+  .board-page .detail .task-tools .edit-open { padding: 0 13px; }
+  .board-page .detail .task-actions :is(button:not(.card), a) { min-height: 44px; }
 }

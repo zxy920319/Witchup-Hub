@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { TaskLink } from "./task-link";
 import { Modal } from "./modal";
 import { Artifacts } from "./artifact-panel";
 import { FileLibrary, FileCover } from "./file-library";
@@ -178,6 +179,7 @@ export function OwnerBoard({
   const [cards, display] = useState<Card[]>([]);
   const [query, search] = useState("");
   const [laterEdit, setLaterEdit] = useState("");
+  const [activityOpen, setActivityOpen] = useState(true);
   const [editing, setEditing] = useState(false);
   const [moving, chooseMove] = useState<Card | null>(null);
   const [focus, inspect] = useState("");
@@ -684,6 +686,7 @@ export function OwnerBoard({
         : document.activeElement as HTMLElement;
       detail.current?.showModal();
     }
+    setActivityOpen(true);
     inspect(c.ID);
     detail.current?.querySelectorAll(".modal-content, .task-main, .task-activity").forEach(el => el.scrollTo(0, 0));
   }
@@ -2070,7 +2073,33 @@ export function OwnerBoard({
         dialog={detail}
         className={editing ? "detail" : "detail task-modal"}
         labelledBy="board-detail-title"
-        heading={<small>{projectName} · {draft ? t("New task", "新建任务") : current?.Key}</small>}
+        heading={
+          <div className="task-path">
+            <span>{projectName}</span>
+            <HubIcon name="ChevronRight" />
+            <strong title={draft ? undefined : current?.Key}>{draft ? t("New task", "新建任务") : current?.Key}</strong>
+            {!draft && current?.Key && (
+              <TaskLink key={project + current.ID} project={project} ticket={current.Key} />
+            )}
+          </div>
+        }
+        actions={!editing && current && (
+          <div className="task-tools">
+            {(current.Editable || current.Restorable) && (
+              <button type="button" className="edit-open" disabled={!ready}
+                aria-label={t("Edit task", "编辑任务")} onClick={() => setEditing(true)}>
+                <HubIcon name="Pencil" /><span>{t("Edit task", "编辑任务")}</span>
+              </button>
+            )}
+            <button type="button" className="modal-icon activity-toggle"
+              aria-expanded={activityOpen} aria-controls="task-activity"
+              aria-label={t("Activity & execution", "活动与执行")}
+              title={activityOpen ? t("Hide activity", "收起活动栏") : t("Show activity", "展开活动栏")}
+              onClick={() => setActivityOpen(value => !value)}>
+              <HubIcon name="PanelRight" />
+            </button>
+          </div>
+        )}
         onDismiss={dismissDetail}
         onClose={() => {
           if (window.history.state?.boardDetail) window.history.back();
@@ -2082,7 +2111,7 @@ export function OwnerBoard({
         }}
       >
         {current && (
-          <div className={editing ? "task-form" : "task-layout"}>
+          <div className={editing ? "task-form" : "task-layout"} data-activity={activityOpen}>
           <div className="task-main">
             {!editing &&
               chain.map((c) => (
@@ -2095,15 +2124,7 @@ export function OwnerBoard({
             </h1>
             {!draft && <div className="task-properties">
               {meta(current)}
-                {!editing && (current.Editable || current.Restorable) && (
-                  <button
-                    className="edit-open"
-                    disabled={!ready}
-                    onClick={() => setEditing(true)}
-                  >
-                    {t("Edit task", "编辑任务")}
-                  </button>
-                )}
+              {current.Due && <time dateTime={current.Due}><HubIcon name="CalendarDays" /> {dueLabel(current)}</time>}
             </div>}
             {editing ? (
               <EditTicket
@@ -2159,7 +2180,7 @@ export function OwnerBoard({
               <>
                 {laterEdit && <p role="status">{laterEdit}</p>}
                 {current.Description && <section className="task-description">
-                  <h2>{t("Description", "说明")}</h2>
+                  <h2><HubIcon name="AlignLeft" />{t("Description", "说明")}</h2>
                   <p>{current.Description}</p>
                 </section>}
                 {current.CanStop && !current.Archived && !offline && (
@@ -2224,6 +2245,32 @@ export function OwnerBoard({
                     csrf={csrf}
                   />
                 )}
+                {!!current.Criteria?.length && (
+                  <section className="detail-review">
+                    <h2><HubIcon name="ListChecks" />{t("Acceptance criteria", "验收标准")}</h2>
+                    <ol className="task-criteria">
+                      {current.Criteria.map((x, i) => (
+                        <li key={i}>{x}</li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
+                {offline || failed ? (
+                  <p role="alert">
+                    {t("Evidence unavailable", "暂时无法读取证据")}
+                  </p>
+                ) : record?.ID !== focus ? (
+                  <p role="status">{t("Loading evidence…", "读取证据中…")}</p>
+                ) : record.Evidence?.length ? (
+                  <details open className="detail-review">
+                    <summary>{t("Evidence by criterion", "逐项验收记录")}</summary>
+                    {record.Evidence.map((line, i) => (
+                      <p key={i}>{line}</p>
+                    ))}
+                  </details>
+                ) : (
+                  !!current.Criteria?.length && <p className="task-hint">{t("No criterion evidence on file", "暂无逐项验收记录")}</p>
+                )}
                 {!draft && !offline && <Artifacts project={project} csrf={csrf} ticket={current.ID} />}
                 {!draft && !offline && <FileLibrary key={project+current.ID} csrf={csrf} project={project} target={current.ID} changed={()=>reload(n=>n+1)} />}
                 {record?.ID === current.ID && (record.Background || ideaOffset > 0) && (
@@ -2246,11 +2293,8 @@ export function OwnerBoard({
                       disabled={!movable}
                       onClick={() => openMove(current, laneOf(current), "")}
                     >
-                      {t("Move / reorder", "移动或排序")}
+                      <HubIcon name="Move" />{t("Move / reorder", "移动或排序")}
                     </button>
-                  )}
-                  {current.Due && (
-                    <time dateTime={current.Due}>{dueLabel(current)}</time>
                   )}
                   {!current.Archived &&
                     (!current.Assignee || current.Historical) &&
@@ -2261,29 +2305,18 @@ export function OwnerBoard({
                         disabled={!ready || !!title}
                         onClick={() => create(current.ID)}
                       >
-                        {t("Add subtask", "添加子任务")}
+                        <HubIcon name="Plus" />{t("Add subtask", "添加子任务")}
                       </button>
                     )}
                   <button
                     disabled={!ready || !!title}
                     onClick={() => create(current.Parent)}
                   >
-                    {t("Add sibling", "添加同级任务")}
+                    <HubIcon name="GitBranch" />{t("Add sibling", "添加同级任务")}
                   </button>
                   <a href={"/owner/#" + project + "/" + current.ID}>
-                    {t("Evidence", "证据链")}
+                    <HubIcon name="FileCheck2" />{t("Evidence", "证据链")}
                   </a>
-                  <button
-                    onClick={() =>
-                      navigator.clipboard.writeText(new URL(boardRoute(project, { ticket: current.Key }), location.href).href).then(
-                        () => notify(t("Copied", "链接已复制")),
-                        () =>
-                          notify(t("Copy the address bar", "请复制地址栏链接")),
-                      )
-                    }
-                  >
-                    {t("Copy link", "复制链接")}
-                  </button>
                 </div>
               </>
             )}
@@ -2381,32 +2414,6 @@ export function OwnerBoard({
                 </ul>
               </section>
             )}
-            {!!current.Criteria?.length && (
-              <section className="detail-review">
-                <h2>{t("Acceptance criteria", "验收标准")}</h2>
-                <ul>
-                  {current.Criteria.map((x, i) => (
-                    <li key={i}>{x}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {offline || failed ? (
-              <p role="alert">
-                {t("Evidence unavailable", "暂时无法读取证据")}
-              </p>
-            ) : record?.ID !== focus ? (
-              <p role="status">{t("Loading evidence…", "读取证据中…")}</p>
-            ) : record.Evidence?.length ? (
-              <details open className="detail-review">
-                <summary>{t("Evidence by criterion", "逐项验收记录")}</summary>
-                {record.Evidence.map((line, i) => (
-                  <p key={i}>{line}</p>
-                ))}
-              </details>
-            ) : (
-              <p>{t("No criterion evidence on file", "暂无逐项验收记录")}</p>
-            )}
             {(current.Summary || current.Commit) && (
               <section className="detail-review">
                 <h2>{t("Recorded evidence", "已记录的证据")}</h2>
@@ -2441,8 +2448,11 @@ export function OwnerBoard({
               </button>
             ))}
           </div>
-          {!editing && <aside className="task-activity">
-            <h2>{t("Activity & execution", "活动与执行")}</h2>
+          {!editing && <aside id="task-activity" className="task-activity">
+            <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
+            {!offline && !failed && record?.ID === current.ID && !current.Progress && !record.Activity?.length && (
+              <p className="activity-empty">{t("No activity yet", "暂无活动记录")}</p>
+            )}
             {current.Progress && (
               <>
                 <h2>{t("Progress", "执行进度")}</h2>
@@ -2460,7 +2470,9 @@ export function OwnerBoard({
             {record?.ID === current.ID && !!record.Activity?.length && (
               <details className="detail-review" open>
                 <summary>{t("Activity & agent updates", "活动与 Agent 进度")} · {record.Activity.length}</summary>
-                {record.Activity.map((line, i) => <p key={i}>{line}</p>)}
+                <ol className="activity-log">
+                  {record.Activity.map((line, i) => <li key={i}>{line}</li>)}
+                </ol>
               </details>
             )}
             {!current.Archived && (

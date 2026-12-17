@@ -6,6 +6,7 @@ import "./modal.css";
 type ModalProps = {
   dialog: RefObject<HTMLDialogElement | null>;
   heading: ReactNode;
+  actions?: ReactNode;
   label?: string;
   labelledBy?: string;
   className?: string;
@@ -17,7 +18,7 @@ type ModalProps = {
 // Keep native focus trapping. Every user dismissal goes through the caller's
 // draft guard, while successful saves can still close the dialog directly.
 export function Modal({
-  dialog, heading, label, labelledBy, className = "", onDismiss, onClose, children,
+  dialog, heading, actions, label, labelledBy, className = "", onDismiss, onClose, children,
 }: ModalProps) {
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -48,8 +49,9 @@ export function Modal({
       closedby="any"
     >
       <div className="modal-bar">
-        <div>{heading}</div>
-        <button type="button" className="modal-close" aria-label={t("Close", "关闭")} onClick={onDismiss}>
+        <div className="modal-heading">{heading}</div>
+        {actions}
+        <button type="button" className="modal-close modal-icon" aria-label={t("Close", "关闭")} onClick={onDismiss}>
           <HubIcon name="X" />
         </button>
       </div>
