@@ -44,3 +44,15 @@ Check status.context.idea_pocket for version, read and write. The distributed cm
 Open #ideas or #ideas?project=UUID. A selected project is offered on capture and can be unchecked. The signed-in owner uses POST /app/board/ideas with the same JSON requests, session and X-CSRF-Token. The response is the context value. project_id selects the reference or write project. Without it the Hub default project scopes command receipts only. The optional oldest search flag reverses update order within each pin group. Run WITCHUP_IDEA_TEST=1 node apps/web/test/home.browser.mjs after building to exercise the desktop and phone layouts with fixture responses.
 
 Select a title to open Context, Timeline, Related and Sources. Compare a previous version before correcting a note. Retractions keep the original version. Select the corresponding project to see protected references. Copy and download request the displayed version. The Markdown preview disables embedded HTML, images and active links. If another writer updates the record, review both versions before resubmitting a draft.
+
+## Phase 2 · project provenance (migration 60)
+
+The CLI and remote manage endpoint accept the same JSON. Run status first. With plan:write use idea_trace and supply a fresh object_id (stable link UUID), request_id and row_version (current Idea version). Example task with placeholders:
+
+```json
+{"idea_id":"IDEA_UUID","session_id":"CURRENT_SESSION_UUID","ticket_id":"TICKET_UUID","spec_id":"SPEC_UUID","spec_revision":1,"topic":"Capture","provider":"codex","first_message":"m1","last_message":"m5","speaker":"mixed","relation":"produced","availability":"unknown"}
+```
+
+Ticket and Spec are optional. A supplied Spec needs a real revision. Reuse a message range for distinct tickets. The session must be the authenticated writer's current project session. Provider and inclusive message IDs are declared pointers, never proof of live access. Use only a permitted topic label, not a transcript. Speaker is user, assistant, tool or mixed. Availability is unknown, available, unavailable, deleted or unsupported. Relation is produced, cites, adds or supersedes. For supersedes supply replaces with an existing active link ID on the same Idea. Ticket version is the row version at attachment. This operation never assigns work, modifies an Idea revision or starts execution.
+
+With read access send idea_sources, object_id and task {"from":"ticket"}. Other origins are idea, session, spec and source. Page by offset in batches of 25. An empty page reports unknown. Only project-authorized metadata is returned, never raw messages. Old links marked superseded provide historical context only. For audit include history=true. Unlink with idea_untrace, link object_id, its recorded Idea row_version and a fresh request_id. Exact repeats replay the receipt, duplicate live edges or stale versions return 409. Reconcile via idea_sources. Keep migration 60 on application rollback whenever any link history exists.

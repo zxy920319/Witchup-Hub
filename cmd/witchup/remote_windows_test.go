@@ -189,6 +189,39 @@ func TestRemoteWindows(t *testing.T) {
 			t.Fatal(kind)
 		}
 	}
+	{
+		trace := func(in remote.Request, want string) string {
+			b, e := json.Marshal(in)
+			must(e)
+			return string(call(string(b), want, "manage").Context)
+		}
+		lookup := func(from string, id uuid.UUID, history bool) string {
+			task, _ := json.Marshal(map[string]any{"from": from, "history": history})
+			return trace(remote.Request{Kind: "idea_sources", Object: id, Task: task}, "")
+		}
+		if !strings.Contains(lookup("ticket", data.Ticket, false), "unknown") {
+			t.Fatal("legacy provenance")
+		}
+		traceID := uuid.New()
+		input := map[string]any{"idea_id": ideaID, "session_id": login.Session, "ticket_id": data.Ticket, "spec_id": data.Doc, "spec_revision": 1, "topic": "First topic", "first_message": "m1", "last_message": "m3", "speaker": "mixed", "provider": "test", "availability": "unknown", "relation": "produced"}
+		task, _ := json.Marshal(input)
+		create := remote.Request{Kind: "idea_trace", Object: traceID, Version: 3, Task: task, Key: uuid.New()}
+		for range 2 {
+			trace(create, "")
+		}
+		for from, id := range map[string]uuid.UUID{"source": traceID, "idea": ideaID, "ticket": data.Ticket, "session": login.Session, "spec": data.Doc} {
+			if strings.Count(lookup(from, id, false), "First topic") != 1 {
+				t.Fatal("reverse lookup", from)
+			}
+		}
+		create.Key = uuid.New()
+		create.Object = uuid.New()
+		trace(create, "409")
+		trace(remote.Request{Kind: "idea_untrace", Object: traceID, Version: 3, Key: uuid.New()}, "")
+		if strings.Contains(lookup("idea", ideaID, false), "First topic") || !strings.Contains(lookup("idea", ideaID, true), "removed_at") {
+			t.Fatal("unlink audit")
+		}
+	}
 	if trial := os.Getenv("WITCHUP_IDEA_TRIAL"); trial != "" {
 		trialCmd := exec.CommandContext(ctx, "node", "../../scripts/idea-trial.mjs", exe, trial)
 		trialCmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID="+native)

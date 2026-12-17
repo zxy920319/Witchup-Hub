@@ -86,7 +86,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		switch in.Kind {
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "delivery_status", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+		case "delivery_status", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -177,6 +177,20 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			in.Object = in.Ticket
 			out.Ticket = &in.Ticket
 		}
+	}
+	if action == "manage" && in.Kind == "idea_sources" {
+		data, e := q.IdeaSources(ctx, workspace, in)
+		if errors.Is(e, db.ErrInvalidCommand) {
+			w.WriteHeader(400)
+			return
+		}
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Context = data
+		_ = json.NewEncoder(w).Encode(out)
+		return
 	}
 	if action == "manage" && in.Kind == "idea_search" {
 		data, e := q.SearchIdeas(ctx, workspace, in.Task, in.Offset)
@@ -464,6 +478,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			}
 			if in.Kind == "request_access" {
 				return q.RequestAccess(ctx, cmd, in, id.Grant, session.DeviceID)
+			}
+			if in.Kind == "idea_trace" || in.Kind == "idea_untrace" {
+				return q.ChangeSource(ctx, cmd, in)
 			}
 			if in.Kind == "idea_write" {
 				return q.WriteIdea(ctx, cmd, in)
