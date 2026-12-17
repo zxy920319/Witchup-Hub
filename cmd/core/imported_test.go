@@ -165,6 +165,54 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		return out
 	}
 	peerWriter := issue(authority.Read, authority.PlanWrite)
+	t.Run("idea metadata", func(t *testing.T) {
+		q := db.New(h.store.Pool)
+		sid, _ := registerBoundSession(t, ctx, q, w, p, "native", "test")
+		gid, key, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.PlanWrite}, Expires: time.Now().Add(time.Hour)})
+		must(err)
+		id := uuid.New()
+		defer exec("DELETE FROM ideas WHERE id=$1", id)
+		defer exec("DELETE FROM idea_events WHERE idea_id=$1", id)
+		get := remote.Request{Kind: "idea_get", Object: id}
+		req := remote.Request{Kind: "idea_write", Object: id, Key: uuid.New(), Task: json.RawMessage(`{"original":"一行\n原话"}`)}
+		send("manage", reader, req, 403)
+		send("manage", reader, get, 404)
+		for range 2 {
+			if out := send("manage", key, req, 200); out.Version != 1 || !bytes.Contains(out.Context, []byte("Inbox")) {
+				t.Fatal("capture or replay")
+			}
+		}
+		req.Task = json.RawMessage(`{"title":"修改","pinned":true,"tags":["test"],"status":"Archived"}`)
+		send("manage", key, req, 409)
+		req.Version = 1
+		req.Key = uuid.New()
+		send("manage", key, req, 200)
+		req.Key = uuid.New()
+		if !bytes.Contains(send("manage", key, req, 409).Context, []byte(`"version":2`)) {
+			t.Fatal("missing conflict version")
+		}
+		req.Version = 2
+		exec("ALTER TABLE idea_events ADD CONSTRAINT test_failure CHECK (version < 3) NOT VALID")
+		send("manage", key, req, 503)
+		exec("ALTER TABLE idea_events DROP CONSTRAINT test_failure")
+		req.Task = json.RawMessage(`{"original":"replace"}`)
+		send("manage", key, req, 400)
+		got := send("manage", reader, get, 200)
+		if got.Version != 2 || !bytes.Contains(got.Context, []byte("原话")) || !bytes.Contains(got.Context, []byte("修改")) {
+			t.Fatal("metadata")
+		}
+		if _, err = q.ReadIdea(ctx, uuid.New(), id); err != pgx.ErrNoRows {
+			t.Fatal("workspace isolation")
+		}
+		var n int
+		must(h.store.Pool.QueryRow(ctx, "SELECT count(*) FROM idea_events WHERE idea_id=$1", id).Scan(&n))
+		if n != 2 {
+			t.Fatal("duplicate event")
+		}
+		must(grants.RevokeGrant(ctx, owner, gid))
+		send("manage", key, get, 401)
+		send("manage", key, req, 401)
+	})
 	t.Run("vault isolation", func(t *testing.T) {
 		grant := func() (uuid.UUID, string) {
 			sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "test")

@@ -86,7 +86,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		switch in.Kind {
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "delivery_status":
+		case "delivery_status", "idea_get":
 			scope = authority.Read
 		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -177,6 +177,21 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			in.Object = in.Ticket
 			out.Ticket = &in.Ticket
 		}
+	}
+	if action == "manage" && in.Kind == "idea_get" {
+		v, e := q.ReadIdea(ctx, workspace, in.Object)
+		if errors.Is(e, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Context, _ = json.Marshal(v)
+		out.Version = v.Version
+		_ = json.NewEncoder(w).Encode(out)
+		return
 	}
 	if action == "manage" && in.Kind == "delivery_status" {
 		ledger, e := q.DeliveryView(ctx, workspace, in.Project)
@@ -437,6 +452,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			if in.Kind == "request_access" {
 				return q.RequestAccess(ctx, cmd, in, id.Grant, session.DeviceID)
 			}
+			if in.Kind == "idea_write" {
+				return q.WriteIdea(ctx, cmd, in)
+			}
 			return q.ManageProject(ctx, cmd, in)
 		}
 		current, err := q.LiveContext(ctx, target)
@@ -552,6 +570,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			defer cancel()
 			reply, _, err = db.ExecuteOnce(commitCtx, s.store.Pool, cmd, apply)
 		}
+	}
+	var conflict db.IdeaConflict
+	if errors.As(err, &conflict) {
+		w.WriteHeader(409)
+		_ = json.NewEncoder(w).Encode(conflict)
+		return
 	}
 	var gap db.DeliveryGap
 	if errors.As(err, &gap) {
