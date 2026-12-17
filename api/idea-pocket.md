@@ -28,3 +28,9 @@ Use idea_write with a link patch, for example `{"link":{"kind":"derived","target
 - related is symmetric. derived points to the original and part to the parent. Neither can form hierarchy cycles.
 - project uses the current project UUID. Add another by selecting that project with its own write grant. This never changes visibility of shared Idea text or history.
 - spec, ticket and conversation target existing project objects. source and outcome require a new reference UUID and a label. Optional address must be HTTP(S), without credentials. References are returned only in their project session. An Outcome records a result without changing status, execution or delivery.
+
+## Search
+
+Call idea_search with optional task fields query (literal case-insensitive substring), project (UUID), tag, status and limit (1–100, default 25). Set offset on the request. The response context contains total and items with ID, title, summary, version, projects, tags, status, pinned and updated_at. Unspecified status hides Archived. Search includes original text and active note text. Empty results should prompt broader filters. Never write based on an ambiguous name.
+
+Migration 59 adds a two-character GIN index with exact substring verification and an ordering index. Single-character queries use exact matching. Order is pinned first, newest update first, then ID. Restart pagination after edits. Downgrade drops only these indexes and helper functions.
