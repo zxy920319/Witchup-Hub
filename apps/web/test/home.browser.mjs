@@ -191,6 +191,32 @@ try {
    await browser.close();
    process.exit(0);
   }
+  {
+    const errors=[]
+    const onError=err=>errors.push(err.message)
+    page.on("pageerror",onError)
+    await page.route("**/app/board/memory",route=>{
+      assert.equal(route.request().method(),"POST")
+      const Nodes=["knowledge","decision","lesson","Ticket"].map((Kind,i)=>({ID:"n"+i,Kind,Title:"Memory "+i,Origin:projects[0].ID,Path:i===3?"":"data/demo.md",Updated:"2026-12-17",Revision:"1"}))
+      return route.fulfill({json:{library:{Nodes,Edges:[{From:"n0",To:"n1",Kind:"引用",Evidence:"fixture"}]},snapshot:"fixture",commit:"a".repeat(40),markdown:"Example body",hits:["n0"]}})
+    })
+    await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID)
+    await page.getByRole("button",{name:"Memory",exact:true}).first().click()
+    await page.getByText("知识图谱",{exact:true}).click()
+    for(const layout of ["force","radial","antv-dagre","circular","combo"]){
+      await page.locator('[aria-label="Layout"]').selectOption(layout)
+      await page.locator(".mem-canvas canvas").first().waitFor()
+      await page.waitForTimeout(500)
+      assert.equal(await page.getByText("请使用列表视图").count(),0,layout)
+    }
+    await page.locator(".mem-map").getByText("Memory 0",{exact:true}).click()
+    await page.getByText("Example body").waitFor()
+    assert.deepEqual(errors,[])
+    console.log("Memory graph browser OK")
+    await page.goto("about:blank")
+    page.off("pageerror",onError)
+    await page.unroute("**/app/board/memory")
+  }
   await page.clock.install({time:new Date("2026-03-11T15:59:00Z")});
   if (process.env.WITCHUP_TEST_HOME_SCALE === "1") {
     page.setDefaultTimeout(30000);
@@ -244,32 +270,6 @@ try {
   let stream, available = true;
   let homeReads = 0;
   page.on("request", r => { if (r.url().includes("/app/board/home/")) homeReads++; });
-  {
-    const errors=[]
-    const onError=err=>errors.push(err.message)
-    page.on("pageerror",onError)
-    await page.route("**/app/board/memory",route=>{
-      const {Action}=route.request().postDataJSON()
-      const Nodes=["knowledge","decision","lesson","Ticket"].map((Kind,i)=>({ID:"n"+i,Kind,Title:"Memory "+i,Origin:projects[0].ID,Path:i===3?"":"data/demo.md",Updated:"2026-12-17",Revision:"1"}))
-      return route.fulfill({json:{library:{Nodes,Edges:[{From:"n0",To:"n1",Kind:"引用",Evidence:"fixture"}]},snapshot:"fixture",commit:"a".repeat(40),markdown:"Example body",hits:["n0"]}})
-    })
-    await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID)
-    await page.getByRole("button",{name:"Memory",exact:true}).first().click()
-    await page.getByText("知识图谱",{exact:true}).click()
-    for(const layout of ["force","radial","antv-dagre","circular","combo"]){
-      await page.locator('[aria-label="Layout"]').selectOption(layout)
-      await page.locator(".mem-canvas canvas").first().waitFor()
-      await page.waitForTimeout(500)
-      assert.equal(await page.getByText("请使用列表视图").count(),0,layout)
-    }
-    await page.locator(".mem-map").getByText("Memory 0",{exact:true}).click()
-    await page.getByText("Example body").waitFor()
-    assert.deepEqual(errors,[])
-    console.log("Memory graph browser OK")
-    await page.goto("about:blank")
-    page.off("pageerror",onError)
-    await page.unroute("**/app/board/memory")
-  }
   await page.routeWebSocket("**/app/board/stream", ws => {
     stream = ws;
     if (available) ws.send("sync");
@@ -354,7 +354,13 @@ try {
   const add = page.getByRole("button", {name:"添加", exact:true});
   await picker.selectOption(projects[2].ID);
   await title.fill("保留标题");
-  visibleProjects = projects.slice(0,1);
+  // Only the submit-time project check sees the removal. A background home
+  // refresh must not disable the button before the user can submit.
+  await page.route("**/app/board", route => {
+    assert.equal(route.request().method(),"GET");
+    visibleProjects = projects.slice(0,1);
+    return route.fulfill({json:visibleProjects});
+  }, {times:1});
   await add.click();
   await page.getByText(/标题已保留/).waitFor();
   assert.equal(await title.inputValue(),"保留标题");
