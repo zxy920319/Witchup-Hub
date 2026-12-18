@@ -411,7 +411,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal((await prepare.boundingBox()).width, 18);
   assert.equal((await prepare.boundingBox()).height, 18);
   await page.getByLabel("Task title").fill("Nested capture");
-  const goalField = page.getByLabel("Goal (optional)", {exact:true});
+  const goalField = page.getByRole("textbox", { name: "Goal (optional)", exact:true });
   await goalField.fill("Family can read shared files");
   await page.getByLabel(/Requirements \(one/).fill("Check visible output");
   await page
