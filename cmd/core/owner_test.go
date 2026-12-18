@@ -394,7 +394,11 @@ func TestOwnerSessions(t *testing.T) {
 				must(err)
 				var req db.Requirements
 				must(json.Unmarshal([]byte(native.CanonicalJson), &req))
-				if !strings.Contains(native.CanonicalJson, "docs/requirements.md") || !strings.Contains(native.CanonicalJson, "Local editor") || !req.Check("Proof", map[string]string{"AC-1": "verified"}) || !strings.Contains(native.CanonicalJson, "First revision") || !strings.Contains(native.CanonicalJson, "Read requirements") {
+				if req.Ticket.Definition.Goal != "Family can read shared files" || req.Check("Proof", map[string]string{"AC-1": "verified"}) {
+					t.Fatal("browser goal lost or completion accepted without goal verification")
+				}
+				proof := map[string]string{"AC-1": "verified", "goal.status": "achieved", "goal.result": "Family read shared files over WebDAV", "goal.evidence": "File contents matched", "goal.gaps": "none"}
+				if !strings.Contains(native.CanonicalJson, "docs/requirements.md") || !strings.Contains(native.CanonicalJson, "Local editor") || !req.Check("Proof", proof) || !strings.Contains(native.CanonicalJson, "First revision") || !strings.Contains(native.CanonicalJson, "Read requirements") {
 					t.Fatal("prepared capture missing live requirements")
 				}
 				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID)

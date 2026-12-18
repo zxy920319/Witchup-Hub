@@ -9,3 +9,16 @@ Goal 是用户希望实现的结果，独立于项目目标、背景、范围、
 ## 上级目标
 
 完整编辑时 GoalSource 可填写同项目当前祖先的 UUID，空串解除引用，省略保留。子卡的 Goal 可另写自身贡献。context.goal_reference 提供 ticket_key、ticket_id、task_version 和 applicable。按 ticket_id 在 ancestors 中读取原文。改挂、归档或来源清空后，不再用失效引用证明达成。未引用的上级仅修改目标时保留当前运行快照。
+
+## 完成核验
+
+Agent 在开工和收尾读取当前 context。无 Goal 且未引用时沿用原证据协议。显式引用失效时先核对来源。存在目标时，除原 AC 外，在 complete.evidence 中写入以下字符串。叶子票和分组父票都要核验本票的结果。子票核验自身对引用目标的贡献，父票核验最终场景。
+
+|字段|内容|
+|---|---|
+|goal.status|仅在证实达成时填写 achieved|
+|goal.result|用户实际能做什么|
+|goal.evidence|具体检查、观察结果或证据位置|
+|goal.gaps|仍有的限制，没有时写 none|
+
+以 #138 为例，挂载改为 WebDAV 后，仍需以目标用户身份读取原文件并核对内容。仅合并代码无法证明生产可用。无法核实或尚未达成时通过 report 或 block 保留差距，不调用 complete 声称成功。服务校验记录完整性与达成声明，语义判断由执行 Agent 负责。人工验收与 Owner 手动操作保持原规则。

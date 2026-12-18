@@ -389,6 +389,8 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 				var req struct {
 					Ticket struct {
 						Definition struct {
+							Goal       string
+							GoalSource string `json:"goal_source"`
 							Acceptance []struct {
 								ID       string
 								Required bool
@@ -397,6 +399,12 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 					}
 				}
 				if json.Unmarshal(fresh.Context, &req) == nil {
+					d := req.Ticket.Definition
+					if d.Goal != "" || d.GoalSource != "" {
+						if in.Evidence["goal.status"] != "achieved" || strings.TrimSpace(in.Evidence["goal.result"]) == "" || strings.TrimSpace(in.Evidence["goal.evidence"]) == "" || strings.TrimSpace(in.Evidence["goal.gaps"]) == "" {
+							return fmt.Errorf("%w: verify the current goal before completion and supply goal.status=achieved, goal.result, goal.evidence and goal.gaps", err)
+						}
+					}
 					for _, ac := range req.Ticket.Definition.Acceptance {
 						if ac.Required && strings.TrimSpace(in.Evidence[ac.ID]) == "" {
 							return fmt.Errorf("%w: missing evidence for %q; verify the result before completion", err, ac.ID)

@@ -106,15 +106,18 @@ func (q *Queries) ReclaimImported(ctx context.Context, a RemoteContextParams, ve
 }
 
 type Requirements struct {
-	Inherited string `json:"inherited_target"`
-	Ready     *bool
-	Leaf      bool
-	Ticket    struct {
+	GoalReference *struct{ Applicable bool } `json:"goal_reference"`
+	Inherited     string                     `json:"inherited_target"`
+	Ready         *bool
+	Leaf          bool
+	Ticket        struct {
 		Branch     string `json:"work_branch"`
 		Target     string `json:"target_branch"`
 		Type       string
 		Gate       string `json:"completion_gate"`
 		Definition struct {
+			Goal       string
+			GoalSource string `json:"goal_source"`
 			Acceptance []struct {
 				ID           string
 				Required     bool
@@ -128,7 +131,10 @@ func (r Requirements) Check(summary string, evidence map[string]string) bool {
 	if r.Ready == nil || !*r.Ready || !r.Leaf || !(r.Ticket.Type == "general" && r.Ticket.Gate == "work_completed" || r.Ticket.Type == "code" && r.Ticket.Gate == "merged") || strings.TrimSpace(summary) == "" || len(summary) > 2048 || len(evidence) == 0 {
 		return false
 	}
-	matched := 0
+	matched, valid := r.goalEvidence(evidence)
+	if !valid {
+		return false
+	}
 	for _, c := range r.Ticket.Definition.Acceptance {
 		if c.Verification == "human" && c.Required {
 			return false
