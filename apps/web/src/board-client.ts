@@ -39,6 +39,7 @@ export type Card = {
   GoalSourceKey?: string;
   GoalVersion?: number;
   Title: string;
+  Goal?: string;
   Description: string;
   State: string;
   Version: number;
