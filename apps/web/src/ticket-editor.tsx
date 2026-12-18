@@ -1,3 +1,4 @@
+import { goalAncestors } from "./goal-reference";
 import { groupSnapshot } from "./board-model";
 import { useImperativeHandle, type Ref, useMemo, useEffect, useRef, useState } from "react";
 import { t } from "./pwa-language";
@@ -74,6 +75,8 @@ export function EditTicket({
   const [busy, setBusy] = useState(false),
     [message, notify] = useState(""),
     [pending, keep] = useState("");
+  const [source, setSource] = useState(card.GoalSource ?? "");
+  const sources = useMemo(() => goalAncestors(cards, parent), [cards, parent]);
   const locked = busy || !!pending;
   const editorKey = draftKey(
     sessionID,
@@ -99,6 +102,7 @@ export function EditTicket({
     setKind(saved.kind ?? card.Type ?? "general");
     setBranch(saved.branch ?? card.WorkBranch ?? "");
     setTarget(saved.target ?? card.TargetBranch ?? "");
+    setSource(saved.source ?? card.GoalSource ?? "");
     setTitle(saved.title);
     setGoal(saved.goal ?? card.Goal ?? "");
     setDescription(saved.description);
@@ -134,6 +138,7 @@ export function EditTicket({
           kind,
           branch,
           target,
+          source,
           archived,
           title,
           goal,
@@ -173,6 +178,7 @@ export function EditTicket({
       priority !== card.Priority ||
       tags !== card.Tags.join("\n") ||
       pending ||
+      source !== (card.GoalSource ?? "") ||
       parent !== (card.Parent || "") ||
       state !== card.State ||
       due !== card.Due ||
@@ -204,6 +210,7 @@ export function EditTicket({
     kind,
     branch,
     target,
+    source,
     archived,
     title,
     goal,
@@ -245,7 +252,7 @@ export function EditTicket({
       prepared !== !!card.Prepared || refs.join() !== (card.Specs || []).join() ||
       deps.join() !== (card.Dependencies || []).join();
     const moving = !creating && parent !== (card.Parent || "");
-    const moveOnly = moving && !planChanged && title === card.Title &&
+    const moveOnly = moving && source === (card.GoalSource ?? "") && !planChanged && title === card.Title &&
       goal === (card.Goal ?? "") && description === card.Description && priority === card.Priority &&
       tags === card.Tags.join("\n") && due === card.Due && state === card.State &&
       rank === card.Rank && archived === card.Archived;
@@ -305,6 +312,7 @@ export function EditTicket({
         Version: card.Version,
         Title: title.trim(),
         Description: description,
+        ...(source !== (card.GoalSource ?? "") ? {GoalSource: source} : {}),
         Goal: goal.trim(),
         Priority: priority,
         Tags: tags
@@ -424,6 +432,17 @@ export function EditTicket({
           onChange={(e) => setDescription(e.target.value)}
         />
       </label>
+      {(sources.length > 0 || source) && <label>
+        {t("Reference an ancestor goal (optional)", "引用上级目标（可选）")}
+        <select value={source} disabled={locked} onChange={e => setSource(e.target.value)}>
+          <option value="">{t("No reference", "不引用")}</option>
+          {source && !sources.some(c => c.ID === source) &&
+            <option value={source} disabled>{t("No longer applicable", "引用已失效")}</option>}
+          {sources.map(c => <option key={c.ID} value={c.ID}>
+            {c.Key} v{c.GoalVersion} · {c.Goal}
+          </option>)}
+        </select>
+      </label>}
       <label>
         {t("Priority", "优先级")}
         <select
