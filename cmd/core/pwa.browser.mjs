@@ -411,6 +411,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal((await prepare.boundingBox()).width, 18);
   assert.equal((await prepare.boundingBox()).height, 18);
   await page.getByLabel("Task title").fill("Nested capture");
+  const goalField = page.getByRole("textbox", { name: "Goal (optional)", exact:true });
+  await goalField.fill("Family can read shared files");
   await page.getByLabel(/Requirements \(one/).fill("Check visible output");
   await page
     .getByRole("textbox", { name: "Description", exact: true })
@@ -418,6 +420,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.getByLabel(/References ·/).fill("docs/requirements.md");
   await page.getByLabel(/Skills and MCP/).fill("Local editor");
   await page.getByLabel("Task type").selectOption("code");
+  assert.equal(await goalField.inputValue(), "Family can read shared files");
   await page.getByLabel("Work branch", {exact:true}).fill("feature/demo");
   await page.getByLabel("Target branch").fill("release");
   await page.getByLabel("Task type").selectOption("general");
@@ -441,7 +444,17 @@ export async function testApp(browser, origin, password,access,ticket) {
     .locator("dialog[open]")
     .getByText("Nested capture", { exact: true })
     .waitFor();
+  await page.locator("dialog[open]").getByText("Family can read shared files", {exact:true}).waitFor();
   await page.getByRole("button", { name: "Edit task" }).click();
+  assert.equal(await goalField.inputValue(), "Family can read shared files");
+  await page.setViewportSize({width:1280,height:900});
+  await goalField.fill("Discard this goal");
+  page.once("dialog", d => d.accept());
+  await page.getByRole("button", {name:"Cancel",exact:true}).click();
+  await page.locator("dialog[open]").getByText("Family can read shared files", {exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button", { name: "Edit task" }).click();
+  assert.equal(await goalField.inputValue(), "Family can read shared files");
   await page.getByLabel("Task title").fill("Reopen draft");
   await page.reload();
   await page.getByRole("button", { name: "Edit task" }).click();

@@ -2270,6 +2270,10 @@ export function OwnerBoard({
             ) : (
               <>
                 {laterEdit && <p role="status">{laterEdit}</p>}
+                {current.Goal && <section className="task-description">
+                  <h2>{t("Goal", "目标")}</h2>
+                  <p>{current.Goal}</p>
+                </section>}
                 {current.Description && <section className="task-description">
                   <h2><HubIcon name="AlignLeft" />{t("Description", "说明")}</h2>
                   <p>{current.Description}</p>

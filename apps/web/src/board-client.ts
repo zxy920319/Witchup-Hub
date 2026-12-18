@@ -36,6 +36,7 @@ export type Card = {
   Tools?: string;
   Parent: string | null;
   Title: string;
+  Goal?: string;
   Description: string;
   State: string;
   Version: number;
