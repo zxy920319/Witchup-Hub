@@ -31,6 +31,7 @@ import {
   labels,
   readBoard,
 } from "./board-client";
+import { GoalReference } from "./goal-reference";
 import { EditTicket } from "./ticket-editor";
 import { boardRoute } from "./board-route";
 type Prompt = Event & { prompt(): Promise<void> };
@@ -2270,6 +2271,7 @@ export function OwnerBoard({
             ) : (
               <>
                 {laterEdit && <p role="status">{laterEdit}</p>}
+                <GoalReference card={current} cards={cards} />
                 {current.Description && <section className="task-description">
                   <h2><HubIcon name="AlignLeft" />{t("Description", "说明")}</h2>
                   <p>{current.Description}</p>

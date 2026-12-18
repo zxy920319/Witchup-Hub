@@ -131,6 +131,37 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "status", a.Hub[p], remote.Request{Project: q, Native: native.String()}, 404)
 	})
 
+	t.Run("goal_lineage", func(t *testing.T) {
+		root, mid, leaf := uuid.New(), uuid.New(), uuid.New()
+		read := func(id uuid.UUID) remote.Response {
+			return send(t, "context", a.Hub[p], remote.Request{Native: native.String(), Project: p, Ticket: id}, 200)
+		}
+		write := func(id uuid.UUID, version int64, data map[string]any) {
+			body, _ := json.Marshal(data)
+			send(t, "manage", a.Hub[p], remote.Request{Native: native.String(), Project: p, Object: id, Kind: "task", Task: body, Version: version, Key: uuid.New()}, 200)
+		}
+		write(root, 0, map[string]any{"Title": "Storage", "Goal": "Read files", "Tags": []string{}})
+		write(mid, 0, map[string]any{"Title": "Network", "Move": true, "Parent": root, "Tags": []string{}})
+		write(leaf, 0, map[string]any{"Title": "WebDAV", "GoalSource": root, "Move": true, "Parent": mid, "Tags": []string{}})
+		check := func(want bool, goal string) {
+			got := read(leaf)
+			var c struct {
+				Reference struct {
+					Applicable bool
+					Key        string `json:"ticket_key"`
+				} `json:"goal_reference"`
+				Ticket struct{ Definition struct{ Goal string } }
+			}
+			if json.Unmarshal(got.Context, &c) != nil || c.Reference.Key == "" || c.Reference.Applicable != want || c.Ticket.Definition.Goal != "" || goal != "" && !bytes.Contains(got.Context, []byte(goal)) {
+				t.Fatal("incorrect goal reference")
+			}
+		}
+		check(true, "Read files")
+		write(root, read(root).Version, map[string]any{"Title": "Storage", "Goal": "Share files", "Tags": []string{}})
+		check(true, "Share files")
+		write(mid, read(mid).Version, map[string]any{"Move": true, "Parent": nil})
+		check(false, "")
+	})
 	t.Run("optional_goal", func(t *testing.T) {
 		id := uuid.New()
 		read := remote.Request{Native: native.String(), Project: p, Ticket: id}
