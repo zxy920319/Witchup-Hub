@@ -67,6 +67,7 @@ export function EditTicket({
     [state, transition] = useState(card.State),
     [rank, order] = useState(card.Rank || 0);
   const [title, setTitle] = useState(card.Title),
+    [goal, setGoal] = useState(card.Goal ?? ""),
     [description, setDescription] = useState(card.Description),
     [priority, setPriority] = useState(card.Priority),
     [tags, setTags] = useState(card.Tags.join("\n"));
@@ -99,6 +100,7 @@ export function EditTicket({
     setBranch(saved.branch ?? card.WorkBranch ?? "");
     setTarget(saved.target ?? card.TargetBranch ?? "");
     setTitle(saved.title);
+    setGoal(saved.goal ?? card.Goal ?? "");
     setDescription(saved.description);
     setTags(saved.tags);
     archive(saved.archived ?? card.Archived);
@@ -134,6 +136,7 @@ export function EditTicket({
           target,
           archived,
           title,
+          goal,
           description,
           priority,
           tags,
@@ -165,6 +168,7 @@ export function EditTicket({
       target !== (card.TargetBranch || "") ||
       archived !== card.Archived ||
       title !== card.Title ||
+      goal !== (card.Goal ?? "") ||
       description !== card.Description ||
       priority !== card.Priority ||
       tags !== card.Tags.join("\n") ||
@@ -202,6 +206,7 @@ export function EditTicket({
     target,
     archived,
     title,
+    goal,
     description,
     priority,
     tags,
@@ -241,7 +246,7 @@ export function EditTicket({
       deps.join() !== (card.Dependencies || []).join();
     const moving = !creating && parent !== (card.Parent || "");
     const moveOnly = moving && !planChanged && title === card.Title &&
-      description === card.Description && priority === card.Priority &&
+      goal === (card.Goal ?? "") && description === card.Description && priority === card.Priority &&
       tags === card.Tags.join("\n") && due === card.Due && state === card.State &&
       rank === card.Rank && archived === card.Archived;
     if (!pending && moving && !moveOnly && (!structural || Object.keys(descendants).length)) {
@@ -300,6 +305,7 @@ export function EditTicket({
         Version: card.Version,
         Title: title.trim(),
         Description: description,
+        Goal: goal.trim(),
         Priority: priority,
         Tags: tags
           .split("\n")
@@ -402,6 +408,12 @@ export function EditTicket({
           readOnly={locked}
           onChange={(e) => setTitle(e.target.value)}
         />
+      </label>
+      <label>
+        {t("Goal (optional)", "目标（可选）")}
+        <textarea rows={3} value={goal} readOnly={locked}
+          placeholder={t("What will users be able to do, or what result can they verify?", "完成后，使用者能做什么，或将产生什么可以确认的结果？")}
+          onChange={(e) => setGoal(e.target.value)} />
       </label>
       <label>
         {t("Description", "说明")}
@@ -648,6 +660,7 @@ export function EditTicket({
           <pre>
             {[
               prior.title,
+              prior.goal,
               prior.description,
               prior.priority,
               prior.tags,
