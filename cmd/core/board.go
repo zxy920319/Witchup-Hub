@@ -376,7 +376,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  ARRAY(SELECT json_array_elements_text(coalesce(nullif(coalesce(ed.ticket->'tags',r.record->'tags')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
  SELECT concat_ws(' · ',ac->>'id',ac->>'text',coalesce(ac->>'evidence','Unverified')) FROM owner_stops st CROSS JOIN LATERAL jsonb_array_elements(st.criteria) ac WHERE st.workspace_id=w.workspace_id AND st.project_id=w.project_id AND st.ticket_id=w.id AND st.version=`+db.BoardStateVersion+`
- UNION ALL SELECT key||' · '||value FROM json_each_text(coalesce((pa.decision->'evidence')::json,res.payload->'evidence','{}'::json))
+ UNION ALL SELECT key||' · '||value FROM json_each_text(coalesce((pa.decision->'evidence')::json,res.payload->'evidence',(SELECT g.evidence::json FROM group_decisions g WHERE g.workspace_id=w.workspace_id AND g.project_id=w.project_id AND g.ticket_id=w.id AND g.version=`+db.BoardResultVersion+`),'{}'::json))
  UNION ALL
  SELECT concat_ws(' · ',item->>'id',item->>'status',item->>'evidence') FROM
  json_array_elements(coalesce(nullif((coalesce(cl.record,done.record)->'acceptance_results')::text,'null')::json,'[]'::json)) item

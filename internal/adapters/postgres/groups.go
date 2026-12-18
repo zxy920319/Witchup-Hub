@@ -62,6 +62,13 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expect
 	} else if ticket.Type != "general" || ticket.Gate != "work_completed" || delivery != nil {
 		return pgx.ErrNoRows
 	}
+	var req Requirements
+	if err := json.Unmarshal([]byte(expected.CanonicalJson), &req); err != nil {
+		return err
+	}
+	if _, ok := req.goalEvidence(evidence); !ok {
+		return ErrInvalidCommand
+	}
 	for _, ac := range ticket.Definition.Acceptance {
 		if ac.Required && (strings.TrimSpace(evidence[ac.ID]) == "" || delivery != nil && ac.Verification == "human") {
 			return pgx.ErrNoRows

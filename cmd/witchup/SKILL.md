@@ -85,6 +85,17 @@ and a merged PR on the effective target, then include merges with pr, head,
 result and contribution. Read context again to verify completion. Keep local
 desktop tickets in their original system until the owner migrates them.
 
+At start and before completion inspect ticket.definition.goal and goal_reference.
+An empty goal without a reference needs no extra work. Never fill it automatically.
+For an explicit reference find the ancestor by ticket_id and verify applicability
+and task_version. Reconcile a stale reference before claiming success. Compare
+the actual user outcome against the current goal, including the contribution to
+a referenced goal. A merge alone cannot prove a deployed outcome. If unmet or
+unverified, report the gap and continue or block. Only after verification add
+these strings to complete.evidence alongside AC entries, for leaves and groups:
+goal.status = achieved, goal.result = observed outcome, goal.evidence = concrete
+check and result, goal.gaps = remaining limitations or none. Preserve human gates.
+
 Before completion reread context and verify actual evidence, tests and gaps.
 Distinguish acceptance, merge and deployment. During outages preserve factual
 progress and reconcile before retrying. Never claim new work offline.

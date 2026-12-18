@@ -89,7 +89,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		t.Helper()
 		return send(t, "status", d.Hub[project], remote.Request{Project: project, Native: thread}, 200)
 	}
-	start := func(t *testing.T, device db.DeviceBundle, project uuid.UUID) remote.Request {
+	start := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, goals ...string) remote.Request {
 		t.Helper()
 		id := uuid.New()
 		post := func(path string, data any) {
@@ -103,7 +103,11 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			}
 		}
 		post("", map[string]any{"ID": id, "Project": project, "Title": "Shared work"})
-		post("/edit", db.BoardEdit{ID: id, Project: project, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
+		var goal *string
+		if len(goals) > 0 {
+			goal = &goals[0]
+		}
+		post("/edit", db.BoardEdit{ID: id, Goal: goal, Project: project, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
 		token := device.Hub[project]
 		in := remote.Request{Native: native.String(), Project: project, Ticket: id}
 		c := send(t, "context", token, in, 200)
@@ -162,6 +166,26 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 	})
 
+	t.Run("verify_goal_before_completion", func(t *testing.T) {
+		for _, goal := range []string{"", "Family can read files", "Participants know the meeting time"} {
+			in := start(t, a, p, goal)
+			in.Evidence = map[string]string{"AC-1": "Acceptance checked"}
+			if goal != "" {
+				send(t, "complete", a.Hub[p], in, 400)
+				in.Key = uuid.New()
+				in.Evidence["goal.status"] = "achieved"
+				in.Evidence["goal.result"] = "Family read the original file over WebDAV instead of a mount"
+				in.Evidence["goal.evidence"] = "Compared downloaded bytes against the original"
+				if goal == "Participants know the meeting time" {
+					in.Evidence["goal.result"] = "Each participant confirmed the time"
+					in.Evidence["goal.evidence"] = "All three replies match the calendar invitation"
+				}
+				in.Evidence["goal.gaps"] = "none"
+			}
+			send(t, "complete", a.Hub[p], in, 200)
+			send(t, "complete", a.Hub[p], in, 200)
+		}
+	})
 	t.Run("duplicate_start", func(t *testing.T) {
 		in := start(t, a, p)
 		in.Execution = uuid.Nil
