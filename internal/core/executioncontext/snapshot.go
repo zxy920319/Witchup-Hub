@@ -57,6 +57,8 @@ type Ticket struct {
 }
 
 type Definition struct {
+	GoalSource     string      `json:"goal_source,omitempty"`
+	GoalSourceKey  string      `json:"goal_source_key,omitempty"`
 	Goal           string      `json:"goal,omitempty"`
 	Description    string      `json:"description"`
 	Scope          []string    `json:"scope"`

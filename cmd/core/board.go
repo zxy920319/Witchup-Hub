@@ -27,30 +27,31 @@ type boardProject struct {
 	Name                 string
 }
 type boardCard struct {
-	FileCount                              int
-	Cover                                  json.RawMessage
-	Type, WorkBranch, TargetBranch         string
-	TaskScope, OutOfScope, ResourceScopes  []string
-	Resources, Tools                       string
-	Native, Prepared                       bool
-	Specs, Dependencies                    []string
-	Activity                               []string
-	Background                             *db.IdeaBackground `db:"-"`
-	Sessions                               []linkedSession    `db:"-"`
-	ID                                     uuid.UUID
-	Parent                                 *uuid.UUID
-	Key, Title, State, Description, Goal   string
-	Assignee, Priority, Attention, Summary string
-	Criteria, Tags, Evidence               []string
-	Historical, Archived                   bool
-	Reason, Commit, Progress               string
-	Version                                int64
-	Editable, Structural                   bool
-	Due                                    string
-	Rank                                   int64
-	ClosedAsIs                             bool
-	Restorable, Manual, CanStop            bool
-	Scope                                  json.RawMessage
+	FileCount                                                       int
+	Cover                                                           json.RawMessage
+	Type, WorkBranch, TargetBranch                                  string
+	TaskScope, OutOfScope, ResourceScopes                           []string
+	Resources, Tools                                                string
+	Native, Prepared                                                bool
+	Specs, Dependencies                                             []string
+	Activity                                                        []string
+	Background                                                      *db.IdeaBackground `db:"-"`
+	Sessions                                                        []linkedSession    `db:"-"`
+	ID                                                              uuid.UUID
+	Parent                                                          *uuid.UUID
+	Key, Title, State, Description, Goal, GoalSource, GoalSourceKey string
+	GoalVersion                                                     int64
+	Assignee, Priority, Attention, Summary                          string
+	Criteria, Tags, Evidence                                        []string
+	Historical, Archived                                            bool
+	Reason, Commit, Progress                                        string
+	Version                                                         int64
+	Editable, Structural                                            bool
+	Due                                                             string
+	Rank                                                            int64
+	ClosedAsIs                                                      bool
+	Restorable, Manual, CanStop                                     bool
+	Scope                                                           json.RawMessage
 }
 
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
@@ -366,6 +367,8 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'description',r.record->'definition'->>'description',''),
  COALESCE(ed.ticket->'definition'->>'goal',''),
+ COALESCE(ed.ticket->'definition'->>'goal_source',''), COALESCE(ed.ticket->'definition'->>'goal_source_key',''),
+ coalesce((ed.ticket->>'task_version')::bigint,0),
  CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
  WHEN r.record->'assignee'->>'kind'='agent' THEN coalesce(ag.record->>'name','Agent')
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,

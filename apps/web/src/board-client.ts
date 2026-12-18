@@ -35,7 +35,11 @@ export type Card = {
   Resources?: string;
   Tools?: string;
   Parent: string | null;
+  GoalSource?: string;
+  GoalSourceKey?: string;
+  GoalVersion?: number;
   Title: string;
+  Goal?: string;
   Description: string;
   State: string;
   Version: number;

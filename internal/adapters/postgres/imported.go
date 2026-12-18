@@ -38,6 +38,10 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 	if children != nil {
 		r.CanonicalJson = strings.TrimSuffix(r.CanonicalJson, "}") + `,"child_results_sha256":"` + *children + `"}`
 	}
+	r.CanonicalJson, err = goalContext(r.CanonicalJson)
+	if err != nil {
+		return r, err
+	}
 	r.CanonicalJson, err = compactPublications(r.CanonicalJson)
 	if err != nil {
 		return r, err
@@ -52,7 +56,7 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return r, err
 		}
-		if err == nil && pinned != r.CanonicalJson && samePublishedContent(pinned, r.CanonicalJson) {
+		if err == nil && pinned != r.CanonicalJson && samePublishedContent(pinned, withoutUnrelatedGoals(pinned, r.CanonicalJson)) {
 			r.CanonicalJson = pinned
 		}
 	}

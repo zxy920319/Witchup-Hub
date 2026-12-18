@@ -88,7 +88,7 @@ type BoardEdit struct {
 	ID, Project, Request         uuid.UUID
 	Version                      int64
 	Title, Description, Priority string
-	Goal                         *string `json:",omitempty"`
+	Goal, GoalSource             *string `json:",omitempty"`
 	Tags                         []string
 	Create                       bool       `json:",omitempty"`
 	Move                         bool       `json:",omitempty"`
@@ -101,11 +101,11 @@ type BoardEdit struct {
 // Parent-only requests must not carry content or lifecycle changes.
 func (e BoardEdit) moveOnly() bool {
 	return e.Move && !e.Create && e.Placement == nil && e.Plan == nil && e.Archived == nil && e.Rank == nil && e.Due == nil &&
-		e.State == "" && e.Title == "" && e.Goal == nil && e.Description == "" && e.Priority == "" && e.Tags == nil
+		e.State == "" && e.Title == "" && e.Goal == nil && e.GoalSource == nil && e.Description == "" && e.Priority == "" && e.Tags == nil
 }
 
 func (e BoardEdit) archiveOnly() bool {
-	return e.Archived != nil && !e.Create && !e.Move && e.Parent == nil && e.Placement == nil && e.Plan == nil && e.Rank == nil && e.Due == nil && len(e.Reopen) == 0 && e.State == "" && e.Title == "" && e.Goal == nil && e.Description == "" && e.Priority == "" && e.Tags == nil
+	return e.Archived != nil && !e.Create && !e.Move && e.Parent == nil && e.Placement == nil && e.Plan == nil && e.Rank == nil && e.Due == nil && len(e.Reopen) == 0 && e.State == "" && e.Title == "" && e.Goal == nil && e.GoalSource == nil && e.Description == "" && e.Priority == "" && e.Tags == nil
 }
 func (e BoardEdit) Valid() bool {
 	if e.archiveOnly() {
@@ -116,7 +116,7 @@ func (e BoardEdit) Valid() bool {
 			((e.Parent == nil && len(e.Reopen) == 0) || (e.Parent != nil && *e.Parent != uuid.Nil && *e.Parent != e.ID))
 	}
 	if p := e.Placement; p != nil && (p.Lane != "" || p.SourceLane != "") {
-		return validLane(p.Lane) && validLane(p.SourceLane) && e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 && !e.Create && !e.Move && e.Archived == nil && e.Plan == nil && e.Parent == nil && e.Rank == nil && e.State == "" && e.Due == nil && e.Title == "" && e.Goal == nil && e.Description == "" && e.Priority == "" && len(e.Tags) == 0
+		return validLane(p.Lane) && validLane(p.SourceLane) && e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 && !e.Create && !e.Move && e.Archived == nil && e.Plan == nil && e.Parent == nil && e.Rank == nil && e.State == "" && e.Due == nil && e.Title == "" && e.Goal == nil && e.GoalSource == nil && e.Description == "" && e.Priority == "" && len(e.Tags) == 0
 	}
 	if e.ID == uuid.Nil || e.Project == uuid.Nil || e.Request == uuid.Nil || e.Version < 1 || strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > 200 || strings.ContainsAny(e.Title, "\x00\n\r") || (e.Goal != nil && strings.ContainsRune(*e.Goal, 0)) || strings.ContainsRune(e.Description, 0) || e.Tags == nil || len(e.Tags) > 20 {
 		return false
@@ -473,6 +473,31 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	}
 
 	if !e.moveOnly() && !e.archiveOnly() {
+		if e.GoalSource != nil {
+			if *e.GoalSource == "" {
+				delete(definition, "goal_source")
+				delete(definition, "goal_source_key")
+			} else {
+				source, parseErr := uuid.Parse(*e.GoalSource)
+				if parseErr != nil || source == e.ID {
+					return Reply{}, nil, ErrInvalidCommand
+				}
+				var key string
+				err = q.db.QueryRow(ctx, BoardView+`SELECT n.ticket_key FROM ticket_numbers n
+    JOIN edits x ON x.ticket_id=n.ticket_id
+    WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_id=$3
+    AND coalesce(x.ticket->'definition'->>'goal','')<>'' AND x.ticket->>'board_archive' IS DISTINCT FROM 'true'
+    AND n.ticket_id IN (WITH RECURSIVE lineage(id) AS (
+     SELECT CASE WHEN $4::boolean THEN $5::uuid ELSE (SELECT parent_ticket_id FROM board_links WHERE ticket_id=$6) END
+     UNION SELECT l.parent_ticket_id FROM lineage a JOIN board_links l ON l.ticket_id=a.id
+    ) SELECT id FROM lineage)`, w, e.Project, source, e.Move, e.Parent, e.ID).Scan(&key)
+				if err != nil {
+					return Reply{}, nil, err
+				}
+				definition["goal_source"], _ = json.Marshal(source)
+				definition["goal_source_key"], _ = json.Marshal(key)
+			}
+		}
 		if e.Goal != nil {
 			if goal := strings.TrimSpace(*e.Goal); goal != "" {
 				definition["goal"], _ = json.Marshal(goal)
@@ -516,6 +541,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		ticket["board_row_version"], _ = json.Marshal(e.Version + 1)
 		ticket["board_state_version"], _ = json.Marshal(origin)
 	}
+	delete(base, "goal_reference")
 	base["ticket"], _ = json.Marshal(ticket)
 	after := map[string]any{}
 	if err = json.Unmarshal(base["ticket"], &after); err != nil {
@@ -534,6 +560,11 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		if k == "definition" {
 			prev, _ := before[k].(map[string]any)
 			fields, _ := v.(map[string]any)
+			for _, field := range []string{"goal", "goal_source", "goal_source_key"} {
+				if prev[field] != nil && fields[field] == nil {
+					changed = append(changed, field)
+				}
+			}
 			for field, value := range fields {
 				if !reflect.DeepEqual(value, prev[field]) {
 					changed = append(changed, field)
