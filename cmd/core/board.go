@@ -39,7 +39,7 @@ type boardCard struct {
 	Sessions                               []linkedSession    `db:"-"`
 	ID                                     uuid.UUID
 	Parent                                 *uuid.UUID
-	Key, Title, State, Description         string
+	Key, Title, State, Description, Goal   string
 	Assignee, Priority, Attention, Summary string
 	Criteria, Tags, Evidence               []string
 	Historical, Archived                   bool
@@ -365,6 +365,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  num.ticket_key,
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'description',r.record->'definition'->>'description',''),
+ COALESCE(ed.ticket->'definition'->>'goal',''),
  CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
  WHEN r.record->'assignee'->>'kind'='agent' THEN coalesce(ag.record->>'name','Agent')
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,

@@ -131,6 +131,37 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "status", a.Hub[p], remote.Request{Project: q, Native: native.String()}, 404)
 	})
 
+	t.Run("optional_goal", func(t *testing.T) {
+		id := uuid.New()
+		read := remote.Request{Native: native.String(), Project: p, Ticket: id}
+		edit := remote.Request{Native: read.Native, Project: p, Object: id, Kind: "task"}
+		for _, step := range []struct{ field, want string }{
+			{"", ""}, {`, "Goal":"访问文件"`, "访问文件"}, {"", "访问文件"}, {`, "Goal":"访问共享文件"`, "访问共享文件"}, {`, "Goal":"  "`, ""},
+		} {
+			edit.Task = json.RawMessage(`{"Title":"WebDAV","Tags":[]` + step.field + `}`)
+			edit.Key = uuid.New()
+			send(t, "manage", a.Hub[q], edit, 404)
+			send(t, "manage", a.Hub[p], edit, 200)
+			send(t, "manage", a.Hub[p], edit, 200)
+			current := send(t, "context", a.Hub[p], read, 200)
+			var data struct {
+				Ticket struct{ Definition struct{ Goal string } }
+			}
+			if json.Unmarshal(current.Context, &data) != nil || data.Ticket.Definition.Goal != step.want {
+				t.Fatalf("unexpected goal %q", data.Ticket.Definition.Goal)
+			}
+			if edit.Version > 0 {
+				edit.Key = uuid.New()
+				send(t, "manage", a.Hub[p], edit, 409)
+			}
+			edit.Version = current.Version
+		}
+		history := send(t, "history", a.Hub[p], remote.Request{Native: read.Native, Project: p, Object: id}, 200)
+		if !bytes.Contains(history.Context, []byte("访问共享文件")) {
+			t.Fatal("missing goal history")
+		}
+	})
+
 	t.Run("duplicate_start", func(t *testing.T) {
 		in := start(t, a, p)
 		in.Execution = uuid.Nil
