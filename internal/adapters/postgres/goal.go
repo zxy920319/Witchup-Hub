@@ -52,7 +52,7 @@ func withoutUnrelatedGoals(old, current string) string {
 	}
 	type object map[string]json.RawMessage
 	var a, b object
-	var left, right []object
+	var left, right []json.RawMessage
 	if json.Unmarshal([]byte(old), &a) != nil || json.Unmarshal([]byte(current), &b) != nil ||
 		json.Unmarshal(a["ancestors"], &left) != nil || json.Unmarshal(b["ancestors"], &right) != nil || len(left) != len(right) {
 		return current
@@ -64,8 +64,11 @@ func withoutUnrelatedGoals(old, current string) string {
 		return current
 	}
 	changed := false
-	for i, r := range right {
-		l := left[i]
+	for i := range right {
+		var l, r object
+		if json.Unmarshal(left[i], &l) != nil || json.Unmarshal(right[i], &r) != nil {
+			return current
+		}
 		var id string
 		if json.Unmarshal(r["ticket_id"], &id) != nil || id == ref.ID || string(l["ticket_id"]) != string(r["ticket_id"]) {
 			continue
@@ -77,8 +80,7 @@ func withoutUnrelatedGoals(old, current string) string {
 		delete(x, "goal")
 		delete(y, "goal")
 		if reflect.DeepEqual(x, y) {
-			r["definition"] = l["definition"]
-			r["task_version"] = l["task_version"]
+			right[i] = left[i]
 			changed = true
 		}
 	}
