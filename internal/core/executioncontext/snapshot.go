@@ -57,6 +57,7 @@ type Ticket struct {
 }
 
 type Definition struct {
+	Goal           string      `json:"goal,omitempty"`
 	Description    string      `json:"description"`
 	Scope          []string    `json:"scope"`
 	OutOfScope     []string    `json:"out_of_scope"`

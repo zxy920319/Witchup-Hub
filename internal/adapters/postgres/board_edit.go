@@ -88,6 +88,7 @@ type BoardEdit struct {
 	ID, Project, Request         uuid.UUID
 	Version                      int64
 	Title, Description, Priority string
+	Goal                         *string `json:",omitempty"`
 	Tags                         []string
 	Create                       bool       `json:",omitempty"`
 	Move                         bool       `json:",omitempty"`
@@ -100,11 +101,11 @@ type BoardEdit struct {
 // Parent-only requests must not carry content or lifecycle changes.
 func (e BoardEdit) moveOnly() bool {
 	return e.Move && !e.Create && e.Placement == nil && e.Plan == nil && e.Archived == nil && e.Rank == nil && e.Due == nil &&
-		e.State == "" && e.Title == "" && e.Description == "" && e.Priority == "" && e.Tags == nil
+		e.State == "" && e.Title == "" && e.Goal == nil && e.Description == "" && e.Priority == "" && e.Tags == nil
 }
 
 func (e BoardEdit) archiveOnly() bool {
-	return e.Archived != nil && !e.Create && !e.Move && e.Parent == nil && e.Placement == nil && e.Plan == nil && e.Rank == nil && e.Due == nil && len(e.Reopen) == 0 && e.State == "" && e.Title == "" && e.Description == "" && e.Priority == "" && e.Tags == nil
+	return e.Archived != nil && !e.Create && !e.Move && e.Parent == nil && e.Placement == nil && e.Plan == nil && e.Rank == nil && e.Due == nil && len(e.Reopen) == 0 && e.State == "" && e.Title == "" && e.Goal == nil && e.Description == "" && e.Priority == "" && e.Tags == nil
 }
 func (e BoardEdit) Valid() bool {
 	if e.archiveOnly() {
@@ -115,9 +116,9 @@ func (e BoardEdit) Valid() bool {
 			((e.Parent == nil && len(e.Reopen) == 0) || (e.Parent != nil && *e.Parent != uuid.Nil && *e.Parent != e.ID))
 	}
 	if p := e.Placement; p != nil && (p.Lane != "" || p.SourceLane != "") {
-		return validLane(p.Lane) && validLane(p.SourceLane) && e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 && !e.Create && !e.Move && e.Archived == nil && e.Plan == nil && e.Parent == nil && e.Rank == nil && e.State == "" && e.Due == nil && e.Title == "" && e.Description == "" && e.Priority == "" && len(e.Tags) == 0
+		return validLane(p.Lane) && validLane(p.SourceLane) && e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 && !e.Create && !e.Move && e.Archived == nil && e.Plan == nil && e.Parent == nil && e.Rank == nil && e.State == "" && e.Due == nil && e.Title == "" && e.Goal == nil && e.Description == "" && e.Priority == "" && len(e.Tags) == 0
 	}
-	if e.ID == uuid.Nil || e.Project == uuid.Nil || e.Request == uuid.Nil || e.Version < 1 || strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > 200 || strings.ContainsAny(e.Title, "\x00\n\r") || strings.ContainsRune(e.Description, 0) || e.Tags == nil || len(e.Tags) > 20 {
+	if e.ID == uuid.Nil || e.Project == uuid.Nil || e.Request == uuid.Nil || e.Version < 1 || strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > 200 || strings.ContainsAny(e.Title, "\x00\n\r") || (e.Goal != nil && strings.ContainsRune(*e.Goal, 0)) || strings.ContainsRune(e.Description, 0) || e.Tags == nil || len(e.Tags) > 20 {
 		return false
 	}
 	if e.Rank != nil && (*e.Rank > 1000000 || *e.Rank < -1000000) {
@@ -472,6 +473,13 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	}
 
 	if !e.moveOnly() && !e.archiveOnly() {
+		if e.Goal != nil {
+			if goal := strings.TrimSpace(*e.Goal); goal != "" {
+				definition["goal"], _ = json.Marshal(goal)
+			} else {
+				delete(definition, "goal")
+			}
+		}
 		definition["description"], _ = json.Marshal(e.Description)
 		ticket["definition"], _ = json.Marshal(definition)
 		ticket["title"], _ = json.Marshal(strings.TrimSpace(e.Title))
