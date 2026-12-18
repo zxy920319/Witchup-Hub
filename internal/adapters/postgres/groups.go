@@ -10,6 +10,15 @@ import (
 )
 
 func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery) error {
+	return q.closeGroup(ctx, a, expected, sid, summary, evidence, delivery, false)
+}
+
+// CloseFinishedParent records status only, without certifying a parent PR.
+func (q *Queries) CloseFinishedParent(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string) error {
+	return q.closeGroup(ctx, a, expected, sid, "All subtasks done · status only · "+summary, evidence, nil, true)
+}
+
+func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery, statusOnly bool) error {
 	if strings.TrimSpace(summary) == "" {
 		return ErrInvalidCommand
 	}
@@ -55,7 +64,11 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expect
 	if ticket.Archived || ticket.Hidden {
 		return pgx.ErrNoRows
 	}
-	if ticket.Type == "code" && ticket.Gate == "merged" {
+	if statusOnly {
+		if delivery != nil {
+			return ErrInvalidCommand
+		}
+	} else if ticket.Type == "code" && ticket.Gate == "merged" {
 		if delivery == nil || delivery.Repository <= 0 || delivery.BindingRevision == 0 || delivery.Snapshot != expected.SnapshotID.String() || delivery.Result == "" || len(delivery.Merges) == 0 {
 			return ErrInvalidCommand
 		}
@@ -70,11 +83,24 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expect
 		return ErrInvalidCommand
 	}
 	for _, ac := range ticket.Definition.Acceptance {
-		if ac.Required && (strings.TrimSpace(evidence[ac.ID]) == "" || delivery != nil && ac.Verification == "human") {
+		if !statusOnly && ac.Required && (strings.TrimSpace(evidence[ac.ID]) == "" || delivery != nil && ac.Verification == "human") {
 			return pgx.ErrNoRows
 		}
 	}
-	rows, err := q.db.Query(ctx, parentResults, a.WorkspaceID, a.ProjectID, a.ID)
+	query := parentResults
+	if statusOnly {
+		// Lock the complete subtree in a stable order. Manual completion is a
+		// valid status, but never manufacture an execution or a merge proof.
+		query = BoardView + `, descendants AS (
+   WITH RECURSIVE tree(id) AS (
+    SELECT ticket_id FROM board_links WHERE parent_ticket_id=$3
+    UNION SELECT l.ticket_id FROM board_links l JOIN tree d ON d.id=l.parent_ticket_id
+   ) SELECT id FROM tree)
+  SELECT t.id::text,CASE WHEN t.state='done' AND t.id<>$3 THEN 'done:v'||t.row_version ELSE '' END
+  FROM descendants d JOIN ticket_work t ON t.id=d.id
+  WHERE t.workspace_id=$1 AND t.project_id=$2 ORDER BY t.id FOR UPDATE OF t`
+	}
+	rows, err := q.db.Query(ctx, query, a.WorkspaceID, a.ProjectID, a.ID)
 	if err != nil {
 		return err
 	}
@@ -87,6 +113,9 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expect
 		}
 		if result == "" {
 			rows.Close()
+			if statusOnly {
+				return DeliveryGap("all subtasks must be done")
+			}
 			return pgx.ErrNoRows
 		}
 		children[id] = result

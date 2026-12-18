@@ -87,6 +87,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
+		case "force_close_preview", "force_close":
+			scope = authority.ProjectManage
 		case "delivery":
 			scope = authority.ExecutionReport
 		case "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
@@ -467,6 +469,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	if action == "manage" && (in.Kind == "task" || in.Kind == "discussion_task") {
 		cmd.Operation += "/task/" + in.Object.String()
 	}
+	if action == "manage" && (in.Kind == "force_close_preview" || in.Kind == "force_close") {
+		cmd.Operation += "/" + in.Kind + "/" + in.Object.String()
+	}
 	var check deliveryCheck
 	apply := func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		if action != "manage" {
@@ -478,6 +483,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return db.Reply{}, nil, err
 		}
 		if action == "manage" {
+			if in.Kind == "force_close_preview" || in.Kind == "force_close" {
+				extra := op
+				extra.Scope = authority.ExecutionComplete
+				if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), extra, id.Grant, in.Project, sid); err != nil {
+					return db.Reply{}, nil, err
+				}
+				return q.ChatClose(ctx, cmd, in)
+			}
 			if in.Kind == "delivery" {
 				var change fulfillment.Change
 				if json.Unmarshal(in.Task, &change) != nil {
@@ -541,6 +554,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			out.State = state
 			out.Version++
 			out.Snapshot = nil
+			body, err := json.Marshal(out)
+			return db.Reply{Status: 200, Body: body}, nil, err
+		}
+		if action == "complete" && in.Kind == "close_parent" {
+			if in.Execution != uuid.Nil || len(in.Merges) != 0 || requirements.Leaf || requirements.Ready == nil || !*requirements.Ready || len(in.Summary) > 2048 {
+				return db.Reply{}, nil, db.ErrInvalidCommand
+			}
+			if err = q.CloseFinishedParent(ctx, target, current, sid, in.Summary, in.Evidence); err != nil {
+				return db.Reply{}, nil, err
+			}
+			out.Version++
+			out.Context = json.RawMessage(`{"kind":"close_parent","verified":false}`)
+			out.State = "done"
 			body, err := json.Marshal(out)
 			return db.Reply{Status: 200, Body: body}, nil, err
 		}
