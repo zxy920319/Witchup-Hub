@@ -96,6 +96,25 @@ these strings to complete.evidence alongside AC entries, for leaves and groups:
 goal.status = achieved, goal.result = observed outcome, goal.evidence = concrete
 check and result, goal.gaps = remaining limitations or none. Preserve human gates.
 
+Two explicit status changes are available on supported Hubs. Read current history
+and context first. Neither operation verifies a PR, deployment or human acceptance.
+
+- When every descendant is done, a parent can close with complete kind=close_parent,
+  ticket_id, snapshot_id, row_version, request_id and a summary. Omit execution_id
+  and merges. Include goal evidence as above when applicable. Use ordinary complete
+  for verified delivery. Never treat a cancelled or unfinished child as done.
+- Only if the owner explicitly authorizes forced closure of this exact ticket in
+  the current chat, use manage kind=force_close_preview with object_id, row_version
+  and a fresh request_id. Requires project:manage and execution:complete. Check
+  ticket_key, warnings and scope. No implicit cascade or external process stop.
+  Then manage kind=force_close with the same object_id and row_version, fresh
+  request_id, source=context.preview, summary containing the minimal authorization
+  statement and task={"ticket_key":"EXACT-KEY","owner_authorized":true}.
+  Never self-authorize or infer permission from a normal completion request.
+  The preview binds the agent session and expires in 15 minutes. Review changed
+  risks before retrying. Reconcile uncertain delivery with the original request.
+  Check context and history with object_id for chat_closures or parent_closures.
+
 Before completion reread context and verify actual evidence, tests and gaps.
 Distinguish acceptance, merge and deployment. During outages preserve factual
 progress and reconcile before retrying. Never claim new work offline.

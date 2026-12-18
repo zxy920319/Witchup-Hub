@@ -348,7 +348,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  ARRAY(SELECT json_array_elements_text(coalesce(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json,'[]'::json))),
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
  SELECT num.ticket_key||' · '||line FROM (
- SELECT at,concat_ws(' · ',at,'Owner',previous_state,state,nullif(note,'')) AS line FROM owner_board_moves WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
+ SELECT at,concat_ws(' · ',at,CASE WHEN session_actor.role='owner' THEN 'Owner' ELSE 'Agent · chat' END,previous_state,state,nullif(note,'')) AS line FROM owner_board_moves om JOIN actors session_actor ON session_actor.workspace_id=om.workspace_id AND session_actor.id=om.actor_id WHERE om.workspace_id=w.workspace_id AND om.project_id=w.project_id AND om.ticket_id=w.id
  UNION ALL SELECT recorded_at,concat_ws(' · ',recorded_at,source,previous_state,'in_progress',reason,(SELECT ticket_key FROM ticket_numbers WHERE project_id=w.project_id AND ticket_id=descendant_id))
  FROM parent_backfills WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id
  UNION ALL SELECT recorded_at AS at,concat_ws(' · ',recorded_at,kind,session_id,reason,nullif(previous_target,''),target,recipient,acknowledged) AS line FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id

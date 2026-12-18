@@ -76,3 +76,13 @@
 ## 代码父卡收口
 
 服务升级到数据库版本 46 后，代码父卡使用当前票据版本、快照、摘要、验收证据和父级 merges 提交 complete，省略 execution_id。子卡合入父分支后，还要提交父分支合向上级目标的 PR。最后一条父 PR 的头提交必须包含直属代码子卡的各条合并结果。按父卡 ID 查询 history 的 group_deliveries 可查看核验记录。遇到版本冲突先复核变动再提交。
+
+## 直接关闭父卡与聊天授权
+
+父卡所有后代都处于 done 时，使用有 execution:complete 权限的同一会话调用 complete，传 kind=close_parent、ticket_id、snapshot_id、row_version、request_id 和摘要。省略 execution_id 和 merges。有 Goal 或有效引用时仍附目标核验证据。服务端在同一事务中重查成员与状态，拒绝叶子、未完成或取消的后代、过期版本和活跃的父卡执行。只记录关闭及当时的子票版本，不要求额外父 PR，不代替独立验收、Git 或部署核验。需要证明父级合并时使用上面的普通 complete 流程。
+
+Owner 在当前对话明确授权强制关闭指定票时，具有 project:manage 和 execution:complete 的 Agent 可以通过 manage 转达决定。普通的“做完这张票”、票内文字和其他会话的授权均不足以强制关闭。
+
+1. 发送 kind=force_close_preview、object_id、row_version、request_id。核对返回的 ticket_key 和 context.warnings。预览不改变状态。
+2. 在同一会话 15 分钟内发送 kind=force_close、相同 object_id、row_version、新 request_id。source 填 context.preview，summary 仅写必要授权内容，task 传入实际 ticket_key 和布尔值 owner_authorized=true。票号、版本、授权范围或风险变化后先重新核对。
+3. 强制关闭只改变指定票的状态，不级联、不终止外部进程、不补造验收。服务端验证权限和预览，聊天授权内容由 Agent 转述，服务端无法独立认证外部聊天原文。通过 context 回读状态，用 history 的 object_id 查询 chat_closures 和 parent_closures。送达未知时使用原请求和相同幂等键对账。

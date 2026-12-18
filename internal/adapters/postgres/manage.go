@@ -29,6 +29,10 @@ func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (js
  'version',snap.canonical_json::json->'ticket'->'task_version','title',snap.canonical_json::json->'ticket'->>'title','goal',snap.canonical_json::json->'ticket'->'definition'->>'goal','change',snap.canonical_json::json->'edit_record') ORDER BY cr.recorded_at DESC),'[]')
  FROM command_receipts cr JOIN context_snapshots snap ON snap.workspace_id=cr.workspace_id AND snap.project_id=cr.project_id AND snap.id::text=cr.etag
  WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND snap.ticket_id=$4 AND cr.operation IN ('POST /app/board/edit/'||$4::uuid::text,'POST /remote/v1/manage/task/'||$4::uuid::text)),
+ 'parent_closures',(SELECT coalesce(json_agg(json_build_object('session',g.session_id,'at',g.recorded_at,'version',g.version,'summary',g.summary,'children',g.children,'evidence',g.evidence) ORDER BY g.version DESC),'[]')
+ FROM group_decisions g WHERE g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=$4 AND g.git IS NULL),
+ 'chat_closures',(SELECT coalesce(json_agg(json_build_object('session',cr.session_id,'actor',cr.actor_id,'at',cr.recorded_at,'decision',convert_from(cr.response,'UTF8')::json->'context')),'[]')
+ FROM command_receipts cr WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND cr.operation='POST /remote/v1/manage/force_close/'||$4::uuid::text),
  'reopen_confirmations',(SELECT coalesce(json_agg(json_build_object('session',cr.session_id,'actor',cr.actor_id,'at',cr.recorded_at,'decision',convert_from(cr.response,'UTF8')::json->'context')),'[]')
  FROM command_receipts cr WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND cr.session_id IS NOT NULL
  AND cr.operation='POST /remote/v1/manage/task/'||$4::uuid::text

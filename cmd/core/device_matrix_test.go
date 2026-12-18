@@ -49,11 +49,11 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(err)
 	}
 	native := uuid.New()
-	connect := func() db.DeviceBundle {
+	connect := func(extra ...authority.Scope) db.DeviceBundle {
 		var raw [32]byte
 		rand.Read(raw[:])
 		hash := sha256.Sum256(raw[:])
-		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", Projects: []uuid.UUID{p, q}, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}}))
+		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", Projects: []uuid.UUID{p, q}, Scopes: append([]authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, extra...)}))
 		bundle, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), native, "/work", "main")
 		must(err)
 		return bundle
@@ -165,6 +165,110 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		check(true, "Share files")
 		write(mid, read(mid).Version, map[string]any{"Move": true, "Parent": nil})
 		check(false, "")
+	})
+	t.Run("chat_and_parent_closure", func(t *testing.T) {
+		manager := connect(authority.ProjectManage)
+		token := manager.Hub[p]
+		thread := native.String()
+		add := func(parent *uuid.UUID) uuid.UUID {
+			id := uuid.New()
+			data, _ := json.Marshal(db.BoardEdit{Title: "Group fixture", Tags: []string{}, Move: parent != nil, Parent: parent, Plan: &db.BoardPlan{Type: "code", Criteria: []string{"Independent verification"}}})
+			send(t, "manage", token, remote.Request{Native: thread, Project: p, Object: id, Kind: "task", Task: data, Key: uuid.New()}, 200)
+			return id
+		}
+		parent := add(nil)
+		child := add(&parent)
+		grandchild := add(&child)
+		current := func(id uuid.UUID) remote.Response {
+			return send(t, "context", token, remote.Request{Native: thread, Project: p, Ticket: id}, 200)
+		}
+		group := func() remote.Request {
+			r := current(parent)
+			return remote.Request{Native: thread, Project: p, Ticket: parent, Version: r.Version, Key: uuid.New(), Snapshot: *r.Snapshot, Kind: "close_parent"}
+		}
+		stale := group()
+		send(t, "complete", token, stale, 422)
+		r := current(child)
+		preview := remote.Request{Native: thread, Project: p, Object: child, Kind: "force_close_preview", Key: uuid.New(), Version: r.Version}
+		send(t, "manage", a.Hub[p], preview, 403)
+		result := send(t, "manage", token, preview, 200)
+		if result.State == "done" || !bytes.Contains(result.Context, []byte("verified")) {
+			t.Fatal("preview mutated state")
+		}
+		force := preview
+		force.Kind = "force_close"
+		force.Source = preview.Key.String()
+		force.Key = uuid.New()
+		send(t, "manage", token, force, 400)
+		force.Summary = "Owner explicitly authorized forced closure of this ticket"
+		force.Key = uuid.New()
+		send(t, "manage", token, force, 400)
+		force.Task, _ = json.Marshal(map[string]any{"owner_authorized": true, "ticket_key": result.TicketKey})
+		force.Key = uuid.New()
+		other := force
+		other.Native = uuid.NewString()
+		send(t, "manage", token, other, 409)
+		wrong := force
+		wrong.Object = parent
+		wrong.Key = uuid.New()
+		send(t, "manage", token, wrong, 400)
+		staleForce := force
+		staleForce.Version++
+		staleForce.Key = uuid.New()
+		send(t, "manage", token, staleForce, 409)
+		leaf := group()
+		leaf.Ticket = grandchild
+		g := current(grandchild)
+		leaf.Snapshot = *g.Snapshot
+		leaf.Version = g.Version
+		send(t, "complete", token, leaf, 400)
+		for range 2 {
+			if send(t, "manage", token, force, 200).State != "done" {
+				t.Fatal("not closed")
+			}
+		}
+		history := send(t, "history", token, remote.Request{Native: thread, Project: p, Object: child}, 200)
+		if current(grandchild).State == "done" {
+			t.Fatal("forced close cascaded")
+		}
+		send(t, "complete", token, group(), 422)
+		grand := current(grandchild)
+		preview.Object = grandchild
+		preview.Version = grand.Version
+		preview.Key = uuid.New()
+		grandPreview := send(t, "manage", token, preview, 200)
+		grant := preview
+		grant.Kind = "force_close"
+		grant.Key = uuid.New()
+		grant.Source = preview.Key.String()
+		grant.Summary = "Explicit authorization for the grandchild"
+		grant.Task, _ = json.Marshal(map[string]any{"owner_authorized": true, "ticket_key": grandPreview.TicketKey})
+		send(t, "manage", token, grant, 200)
+		if bytes.Count(history.Context, []byte(force.Summary)) != 1 {
+			t.Fatal("missing or duplicate authorization")
+		}
+		stale.Key = uuid.New()
+		if current(parent).State == "done" {
+			t.Fatal("implicit cascade")
+		}
+		if stale.Snapshot != *current(parent).Snapshot {
+			send(t, "complete", token, stale, 409)
+		}
+		closeReq := group()
+		for range 2 {
+			if send(t, "complete", token, closeReq, 200).State != "done" {
+				t.Fatal("parent not closed")
+			}
+		}
+		receipt := send(t, "history", token, remote.Request{Native: thread, Project: p, Object: parent}, 200)
+		if !bytes.Contains(receipt.Context, []byte("done:v")) {
+			t.Fatal("missing descendant versions")
+		}
+		var count int
+		must(pool.QueryRow(ctx, "SELECT count(*) FROM group_decisions WHERE ticket_id=$1 AND git IS NULL", parent).Scan(&count))
+		if count != 1 {
+			t.Fatal("expected one status-only decision")
+		}
 	})
 	t.Run("optional_goal", func(t *testing.T) {
 		id := uuid.New()
