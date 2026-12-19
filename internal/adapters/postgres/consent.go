@@ -41,25 +41,31 @@ func (g Grants) ApproveDevice(ctx context.Context, owner uuid.UUID, c Consent) e
 	if !c.Expires.After(time.Now()) {
 		return ErrGrant
 	}
-	seen := map[authority.Scope]bool{}
-	for _, scope := range c.Scopes {
-		switch scope {
-		case authority.Read, authority.Claim, authority.PlanWrite, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.VaultManage, authority.CalendarRead, authority.CalendarWrite, authority.SpecPublish, authority.InstructionPublish, authority.ProjectManage, authority.ReviewWrite:
-		default:
-			return ErrGrant
-		}
-		if seen[scope] {
-			return ErrGrant
-		}
-		seen[scope] = true
-	}
-	if !seen[authority.Read] {
+	if !validSelection(c.Scopes) {
 		return ErrGrant
 	}
 	data, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
+	return g.storeApproval(ctx, owner, c, data)
+}
+func validSelection(scopes []authority.Scope) bool {
+	seen := map[authority.Scope]bool{}
+	for _, scope := range scopes {
+		switch scope {
+		case authority.Read, authority.Claim, authority.PlanWrite, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.VaultManage, authority.CalendarRead, authority.CalendarWrite, authority.SpecPublish, authority.InstructionPublish, authority.ProjectManage, authority.ReviewWrite:
+		default:
+			return false
+		}
+		if seen[scope] {
+			return false
+		}
+		seen[scope] = true
+	}
+	return seen[authority.Read]
+}
+func (g Grants) storeApproval(ctx context.Context, owner uuid.UUID, c Consent, data []byte) error {
 	return g.ownerChange(ctx, owner, func(tx pgx.Tx) error {
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT count(*)=$3 FROM projects WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND NOT archived`, g.Workspace, c.Projects, len(c.Projects)).Scan(&ok); err != nil || !ok {
@@ -181,14 +187,18 @@ func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, 
 	return out, nil
 }
 
-const consentForDevice = ` FROM consent_projects c JOIN agent_grants g ON (g.workspace_id,g.id,g.project_id)=(c.workspace_id,c.grant_id,c.project_id)
+const consentJoins = ` FROM consent_projects c JOIN agent_grants g ON (g.workspace_id,g.id,g.project_id)=(c.workspace_id,c.grant_id,c.project_id)
  JOIN execution_devices d ON (d.workspace_id,d.id)=(c.workspace_id,c.device)
  JOIN projects p ON (p.workspace_id,p.id)=(c.workspace_id,c.project_id)
  JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id,s.device_id)=(g.workspace_id,g.project_id,g.session_id,c.device)
  JOIN actors a ON a.workspace_id=s.workspace_id AND a.id=s.actor_id
- WHERE c.workspace_id=$1 AND c.device=$2 AND NOT a.disabled AND NOT p.archived AND d.revoked_at IS NULL AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`
+`
+const deviceFilter = ` WHERE c.workspace_id=$1 AND c.device=$2 AND NOT a.disabled AND NOT p.archived AND d.revoked_at IS NULL AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`
 
-const liveConsent = consentForDevice + " AND c.project_id=$3"
+const consentForDevice = consentJoins + deviceFilter
+const liveFilter = deviceFilter + " AND c.project_id=$3"
+
+const liveConsent = consentJoins + liveFilter
 
 func (g Grants) CheckMemory(ctx context.Context, d, p uuid.UUID, token string) error {
 	h := sha256.Sum256([]byte(token))

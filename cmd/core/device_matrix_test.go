@@ -135,6 +135,63 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "status", a.Hub[p], remote.Request{Project: q, Native: native.String()}, 404)
 	})
 
+	t.Run("edit_and_merge_while_running", func(t *testing.T) {
+		primary, old := connect(), connect()
+		work := start(t, old, p)
+		before := status(t, old, p, native.String())
+		settings, e := grants.Settings(ctx)
+		must(e)
+		edit := db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Merge: []uuid.UUID{old.Device}, Label: "Workstation"}
+		must(grants.EditAccess(ctx, owner, edit))
+		if grants.EditAccess(ctx, owner, edit) == nil {
+			t.Fatal("stale edit")
+		}
+		after := status(t, old, p, native.String())
+		if before.Session != after.Session || before.Device != after.Device {
+			t.Fatal("identity changed")
+		}
+		send(t, "report", old.Hub[p], work, 200)
+		settings, e = grants.Settings(ctx)
+		must(e)
+		var anchor uuid.UUID
+		for _, grant := range settings.Grants {
+			if grant.Session == status(t, primary, p, native.String()).Session {
+				anchor = grant.ID
+			}
+		}
+		if anchor == uuid.Nil {
+			t.Fatal("missing anchor")
+		}
+		third := uuid.New()
+		_, e = db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: third, ProjectKey: "THREE", Name: "Third", DefaultTicketType: "general"})
+		must(e)
+		delta := db.AccessChange{Device: primary.Device, Project: third, Anchor: anchor, Memory: true, Scopes: []authority.Scope{authority.Read}, Expires: time.Now().UTC().Truncate(time.Second).Add(time.Hour)}
+		must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Changes: []db.AccessChange{delta}}))
+		if _, e := grants.SyncAccess(ctx, old.Hub[p], primary.Device, p); e == nil {
+			t.Fatal("alias crossed device")
+		}
+		added, e := grants.SyncAccess(ctx, primary.Hub[p], primary.Device, p)
+		must(e)
+		if added.Device != primary.Device || len(added.Hub) != 1 {
+			t.Fatal("sync")
+		}
+		status(t, added, third, native.String())
+		must(grants.CheckMemory(ctx, primary.Device, third, added.Memory[third]))
+		settings, e = grants.Settings(ctx)
+		must(e)
+		delta.Grant = anchor
+		delta.Project = p
+		delta.Memory = false
+		must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Changes: []db.AccessChange{delta}}))
+		if bytes.Contains(status(t, primary, p, native.String()).Context, []byte("execution:start")) {
+			t.Fatal("scope retained")
+		}
+		settings, e = grants.Settings(ctx)
+		must(e)
+		delta.Remove = true
+		must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Changes: []db.AccessChange{delta}}))
+		status(t, old, p, native.String())
+	})
 	t.Run("goal_lineage", func(t *testing.T) {
 		root, mid, leaf := uuid.New(), uuid.New(), uuid.New()
 		read := func(id uuid.UUID) remote.Response {

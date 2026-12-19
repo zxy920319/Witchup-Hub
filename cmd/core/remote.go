@@ -26,7 +26,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
-	if action == "connect" || action == "memory-check" {
+	if action == "sync-access" || action == "connect" || action == "memory-check" {
 		var input struct {
 			Native, Device, Project uuid.UUID
 			Path, Branch            string
@@ -38,6 +38,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		g := db.Grants{Owners: s.store, Keys: s.keys}
 		token := strings.TrimPrefix(raw, "Bearer ")
+		if action == "sync-access" {
+			b, err := g.SyncAccess(r.Context(), token, input.Device, input.Project)
+			if err != nil {
+				w.WriteHeader(403)
+				return
+			}
+			vaultJSON(w, b)
+			return
+		}
 		if action == "memory-check" {
 			if err := g.CheckMemory(r.Context(), input.Device, input.Project, token); err != nil {
 				w.WriteHeader(403)
@@ -340,13 +349,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "status" {
-		var unified, memory bool
-		err = s.store.Pool.QueryRow(ctx, `SELECT count(*)>0,count(memory_hash)>0 FROM consent_projects WHERE workspace_id=$1 AND project_id=$2 AND grant_id=$3`, workspace, in.Project, id.Grant).Scan(&unified, &memory)
+		var unified, memory, pending bool
+		var manager uuid.UUID
+		err = s.store.Pool.QueryRow(ctx, `SELECT c.grant_id IS NOT NULL,c.memory_hash IS NOT NULL,coalesce(d.managed_by,d.id),EXISTS(SELECT FROM agent_access_pending a WHERE a.workspace_id=$1 AND a.anchor=$3 AND a.expires>now()) FROM execution_devices d LEFT JOIN consent_projects c ON c.workspace_id=d.workspace_id AND c.device=d.id AND c.project_id=$2 AND c.grant_id=$3 WHERE d.workspace_id=$1 AND d.id=$4`, workspace, in.Project, id.Grant, out.Device).Scan(&unified, &memory, &manager, &pending)
 		if err != nil {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
+		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "managed_by": manager, "access_pending": pending, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}

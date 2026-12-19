@@ -69,6 +69,8 @@ type ProjectOption struct {
 	Key  string    `json:"key"`
 }
 type DeviceOption struct {
+	Manager  uuid.UUID `json:"manager"`
+	Unified  bool      `json:"unified"`
 	Ended    bool      `json:"ended"`
 	ID       uuid.UUID `json:"id"`
 	Session  uuid.UUID `json:"session_id"`
@@ -90,10 +92,13 @@ type GrantOption struct {
 	Expires time.Time `json:"expires_at"`
 }
 type DeviceSettings struct {
-	Projects []ProjectOption `json:"projects"`
-	Devices  []DeviceOption  `json:"devices"`
-	Grants   []GrantOption   `json:"grants"`
-	CanIssue bool            `json:"can_issue"`
+	Revision int64            `json:"revision"`
+	Pending  []AccessChange   `json:"pending"`
+	Activity []AccessActivity `json:"activity"`
+	Projects []ProjectOption  `json:"projects"`
+	Devices  []DeviceOption   `json:"devices"`
+	Grants   []GrantOption    `json:"grants"`
+	CanIssue bool             `json:"can_issue"`
 }
 
 func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
@@ -108,7 +113,7 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT s.ended_at IS NOT NULL,d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
+		rows, err = tx.Query(ctx, `SELECT coalesce(d.managed_by,d.id),EXISTS(SELECT FROM device_consents dc WHERE dc.workspace_id=d.workspace_id AND dc.device=d.id),s.ended_at IS NOT NULL,d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
  FROM collaboration_sessions s JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
  JOIN agent_instances i ON (i.workspace_id,i.device_id,i.id)=(s.workspace_id,s.device_id,s.profile_id)
  JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.device_id,b.id)=(s.workspace_id,s.project_id,s.device_id,s.binding_id)
@@ -131,7 +136,10 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 			return err
 		}
 		out.Grants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[GrantOption])
-		return err
+		if err != nil {
+			return err
+		}
+		return g.accessDetails(ctx, tx, &out)
 	})
 	return out, err
 }

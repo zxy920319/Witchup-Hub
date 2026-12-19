@@ -516,6 +516,34 @@ retrying. Revoking a grant leaves other tokens intact. Revoking the device
 invalidates all its sessions for remote access. Sign-out affects browser access
 separately. Refresh to see changes from another browser.
 
+### Editing access on a trusted device (migration 00068)
+
+The owner settings drawer groups registrations by manager. Merging does not
+rewrite actors, sessions, task ownership, product credentials or expiry.
+A grouped device keeps its own credentials and can still be selected explicitly
+for work in progress. Never infer identity from a machine label.
+
+- GET /owner/devices includes revision, manager, pending selections and recent
+  activity. Only the authenticated owner may POST /owner/agent-access with the
+  same Origin and CSRF controls. Send Device and Revision plus a Label, a Merge
+  array of source IDs, RevokeDevice, or Changes. Refresh after any conflict.
+- Each change names Device, Project and either an existing Grant or a live
+  unified Anchor on that device for delivery of a new project. Send Scopes,
+  Memory and Expires, or Remove for revocation, or Cancel for a pending
+  delivery. A save is transactional. Only live grants can be edited. Newly
+  created projects are opt-in. The device-wide revoke in the drawer covers
+  all grouped registrations. The original single-ID revoke API remains scoped
+  to its named registration.
+- New secrets are delivered once, within 24 hours, only to the selected
+  credential via POST /remote/v1/sync-access. The Windows CLI checks pending
+  approvals on projects --access and stores deltas under DPAPI. The matching
+  --project prefix with sync-access can also trigger pickup. After an interrupted
+  exchange, compare the activity ledger and local project discovery before
+  reissuing any missing grant. Never re-pair the whole device for a missing slot.
+- Upgrading retains existing registrations. The down migration refuses to lose
+  events or pending grants. Roll the binary back with the additive schema in
+  place, preserving the audit trail.
+
 - GET /owner/devices requires the owner cookie. It lists current projects,
   live device sessions, unexpired grant metadata and can_issue in one read
   snapshot. It never returns token verifiers, owner credentials or grant secrets.

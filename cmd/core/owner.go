@@ -304,7 +304,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.login(w, r)
 		return
 	case "POST /owner/assistant", "POST /owner/consent":
-	case "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
+	case "POST /owner/agent-access", "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		if !(s.app != nil && (messengerRoute(r) || (r.Method == "GET" && r.URL.Path == messengerPath+"stream"))) && !appRead && !appWrite && !boardRead && !boardWrite {
 			w.WriteHeader(404)
@@ -451,7 +451,14 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *ownerServer) changeGrant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	var err error
-	if r.URL.Path == "/owner/consent" {
+	if r.URL.Path == "/owner/agent-access" {
+		var input db.AccessEdit
+		if !readLimited(w, r, &input, 256<<10) {
+			w.WriteHeader(400)
+			return
+		}
+		err = g.EditAccess(r.Context(), owner, input)
+	} else if r.URL.Path == "/owner/consent" {
 		var input db.Consent
 		if !readBody(w, r, &input) {
 			w.WriteHeader(400)

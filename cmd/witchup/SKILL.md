@@ -20,6 +20,10 @@ For an existing default profile use `witchup status`. Verify project_id,
 device_id, unified_device, expiry, project_scopes and workspace_scopes.
 Resolve ambiguous targets before writes. Do not silently switch profiles.
 
+On updated Hubs, projects --access picks up owner-approved additions on the
+existing device and groups duplicate routes by managed_by. Preserve the
+original device and project prefix of any existing execution. Use sync-access
+on the selected project only for an explicitly approved pending delivery.
 Reuse valid device consent across chats. Check each project and product
 separately. Stop on denial, expiry or revocation. Only for requested onboarding
 run `witchup connect https://<hub-host> <branch>` in the checkout. The owner

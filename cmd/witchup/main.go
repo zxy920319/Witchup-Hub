@@ -257,6 +257,13 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 				return invalid
 			}
 		}
+		if args[0] == "sync-access" && len(args) == 1 {
+			hub, err := threadProfile(slot, native)
+			if err != nil || hub.Project != id {
+				return invalid
+			}
+			return hub.syncAccess(dir, device, stdout)
+		}
 		if args[0] == "memory" {
 			if len(args) != 2 {
 				return invalid

@@ -101,6 +101,7 @@ export function WorkspacePanel({
   csrf: string;
   close: () => void;
 }) {
+  const [grantAfterCreate, setGrantAfterCreate] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
   const [projects, list] = useState<Project[]>([]),
     [p, select] = useState<Project>(),
@@ -319,6 +320,11 @@ export function WorkspacePanel({
         return;
       }
       if (!res.ok) throw Error();
+      if (!p.row_version && grantAfterCreate) {
+        closePanel();
+        window.location.assign("/owner/#grant=" + p.id);
+        return;
+      }
       if (!p.row_version && created) {closePanel();created(p.id);return;}
       await load(p.id, d?.id);
     } catch {
@@ -686,6 +692,13 @@ export function WorkspacePanel({
                   <option value="code">{t("Code", "代码")}</option>
                 </select>
               </label>
+              {!p.row_version && (
+                <label>
+                  <input type="checkbox" checked={grantAfterCreate}
+                    onChange={event => setGrantAfterCreate(event.target.checked)} />
+                  {t("Choose an agent and permissions after creation", "创建后选择 Agent 并授权")}
+                </label>
+              )}
               <button
                 className="primary"
                 disabled={
