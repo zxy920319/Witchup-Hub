@@ -10,12 +10,12 @@ import (
 // Delivery is locked per execution by the storage adapter. Only the original
 // proposal grant may deliver a job. Newer grants can acknowledge evidence only.
 type Delivery struct {
-	Current           *Grant
-	Original          *Request
-	AgentGrant        uuid.UUID
-	Withdrawn, Cancel bool
-	History           []Evidence
-	Challenges        []ID
+	Current                     *Grant
+	Original                    *Request
+	AgentGrant                  uuid.UUID
+	Withdrawn, Cancel, Declined bool
+	History                     []Evidence
+	Challenges                  []ID
 }
 type Evidence struct {
 	Seq   int64
@@ -32,6 +32,10 @@ func (d *Delivery) status(now int64) Status {
 	if d.Original != nil {
 		s.Phase = "dispatched"
 	}
+	if d.Declined {
+		s.Phase = "declined"
+		s.Available = false
+	}
 	if n := len(d.History); n > 0 {
 		last := d.History[n-1]
 		s.Phase = last.Event
@@ -43,6 +47,12 @@ func (d *Delivery) status(now int64) Status {
 func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, until int64) (any, error) {
 	s := d.status(now)
 	if now >= until || !p.Valid() {
+		return nil, Denied
+	}
+	if d.Declined && op != "status" {
+		if op == "decline" && equalGrant(body.(*Grant), d.Current) {
+			return s, nil
+		}
 		return nil, Denied
 	}
 	switch op {
@@ -92,6 +102,13 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 			d.AgentGrant = agent
 			d.Original = &Request{*d.Current, p.Request, p.Approval, p.Worktree, p.Baseline, p.Input}
 		}
+		return d.status(now), nil
+	case "decline":
+		if !s.Available || d.Cancel || d.Original == nil || d.Original.Grant.Epoch != s.Epoch || len(d.History) != 0 || !equalGrant(body.(*Grant), d.Current) {
+			return nil, Denied
+		}
+		d.Declined = true
+		d.Withdrawn = true
 		return d.status(now), nil
 	case "poll", "withdraw":
 		if !s.Available || !equalGrant(body.(*Grant), d.Current) {
@@ -164,7 +181,7 @@ func Parse(op string, data []byte) (Target, any, error) {
 		dst = new(Pair)
 	case "offer":
 		dst = new(Offer)
-	case "withdraw", "poll":
+	case "withdraw", "poll", "decline":
 		dst = new(Grant)
 	case "dispatch":
 		dst = new(Plan)

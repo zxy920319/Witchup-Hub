@@ -108,8 +108,24 @@ func TestRemoteFixture(t *testing.T) {
  LATERAL (SELECT rpad(n::text,1048576,'x') b) payload`, w, p, doc)
 	must(err)
 	// Commit the first report but drop its response before the CLI sees it.
-	var dropped, ideaDropped atomic.Bool
+	var dropped, ideaDropped, offline, launched, lostPoll, lostWithdraw atomic.Bool
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if offline.Load() {
+			if launched.Load() && ((strings.HasSuffix(r.URL.Path, "/desktop/poll") && lostPoll.CompareAndSwap(false, true)) || (strings.HasSuffix(r.URL.Path, "/desktop/withdraw") && lostWithdraw.CompareAndSwap(false, true))) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/desktop/receipt") {
+				raw, e := io.ReadAll(io.LimitReader(r.Body, 8193))
+				if e != nil {
+					panic(http.ErrAbortHandler)
+				}
+				r.Body = io.NopCloser(bytes.NewReader(raw))
+				if bytes.Contains(raw, []byte(`"event":"launch"`)) {
+					launched.Store(true)
+				}
+			}
+		}
 		if strings.HasSuffix(r.URL.Path, "/manage") && !ideaDropped.Load() {
 			payload, e := io.ReadAll(r.Body)
 			if e != nil {
@@ -146,7 +162,31 @@ func TestRemoteFixture(t *testing.T) {
 	if !scanner.Scan() {
 		t.Fatal("expected launch session")
 	}
-	if scanner.Text() == "desktop" {
+	if scanner.Text() == "dsh" {
+		// Missing report scope must yield HTTP 403, not the legacy lost-ACK injection.
+		dropped.Store(true)
+		label := "session-" + uuid.NewString()
+		sid, _ := registerProviderSession(t, ctx, q, w, p, "dsh:"+label, "/opt/local-dsh", "dsh")
+		gid, key, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart}, Expires: time.Now().Add(10 * time.Minute)})
+		must(err)
+		wrong, _ := registerBoundSession(t, ctx, q, w, p, "dsh:"+label, "/opt/wrong-provider")
+		_, other, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: wrong, Project: p, Scopes: []authority.Scope{authority.Read}, Expires: time.Now().Add(10 * time.Minute)})
+		must(err)
+		must(json.NewEncoder(os.Stdout).Encode(map[string]any{"label": label, "key": key, "other": other, "session": sid}))
+		if !scanner.Scan() || scanner.Text() != "revoke-dsh" {
+			t.Fatal("missing DSH revoke")
+		}
+		must(grants.RevokeGrant(ctx, uuid.MustParse(owner.SessionID), gid))
+		fmt.Println("revoked")
+		if !scanner.Scan() || scanner.Text() != "done" {
+			t.Fatal("missing DSH finish")
+		}
+		return
+	}
+	if scanner.Text() == "desktop-offline" {
+		offline.Store(true)
+	}
+	if scanner.Text() == "desktop" || offline.Load() {
 		session, err := q.GetSession(ctx, db.GetSessionParams{WorkspaceID: w, ProjectID: p, ID: s})
 		must(err)
 		dest, binding := uuid.New(), uuid.New()
@@ -157,12 +197,28 @@ func TestRemoteFixture(t *testing.T) {
 		must(json.NewEncoder(os.Stdout).Encode([]uuid.UUID{w, session.ActorID, dest, binding}))
 		for scanner.Scan() {
 			op := scanner.Text()
-			if op == "done" {
+			if op == "done" || strings.HasPrefix(op, "window-") {
 				var pairs, dispatches, receipts, reversions, cancellations int
 				must(pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE action='pair'),count(*) FILTER(WHERE action='dispatch'),
  count(*) FILTER(WHERE action='receipt'),count(*) FILTER(WHERE action='revoke'),count(*) FILTER(WHERE action='cancel')
  FROM desktop_audit WHERE workspace_id=$1`, w).Scan(&pairs, &dispatches, &receipts, &reversions, &cancellations))
-				if pairs != 1 || dispatches != 1 || reversions != 1 || !(receipts == 5 && cancellations == 0 || receipts == 0 && cancellations == 1) {
+				ok := receipts == 5 && cancellations == 0 || receipts == 0 && cancellations == 1
+				switch op {
+				case "done":
+				case "window-success":
+					ok = receipts == 5 && cancellations == 0
+				case "window-decline":
+					ok = receipts == 0 && cancellations == 0
+				case "window-offline":
+					ok = receipts == 4 && cancellations == 0 && lostPoll.Load() && lostWithdraw.Load()
+				case "window-local":
+					ok = receipts == 4 && cancellations == 0
+				case "window-remote":
+					ok = receipts == 4 && cancellations == 1
+				default:
+					ok = false
+				}
+				if pairs != 1 || dispatches != 1 || reversions != 1 || !ok {
 					t.Fatal("duplicate or missing desktop audit")
 				}
 				return

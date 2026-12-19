@@ -49,25 +49,8 @@ func desktopCommand(args []string, dir string, in io.Reader, out io.Writer) erro
 			return invalid
 		}
 		// Never replace an existing binding, even on parallel setup.
-		if err := os.MkdirAll(filepath.Dir(slot), 0700); err != nil {
-			return invalid
-		}
-		sealed, err := json.Marshal(p)
-		if err != nil {
-			return invalid
-		}
-		data, err := protect(sealed, false)
-		clear(sealed)
-		if err != nil {
-			return invalid
-		}
-		f, err := os.OpenFile(slot, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return invalid
-		}
-		_, err = f.Write(data)
-		if f.Close() != nil || err != nil {
-			return invalid
+		if err := saveExclusive(slot, p); err != nil {
+			return err
 		}
 		return json.NewEncoder(out).Encode(sha256.Sum256([]byte(p.Token)))
 	}
@@ -75,7 +58,7 @@ func desktopCommand(args []string, dir string, in io.Reader, out io.Writer) erro
 		return invalid
 	}
 	switch op {
-	case "offer", "poll", "receipt", "withdraw":
+	case "offer", "poll", "receipt", "withdraw", "decline":
 	default:
 		return invalid
 	}
@@ -155,3 +138,27 @@ func sameFrame(x, y []byte) bool {
 	return json.Compact(&a, x) == nil && json.Compact(&b, y) == nil && bytes.Equal(a.Bytes(), b.Bytes())
 }
 func wireJSON(v any) []byte { raw, _ := json.Marshal(v); return raw }
+
+func saveExclusive(slot string, p profile) error {
+	if err := os.MkdirAll(filepath.Dir(slot), 0700); err != nil {
+		return invalid
+	}
+	sealed, err := json.Marshal(p)
+	if err != nil {
+		return invalid
+	}
+	data, err := protect(sealed, false)
+	clear(sealed)
+	if err != nil {
+		return invalid
+	}
+	f, err := os.OpenFile(slot, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return invalid
+	}
+	_, err = f.Write(data)
+	if f.Close() != nil || err != nil {
+		return invalid
+	}
+	return nil
+}

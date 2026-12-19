@@ -36,7 +36,11 @@ func testDesktop(t *testing.T, ctx context.Context, link, dir, exe, origin, cert
 		return bytes.TrimSpace(b)
 	}
 	send := func(w io.Writer, s string) { t.Helper(); _, err := fmt.Fprintln(w, s); must(err) }
-	send(control, "desktop")
+	if os.Getenv("WITCHUP_TEST_WINDOW") == "offline" {
+		send(control, "desktop-offline")
+	} else {
+		send(control, "desktop")
+	}
 	var ids [4]uuid.UUID
 	must(json.Unmarshal(line(server), &ids))
 	initial := agent(frame(map[string]any{"ticket_id": ticket}), "", "context")
@@ -53,6 +57,10 @@ func testDesktop(t *testing.T, ctx context.Context, link, dir, exe, origin, cert
 	// continues to run independently.
 	if !filepath.IsAbs(link) {
 		t.Fatal("absolute test connector required")
+	}
+	if mode := os.Getenv("WITCHUP_TEST_WINDOW"); mode != "" {
+		testWindow(t, ctx, link, exe, origin, cert, mode, dir, native, ids[3], target, control, server)
+		return
 	}
 	host := exec.CommandContext(ctx, link, "--synthetic")
 	host.Stderr = os.Stderr

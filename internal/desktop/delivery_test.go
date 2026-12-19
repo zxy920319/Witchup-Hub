@@ -11,6 +11,40 @@ import (
 func sample() Plan {
 	return Plan{Target{ID{1}, ID{2}, ID{3}, ID{4}, ID{5}, ID{6}, ID{7}, 11}, "dsh_proposal", ID{8}, ID{9}, Hash{10}, Hash{11}, Hash{12}}
 }
+func TestDeclineOnlyBeforeReceipts(t *testing.T) {
+	p := sample()
+	var s Delivery
+	agent := uuid.New()
+	o := Offer{1, p.Target, ID{15}, json.RawMessage(`"dsh_proposal"`)}
+	apply := func(op string, v any, allow bool) any {
+		t.Helper()
+		out, err := s.Apply(p, op, v, agent, 50, 1000)
+		if (err == nil) != allow {
+			t.Fatal(op, err)
+		}
+		return out
+	}
+	g := apply("offer", &o, true).(*Grant)
+	apply("decline", g, false)
+	apply("dispatch", &p, true)
+	bad := *g
+	bad.Lease = ID{65}
+	apply("decline", &bad, false)
+	before := s
+	for range 2 {
+		st := apply("decline", g, true).(Status)
+		if st.Phase != "declined" || st.Available || st.Sequence != 0 || st.CancelRequested {
+			t.Fatal(st)
+		}
+	}
+	apply("poll", g, false)
+	apply("dispatch", &p, false)
+	apply("cancel", &p.Target, false)
+	apply("offer", &o, false)
+	s = before
+	apply("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 1, "intent"}, true)
+	apply("decline", g, false)
+}
 func TestStrictFrames(t *testing.T) {
 	p := sample()
 	b, _ := json.Marshal(p)
