@@ -10,13 +10,13 @@ import (
 // Delivery is locked per execution by the storage adapter. Only the original
 // proposal grant may deliver a job. Newer grants can acknowledge evidence only.
 type Delivery struct {
-	Current                     *Grant
-	Original                    *Request
-	AgentGrant                  uuid.UUID
-	Withdrawn, Cancel, Declined bool
-	ModelReserved               bool
-	History                     []Evidence
-	Challenges                  []ID
+	Current                       *Grant
+	Original                      *Request
+	AgentGrant                    uuid.UUID
+	Withdrawn, Cancel, Declined   bool
+	ModelReserved, ChangeReserved bool
+	History                       []Evidence
+	Challenges                    []ID
 }
 type Evidence struct {
 	Seq   int64
@@ -47,6 +47,7 @@ func (d *Delivery) status(now int64) Status {
 
 func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, until int64) (any, error) {
 	s := d.status(now)
+	change := p.Capability == "codex_filter_change"
 	if now >= until || !p.Valid() {
 		return nil, Denied
 	}
@@ -60,7 +61,7 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 	case "status":
 		return s, nil
 	case "cancel":
-		if d.Original == nil || s.Phase == "exit_ok" || s.Phase == "uncertain" {
+		if d.Original == nil || (s.Phase == "exit_ok" && !change) || s.Phase == "verified_change" || s.Phase == "uncertain" {
 			return nil, Denied
 		}
 		d.Cancel = true
@@ -104,15 +105,24 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 			d.Original = &Request{*d.Current, p.Request, p.Approval, p.Worktree, p.Baseline, p.Input}
 		}
 		return d.status(now), nil
-	case "model-once":
+	case "model-once", "apply-once":
 		// Refuse ambiguous replays even with the original lease. A lost
 		// response must be reconciled, never used to issue a second call.
 		v := body.(*Request)
-		if agent != uuid.Nil || d.AgentGrant == uuid.Nil || d.ModelReserved || !s.Available || d.Cancel ||
-			s.Phase != "launch" || p.Capability != "dsh_proposal" || d.Original == nil ||
+		if agent != uuid.Nil || d.AgentGrant == uuid.Nil || !s.Available || d.Cancel || d.Original == nil ||
 			!equalGrant(&v.Grant, d.Current) || v.Digest() != d.Original.Digest() ||
 			v.Request != p.Request || v.Approval != p.Approval || v.Input != p.Input ||
 			v.Baseline != p.Baseline || v.Worktree != p.Worktree || v.Grant.Offer.Target != p.Target {
+			return nil, Denied
+		}
+		if op == "apply-once" {
+			if !change || !d.ModelReserved || d.ChangeReserved || s.Phase != "exit_ok" {
+				return nil, Denied
+			}
+			d.ChangeReserved = true
+			return ChangeReservation{*v}, nil
+		}
+		if d.ModelReserved || s.Phase != "launch" || (!change && p.Capability != "dsh_proposal") {
 			return nil, Denied
 		}
 		d.ModelReserved = true
@@ -132,7 +142,7 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 			d.Withdrawn = true
 			return d.status(now), nil
 		}
-		if d.Cancel || d.Original == nil || d.Original.Grant.Epoch != s.Epoch || s.Phase == "exit_ok" || s.Phase == "uncertain" || s.Phase == "stopped" {
+		if d.Cancel || d.Original == nil || d.Original.Grant.Epoch != s.Epoch || (s.Phase == "exit_ok" && !change) || s.Phase == "verified_change" || s.Phase == "uncertain" || s.Phase == "stopped" {
 			return s, nil
 		}
 		return d.Original, nil
@@ -146,7 +156,19 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 				return r, nil
 			}
 		}
-		if r.Seq <= s.Sequence || !transition(s.Phase, r.Event, d.Cancel) {
+		valid := transition(s.Phase, r.Event, d.Cancel)
+		if change {
+			if r.Event == "result" && !d.ModelReserved {
+				return nil, Denied
+			}
+			if d.ChangeReserved {
+				// A crash or cancellation after a write intent must remain
+				// reconcilable without claiming success or reopening a slot.
+				valid = (s.Phase == "exit_ok" && r.Event == "apply_intent") ||
+					(s.Phase == "apply_intent" && (r.Event == "uncertain" || (!d.Cancel && r.Event == "verified_change")))
+			}
+		}
+		if r.Seq <= s.Sequence || !valid {
 			return nil, Denied
 		}
 		d.History = append(d.History, Evidence{r.Seq, r.Event})
@@ -201,7 +223,7 @@ func Parse(op string, data []byte) (Target, any, error) {
 		dst = new(Plan)
 	case "status", "cancel", "revoke":
 		dst = &t
-	case "model-once":
+	case "model-once", "apply-once":
 		dst = new(Request)
 	case "receipt":
 		dst = new(Receipt)

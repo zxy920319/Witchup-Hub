@@ -1,6 +1,6 @@
 # Desktop proposal protocol v1
 
-The Hub accepts one exact proposal plan per active execution. The schema lives in protocol.go. Use compact JSON in declared field order. Identifiers are UUID bytes in network order. The worktree field is SHA-256 of the registered workspace binding UUID bytes. Baseline and input are fixed 32-byte commitments. Only dsh_proposal and codex_proposal are accepted. A recognized capability does not mean an adapter can run it. The native host independently checks tool identity, local consent, current target, expiry and permitted input.
+The Hub accepts one exact proposal plan per active execution. The schema lives in protocol.go. Use compact JSON in declared field order. Identifiers are UUID bytes in network order. The worktree field is SHA-256 of the registered workspace binding UUID bytes. Baseline and input are fixed 32-byte commitments. The two proposal capabilities remain read-only. The opt-in codex_filter_change capability permits one separately approved edit to the fixed inventory filter. A recognized capability does not mean an adapter can run it. The native host independently checks tool identity, local consent, current target, expiry and permitted input.
 
 ## Authorization
 
@@ -26,6 +26,14 @@ Run `go test ./internal/desktop` and `npm run check`. On Windows with Docker Des
 The native Desktop can send `desktop decline PROJECT EXECUTION` with its exact current grant after delivery and before any receipt. The Hub records a terminal declined status and withdraws the lease. A repeat with the same grant is idempotent. Reject changes after admission evidence or cancellation. A request to cancel is not a stop acknowledgement. A confirmed stop can arrive on the current grant or in a higher reconciliation generation. A missing ACK never permits a new launch.
 
 For a real Tauri window, use the same Windows test command above with WITCHUP_TEST_DESKTOP set to the absolute smoke build of the desktop application. Follow the companion desktop/README.md to pin the locally built Client. Run WITCHUP_TEST_WINDOW separately with success, decline, remote, local and offline. The Tauri process invokes its own Client. The test only supplies an exact synthetic plan and drives the Agent and Owner sides. Offline injects HTTP 503 after launch for one poll and one withdrawal. The window must distinguish a locally verified stop from a delivered acknowledgement. Recovery uses a new epoch without relaunching the model. The driver requires a disposable test build and no running preview instance.
+
+## Codex filter integration
+
+The approved Windows verification uses codex_filter_change, a separate capability that cannot be substituted for an existing proposal. The registered workspace binding remains mandatory. The input commits to a public exercise, its schema and permitted result. The baseline binds a specific local worktree, file, Git branch, origin and revision. The Hub receives only commitments and typed receipts.
+
+The paired Desktop requests model-once after the launch receipt. Only after the result and exit_ok may it request `witchup desktop apply-once PROJECT EXECUTION` with the original Request. The native host independently requires the second window decision. Core persists the reservation and replies with the exact request under change. Never retry a lost response. The only new receipts are apply_intent and verified_change, in order. A stop suppresses success and an interrupted application may reconcile as uncertain. Reconciliation grants cannot reserve a model or a write. Neither exit_ok nor verified_change proves tests, review, merge or delivery.
+
+For the opt-in Windows integration, follow Desktop's codex_preview instructions first. Supply the two hex commitments via WITCHUP_TEST_CODEX_BASELINE and WITCHUP_TEST_CODEX_INPUT to the window driver only. Set WITCHUP_TEST_DESKTOP to the matching smoke binary. Exercise decline, remote and local before success. The test Owner record, Agent, Hub and project are disposable. The installed Codex account and narrowly scoped worktree edit are real. Use only with operator approval for this exact public question and change. The smoke driver clicks the two buttons. Do not use a production Hub. The success case consumes the original preimage. Never restore it to replay a turn.
 
 ## Independent DSH Client
 

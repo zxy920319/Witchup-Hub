@@ -37,6 +37,18 @@ func testWindow(t *testing.T, ctx context.Context, link, exe, origin, cert, mode
 	frame := func(v any) []byte { b, e := json.Marshal(v); must(e); return b }
 	digest := func(s string) (h d.Hash) { b, e := hex.DecodeString(s); must(e); copy(h[:], b); return }
 	plan := d.Plan{Target: target, Capability: "dsh_proposal", Request: uuid.New(), Approval: uuid.New(), Worktree: sha256.Sum256(binding[:]), Baseline: digest("ee16916a5eec518989eb04df5bc9c19cd824bf15e58e13d4212d642b73860910"), Input: digest("0e52d8b7f7fa2fd62ed76a4d2347329131098a875808b93041d6d9b7b7289ff1")}
+	if baseline := os.Getenv("WITCHUP_TEST_CODEX_BASELINE"); baseline != "" {
+		input := os.Getenv("WITCHUP_TEST_CODEX_INPUT")
+		if len(baseline) != 64 || len(input) != 64 {
+			t.Fatal("invalid Codex commitments")
+		}
+		plan.Capability = "codex_filter_change"
+		plan.Baseline = digest(baseline)
+		plan.Input = digest(input)
+		if mode == "success" {
+			wants[mode] = "verified_change"
+		}
+	}
 	root := t.TempDir()
 	project := uuid.UUID(target.Project).String()
 	slot := []string{"APPDATA=" + root, "CODEX_THREAD_ID=", "WEBVIEW2_USER_DATA_FOLDER=" + filepath.Join(root, "wv")}
@@ -87,7 +99,11 @@ func testWindow(t *testing.T, ctx context.Context, link, exe, origin, cert, mode
 				t.Fatalf("window %s: %v, phase=%s sequence=%d available=%v", mode, err, state.Phase, state.Sequence, state.Available)
 			}
 			owner("revoke", target)
-			_, e := fmt.Fprintln(control, "window-"+mode)
+			audit := mode
+			if plan.Capability == "codex_filter_change" && mode == "success" {
+				audit = "change"
+			}
+			_, e := fmt.Fprintln(control, "window-"+audit)
 			must(e)
 			t.Logf("window %s confirmed %s sequence=%d epoch=%d", mode, state.Phase, state.Sequence, state.Epoch)
 			return

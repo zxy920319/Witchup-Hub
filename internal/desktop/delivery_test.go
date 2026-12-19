@@ -132,6 +132,70 @@ func TestNoReissueOrDifferentRecovery(t *testing.T) {
 	}
 }
 
+func TestSeparateChangeReservation(t *testing.T) {
+	p := sample()
+	p.Capability = "codex_filter_change"
+	var d Delivery
+	agent := uuid.New()
+	post := func(op string, v any, who uuid.UUID, ok bool) any {
+		t.Helper()
+		result, err := d.Apply(p, op, v, who, 2, 1000)
+		if (err == nil) != ok {
+			t.Fatalf("unexpected %s in %s", op, d.status(2).Phase)
+		}
+		return result
+	}
+	g := post("offer", &Offer{1, p.Target, ID{1}, json.RawMessage(`"codex_filter_change"`)}, uuid.Nil, true).(*Grant)
+	post("dispatch", &p, agent, true)
+	request := *d.Original
+	ack := func(n int64, kind string, ok bool) {
+		t.Helper()
+		post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, n, kind}, uuid.Nil, ok)
+	}
+	ack(1, "intent", true)
+	ack(2, "approved", true)
+	ack(3, "launch", true)
+	ack(4, "result", false)
+	post("model-once", &request, uuid.Nil, true)
+	post("apply-once", &request, uuid.Nil, false)
+	ack(4, "result", true)
+	ack(5, "exit_ok", true)
+	ack(6, "apply_intent", false)
+	post("apply-once", &request, agent, false)
+	bad := request
+	bad.Baseline[0]++
+	post("apply-once", &bad, uuid.Nil, false)
+	cancelled := d
+	cancelled.Cancel = true
+	if _, e := cancelled.Apply(p, "apply-once", &request, uuid.Nil, 2, 1000); e == nil {
+		t.Fatal("cancelled")
+	}
+	if _, e := d.Apply(p, "apply-once", &request, uuid.Nil, g.Expires, 1000); e == nil {
+		t.Fatal("expired")
+	}
+	proof := post("apply-once", &request, uuid.Nil, true).(ChangeReservation)
+	if proof.Change.Digest() != request.Digest() {
+		t.Fatal("unbound proof")
+	}
+	post("apply-once", &request, uuid.Nil, false)
+	ack(7, "verified_change", false)
+	ack(6, "apply_intent", true)
+	saved, _ := json.Marshal(d)
+	post("cancel", &p.Target, agent, true)
+	ack(7, "verified_change", false)
+	ack(7, "uncertain", true)
+	post("apply-once", &request, uuid.Nil, false)
+	d = Delivery{}
+	if err := json.Unmarshal(saved, &d); err != nil {
+		t.Fatal(err)
+	}
+	post("apply-once", &request, uuid.Nil, false)
+	ack(7, "verified_change", true)
+	post("cancel", &p.Target, agent, false)
+	post("apply-once", &request, uuid.Nil, false)
+	post("model-once", &request, uuid.Nil, false)
+}
+
 func TestModelSlotBoundToSingleLiveLaunch(t *testing.T) {
 	p := sample()
 	var state Delivery

@@ -58,7 +58,7 @@ func (p Plan) Valid() bool {
 			return false
 		}
 	}
-	return t.Revision > 0 && (p.Capability == "dsh_proposal" || p.Capability == "codex_proposal") && p.Worktree != (Hash{}) && p.Baseline != (Hash{}) && p.Input != (Hash{})
+	return t.Revision > 0 && (p.Capability == "dsh_proposal" || p.Capability == "codex_proposal" || p.Capability == "codex_filter_change") && p.Worktree != (Hash{}) && p.Baseline != (Hash{}) && p.Input != (Hash{})
 }
 
 type Pair struct {
@@ -90,6 +90,9 @@ type Request struct {
 // Reservation only confirms consumption of one slot for this exact plan.
 type Reservation struct {
 	Reserved Request `json:"reserved"`
+}
+type ChangeReservation struct {
+	Change Request `json:"change"`
 }
 type Receipt struct {
 	Target      Target `json:"target"`

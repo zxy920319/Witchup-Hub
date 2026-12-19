@@ -246,6 +246,11 @@ func TestRemoteFixture(t *testing.T) {
 			if op == "done" || strings.HasPrefix(op, "window-") {
 				var pairs, dispatches, receipts, reversions, cancellations, reservations int
 				must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE workspace_id=$1 AND action='model-once'`, w).Scan(&reservations))
+				var changes int
+				must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE workspace_id=$1 AND action='apply-once'`, w).Scan(&changes))
+				if (op == "window-change" && (changes != 1 || reservations != 1)) || (op != "window-change" && changes != 0) {
+					t.Fatal("wrong number of write approvals")
+				}
 				if reservations > 1 || op == "window-success" && reservations != 1 || (op == "window-decline" || op == "done") && reservations != 0 {
 					t.Fatal("unexpected model reservations", reservations)
 				}
@@ -255,6 +260,8 @@ func TestRemoteFixture(t *testing.T) {
 				ok := receipts == 5 && cancellations == 0 || receipts == 0 && cancellations == 1
 				switch op {
 				case "done":
+				case "window-change":
+					ok = receipts == 7 && cancellations == 0
 				case "window-success":
 					ok = receipts == 5 && cancellations == 0
 				case "window-decline":
