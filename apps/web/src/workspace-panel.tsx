@@ -102,6 +102,7 @@ export function WorkspacePanel({
   close: () => void;
 }) {
   const [grantAfterCreate, setGrantAfterCreate] = useState(false);
+  const [savedForAccess, setSavedForAccess] = useState("");
   const ref = useRef<HTMLDialogElement>(null);
   const [projects, list] = useState<Project[]>([]),
     [p, select] = useState<Project>(),
@@ -150,7 +151,8 @@ export function WorkspacePanel({
     return true;
   };
   const [updates, background] = useState(0);
-  const paused = !!(busy || dirty || note || revision || !p?.row_version);
+  // An unsaved document has no server copy to reconcile yet.
+  const paused = !!(busy || dirty || note || revision || !p?.row_version || (d && !d.row_version));
   useLive("projects", () => background(v => v + 1), paused);
   useEffect(() => {
     if (!updates || paused || !p) return;
@@ -241,6 +243,10 @@ export function WorkspacePanel({
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
   }, [dirty]);
+  useEffect(() => {
+    // Let the unsaved-changes guard detach before leaving this dialog.
+    if (savedForAccess && !dirty) window.location.replace("/owner/#grant=" + savedForAccess);
+  }, [savedForAccess, dirty]);
   function edit(next: Doc) {
     open(next);
     mark(true);
@@ -321,8 +327,8 @@ export function WorkspacePanel({
       }
       if (!res.ok) throw Error();
       if (!p.row_version && grantAfterCreate) {
-        closePanel();
-        window.location.assign("/owner/#grant=" + p.id);
+        mark(false);
+        setSavedForAccess(p.id);
         return;
       }
       if (!p.row_version && created) {closePanel();created(p.id);return;}
