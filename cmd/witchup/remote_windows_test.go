@@ -121,6 +121,11 @@ func TestRemoteWindows(t *testing.T) {
 	if !login.CodexDevice {
 		t.Fatal("device grant not reported")
 	}
+	if link := os.Getenv("WITCHUP_TEST_DESKTOP"); link != "" {
+		testDesktop(t, ctx, link, dir, exe, origin, cert, native, data.Project, data.Ticket, stdin, reader, call)
+		must(server.Wait())
+		return
+	}
 	initial := native
 	second := uuid.NewString()
 	native = second

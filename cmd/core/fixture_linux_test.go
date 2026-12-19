@@ -146,6 +146,56 @@ func TestRemoteFixture(t *testing.T) {
 	if !scanner.Scan() {
 		t.Fatal("expected launch session")
 	}
+	if scanner.Text() == "desktop" {
+		session, err := q.GetSession(ctx, db.GetSessionParams{WorkspaceID: w, ProjectID: p, ID: s})
+		must(err)
+		dest, binding := uuid.New(), uuid.New()
+		_, err = q.RegisterDevice(ctx, db.RegisterDeviceParams{WorkspaceID: w, ID: dest, Label: "Desktop", PublicID: uuid.New()})
+		must(err)
+		_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: dest, ID: binding, LocalPath: "/opt/desktop-fixture", Branch: "main"})
+		must(err)
+		must(json.NewEncoder(os.Stdout).Encode([]uuid.UUID{w, session.ActorID, dest, binding}))
+		for scanner.Scan() {
+			op := scanner.Text()
+			if op == "done" {
+				var pairs, dispatches, receipts, reversions, cancellations int
+				must(pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE action='pair'),count(*) FILTER(WHERE action='dispatch'),
+ count(*) FILTER(WHERE action='receipt'),count(*) FILTER(WHERE action='revoke'),count(*) FILTER(WHERE action='cancel')
+ FROM desktop_audit WHERE workspace_id=$1`, w).Scan(&pairs, &dispatches, &receipts, &reversions, &cancellations))
+				if pairs != 1 || dispatches != 1 || reversions != 1 || !(receipts == 5 && cancellations == 0 || receipts == 0 && cancellations == 1) {
+					t.Fatal("duplicate or missing desktop audit")
+				}
+				return
+			}
+			if op == "restart-desktop" {
+				// Replace the handler and the connection pool. No in-memory
+				// lease, dispatch or receipt state may be needed after this.
+				reopened, err := pgxpool.New(ctx, "host=/var/run/postgresql user=postgres dbname=postgres sslmode=disable")
+				must(err)
+				defer reopened.Close()
+				next, err := ownerHandler(db.Owners{Pool: reopened, Workspace: w}, origin, "")
+				must(err)
+				next.keys = h.keys
+				h = next
+				fmt.Println("ready")
+				continue
+			}
+			if (op != "pair" && op != "revoke") || !scanner.Scan() {
+				t.Fatal("desktop test command")
+			}
+			req := httptest.NewRequest("POST", origin+"/owner/desktop/"+op, strings.NewReader(scanner.Text()))
+			req.RequestURI = req.URL.RequestURI()
+			req.URL.Scheme, req.URL.Host = "", ""
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", origin)
+			req.Header.Set("X-CSRF-Token", csrf(cookie))
+			req.AddCookie(&http.Cookie{Name: ownerCookie, Value: cookie})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			fmt.Println(rec.Code)
+		}
+		t.Fatal("desktop fixture interrupted")
+	}
 	sid := uuid.MustParse(scanner.Text())
 	linked := uuid.New()
 	_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id,session_id) VALUES ($1,$2,$3,$4)", w, p, linked, sid)
