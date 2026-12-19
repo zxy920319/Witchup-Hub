@@ -24,6 +24,28 @@ type Evidence struct {
 	Event string
 }
 
+// CanHandoff permits ordinary tickets and undispatched or declined plans.
+// A dispatched plan must release the lease and prove a terminal outcome.
+// Expiration, revocation and cancellation are not process-exit receipts.
+func (d *Delivery) CanHandoff() bool {
+	if d.Original == nil || d.Declined {
+		return true
+	}
+	if !d.Withdrawn || len(d.History) == 0 {
+		return false
+	}
+	switch d.History[len(d.History)-1].Event {
+	case "stopped":
+		return !d.ChangeReserved
+	case "verified_change":
+		return d.ChangeReserved
+	case "exit_ok":
+		return !d.ChangeReserved && !d.Cancel
+	default:
+		return false
+	}
+}
+
 func (d *Delivery) status(now int64) Status {
 	s := Status{Phase: "paired", CancelRequested: d.Cancel}
 	if g := d.Current; g != nil {

@@ -7,6 +7,45 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestHandoffNeedsTerminalReceiptAndWithdrawal(t *testing.T) {
+	var state Delivery
+	if !state.CanHandoff() {
+		t.Fatal("unassigned desktop")
+	}
+	state.Original = &Request{}
+	state.Cancel = true
+	if state.CanHandoff() {
+		t.Fatal("cancel is not a stop")
+	}
+	state.History = []Evidence{{Seq: 4, Event: "stopped"}}
+	if state.CanHandoff() {
+		t.Fatal("still leased")
+	}
+	state.Withdrawn = true
+	if !state.CanHandoff() {
+		t.Fatal("acknowledged stop")
+	}
+	state.Cancel = false
+	for _, event := range []string{"intent", "approved", "launch", "uncertain", "result", "apply_intent"} {
+		state.History[0].Event = event
+		if state.CanHandoff() {
+			t.Fatal(event)
+		}
+	}
+	state.History[0].Event = "exit_ok"
+	if !state.CanHandoff() {
+		t.Fatal("normal exit")
+	}
+	state.ChangeReserved = true
+	if state.CanHandoff() {
+		t.Fatal("unconfirmed change")
+	}
+	state.History[0].Event = "verified_change"
+	if !state.CanHandoff() {
+		t.Fatal("verified change")
+	}
+}
+
 func TestNativeCheckNeverUpgradesAnExistingOffer(t *testing.T) {
 	for _, tool := range []string{"codex_native_check", "dsh_native_check", "agy_native_check", "dsh_api_check", "codex_text", "agy_text", "dsh_api_text"} {
 		p := sample()
