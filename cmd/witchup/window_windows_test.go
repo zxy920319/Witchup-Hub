@@ -48,6 +48,12 @@ func testWindow(t *testing.T, ctx context.Context, link, exe, origin, cert, mode
 			}
 			plan.Capability = "dsh_api_check"
 		}
+		if os.Getenv("WITCHUP_TEST_TEXT") == "1" {
+			plan.Capability = tool + "_text"
+			if !plan.TextTask() {
+				t.Fatal("unsupported text task")
+			}
+		}
 		h, i := os.Getenv("WITCHUP_TEST_NATIVE_IMAGE"), os.Getenv("WITCHUP_TEST_NATIVE_INPUT")
 		if len(h) != 64 || len(i) != 64 {
 			t.Fatal("missing native commitments")
@@ -99,7 +105,7 @@ func testWindow(t *testing.T, ctx context.Context, link, exe, origin, cert, mode
 	windowCtx, cancel := context.WithTimeout(ctx, 80*time.Second)
 	defer cancel()
 	finished := make(chan error, 1)
-	if plan.Capability == "dsh_api_check" {
+	if plan.Capability == "dsh_api_check" || plan.TextTask() {
 		// A separately approved local launcher starts the window. Neither the
 		// Agent nor this test host has a key or passes one over the protocol.
 		path := filepath.Join(root, "witchup-test.plan")

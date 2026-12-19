@@ -63,7 +63,11 @@ func (p Plan) Valid() bool {
 
 // A separately approved, no-write capability. Legacy proposals cannot select native execution.
 func (p Plan) NativeCheck() bool {
-	return p.Capability == "codex_native_check" || p.Capability == "dsh_native_check" || p.Capability == "agy_native_check" || p.Capability == "dsh_api_check"
+	return p.Capability == "codex_native_check" || p.Capability == "dsh_native_check" || p.Capability == "agy_native_check" || p.Capability == "dsh_api_check" || p.TextTask()
+}
+
+func (p Plan) TextTask() bool {
+	return p.Capability == "codex_text" || p.Capability == "agy_text" || p.Capability == "dsh_api_text"
 }
 
 type Pair struct {

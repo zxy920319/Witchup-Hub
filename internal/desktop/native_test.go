@@ -8,7 +8,7 @@ import (
 )
 
 func TestNativeCheckNeverUpgradesAnExistingOffer(t *testing.T) {
-	for _, tool := range []string{"codex_native_check", "dsh_native_check", "agy_native_check", "dsh_api_check"} {
+	for _, tool := range []string{"codex_native_check", "dsh_native_check", "agy_native_check", "dsh_api_check", "codex_text", "agy_text", "dsh_api_text"} {
 		p := sample()
 		p.Capability = tool
 		var state Delivery
@@ -23,6 +23,10 @@ func TestNativeCheckNeverUpgradesAnExistingOffer(t *testing.T) {
 		}
 		offer := Offer{1, p.Target, ID{7}, json.RawMessage(`"dsh_proposal"`)}
 		post("offer", &offer, uuid.Nil, false)
+		if p.TextTask() {
+			offer.Capability = json.RawMessage(`"codex_native_check"`)
+			post("offer", &offer, uuid.Nil, false)
+		}
 		if tool == "dsh_api_check" {
 			offer.Capability = json.RawMessage(`"dsh_native_check"`)
 			post("offer", &offer, uuid.Nil, false)
