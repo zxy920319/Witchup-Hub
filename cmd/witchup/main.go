@@ -217,6 +217,9 @@ func threadProfile(dir, native string) (profile, error) {
 }
 
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) > 0 && args[0] == "desktop" {
+		return desktopCommand(args[1:], dir, stdin, stdout)
+	}
 	if len(args) == 1 && args[0] == "idea-draft" {
 		return ideaDraft(stdin, stdout)
 	}
@@ -322,6 +325,9 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 	p, err := threadProfile(dir, native)
 	if err != nil || p.Native != native {
 		return invalid
+	}
+	if action == "desktop-dispatch" || action == "desktop-status" || action == "desktop-cancel" {
+		return p.desktopExchange(strings.TrimPrefix(action, "desktop-"), uuid.Nil, stdin, stdout)
 	}
 	if action == "setup" {
 		return setupCommand(p, args, dir, stdout)
