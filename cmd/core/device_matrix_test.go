@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -436,6 +437,133 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 		// The identical retry also proves the failed transaction left no receipt or event.
 		send(t, "start", a.Hub[p], next, 200)
+	})
+
+	t.Run("dependency_then_active_desktop_handoff", func(t *testing.T) {
+		up := start(t, a, p)
+		down := uuid.New()
+		post := func(path string, data any) {
+			buf, err := json.Marshal(data)
+			must(err)
+			req := httptest.NewRequest("POST", boardPath+path, bytes.NewReader(buf))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.board(rec, req, actor)
+			if rec.Code != 204 {
+				t.Fatalf("dependent fixture %s %d", path, rec.Code)
+			}
+		}
+		post("", map[string]any{"ID": down, "Project": p, "Title": "Dependent"})
+		post("/edit", db.BoardEdit{ID: down, Project: p, Version: 1, Request: uuid.New(), Title: "Dependent", Description: "Verify input", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Input verified"}, Dependencies: []uuid.UUID{up.Ticket}}})
+		read := remote.Request{Project: p, Native: up.Native, Ticket: down}
+		check := func(r remote.Response, ready bool) uuid.UUID {
+			t.Helper()
+			var c struct {
+				Ready, Leaf  bool
+				Dependencies []struct {
+					ID         uuid.UUID  `json:"ticket_id"`
+					Completion *uuid.UUID `json:"completion_id"`
+					State      string
+				}
+			}
+			must(json.Unmarshal(r.Context, &c))
+			if !c.Leaf || c.Ready != ready || len(c.Dependencies) != 1 || c.Dependencies[0].ID != up.Ticket {
+				t.Fatal("wrong readiness or dependency set")
+			}
+			d := c.Dependencies[0]
+			if !ready {
+				if d.Completion != nil {
+					t.Fatal("premature completion")
+				}
+				return uuid.Nil
+			}
+			if d.Completion == nil || *d.Completion == uuid.Nil || d.State != "done" {
+				t.Fatal("missing accepted result")
+			}
+			return *d.Completion
+		}
+		// Separate TLS clients, independent device credentials, no external listener.
+		srv := httptest.NewTLSServer(h)
+		defer srv.Close()
+		endpoint := func(device db.DeviceBundle) func(string, remote.Request, int) remote.Response {
+			client := &http.Client{Transport: srv.Client().Transport.(*http.Transport).Clone(), Timeout: 10 * time.Second}
+			t.Cleanup(client.CloseIdleConnections)
+			return func(op string, in remote.Request, want int) remote.Response {
+				t.Helper()
+				buf, err := json.Marshal(in)
+				must(err)
+				req, err := http.NewRequestWithContext(ctx, "POST", srv.URL+remote.Prefix+op, bytes.NewReader(buf))
+				must(err)
+				req.Host = "core.test"
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Origin", "https://core.test")
+				req.Header.Set("Witchup-Version", remote.Version)
+				req.Header.Set("Authorization", "Bearer "+device.Hub[p])
+				res, err := client.Do(req)
+				must(err)
+				defer res.Body.Close()
+				if res.StatusCode != want || res.Header.Get("Witchup-Version") != remote.Version {
+					t.Fatalf("%s got %d want %d", op, res.StatusCode, want)
+				}
+				var out remote.Response
+				if want == 200 {
+					must(json.NewDecoder(res.Body).Decode(&out))
+					if out.Device != device.Device {
+						t.Fatal("device changed")
+					}
+				}
+				return out
+			}
+		}
+		sender, receiver := endpoint(a), endpoint(b)
+		before := sender("context", read, 200)
+		check(before, false)
+		early := read
+		early.Version, early.Snapshot, early.Key = before.Version, *before.Snapshot, uuid.New()
+		sender("claim", early, 409)
+		up.Evidence = map[string]string{"AC-1": "Verified input"}
+		sender("complete", up, 200)
+		now := sender("context", read, 200)
+		result := check(now, true)
+		work := read
+		work.Version, work.Snapshot, work.Key = now.Version, *now.Snapshot, uuid.New()
+		work.Version = sender("claim", work, 200).Version
+		work.Workspace, err = json.Marshal(map[string]any{"checkout": "isolated", "dependencies": []any{map[string]any{"ticket_id": up.Ticket, "completion_id": result, "included": true, "evidence": "verified"}}})
+		must(err)
+		work.Key = uuid.New()
+		run := sender("start", work, 200)
+		work.Execution, work.Version, work.Summary = *run.Execution, run.Version, "Stopped and receipts verified"
+		active := sender("context", read, 200)
+		if check(active, true) != result || !active.Assigned || active.State != "in_progress" {
+			t.Fatal("sender lost dependency")
+		}
+		work.Recipient = status(t, b, p, up.Native).Session
+		work.Key = uuid.New()
+		stale := work
+		stale.Snapshot = uuid.New()
+		sender("handoff", stale, 409)
+		work.Key = uuid.New()
+		sent := sender("handoff", work, 200)
+		if replay := sender("handoff", work, 200); replay.Version != sent.Version || replay.State != sent.State {
+			t.Fatal("handoff replay changed result")
+		}
+		if sent.Version != run.Version+1 || sent.State != "todo" || sent.Session != active.Session || sent.Device != a.Device {
+			t.Fatal("unexpected sender receipt")
+		}
+		assigned := receiver("context", read, 200)
+		if check(assigned, true) != result || assigned.Version != sent.Version || assigned.Session != work.Recipient || !assigned.Assigned || assigned.Execution != nil || assigned.Snapshot == nil || *assigned.Snapshot != work.Snapshot || assigned.State != "todo" {
+			t.Fatal("receiving context did not match sender")
+		}
+		if sender("context", read, 200).Assigned {
+			t.Fatal("sender still assigned")
+		}
+		read.Version, read.Snapshot, read.Key, read.Workspace = assigned.Version, *assigned.Snapshot, uuid.New(), work.Workspace
+		next := receiver("start", read, 200)
+		if next.Execution == nil || *next.Execution == work.Execution || next.Device != b.Device || next.Session != work.Recipient {
+			t.Fatal("execution identity reused")
+		}
+		work.Key = uuid.New()
+		sender("report", work, 409)
 	})
 
 	t.Run("cross_device_handoff_does_not_move_sibling_tickets", func(t *testing.T) {
