@@ -58,7 +58,12 @@ func (p Plan) Valid() bool {
 			return false
 		}
 	}
-	return t.Revision > 0 && (p.Capability == "dsh_proposal" || p.Capability == "codex_proposal" || p.Capability == "codex_filter_change") && p.Worktree != (Hash{}) && p.Baseline != (Hash{}) && p.Input != (Hash{})
+	return t.Revision > 0 && (p.Capability == "dsh_proposal" || p.Capability == "codex_proposal" || p.Capability == "codex_filter_change" || p.NativeCheck()) && p.Worktree != (Hash{}) && p.Baseline != (Hash{}) && p.Input != (Hash{})
+}
+
+// A separately approved, no-write capability. Legacy proposals cannot select native execution.
+func (p Plan) NativeCheck() bool {
+	return p.Capability == "codex_native_check" || p.Capability == "dsh_native_check" || p.Capability == "agy_native_check" || p.Capability == "dsh_api_check"
 }
 
 type Pair struct {

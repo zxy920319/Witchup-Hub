@@ -260,6 +260,8 @@ func TestRemoteFixture(t *testing.T) {
 				ok := receipts == 5 && cancellations == 0 || receipts == 0 && cancellations == 1
 				switch op {
 				case "done":
+				case "window-unconfirmed":
+					ok = receipts == 4 && cancellations == 0 && reservations == 1
 				case "window-change":
 					ok = receipts == 7 && cancellations == 0
 				case "window-success":

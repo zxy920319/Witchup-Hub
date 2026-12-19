@@ -24,8 +24,8 @@ import (
 // transport frame is proxied by the test. The Agent observes only Hub state.
 func testWindow(t *testing.T, ctx context.Context, link, exe, origin, cert, mode, dir, native string, binding uuid.UUID, target d.Target, control io.Writer, server *bufio.Reader) {
 	t.Helper()
-	wants := map[string]string{"success": "exit_ok", "decline": "declined", "local": "stopped", "remote": "stopped", "offline": "stopped"}
-	if wants[mode] == "" {
+	wants := map[string]string{"success": "exit_ok", "unconfirmed": "uncertain", "decline": "declined", "local": "stopped", "remote": "stopped", "offline": "stopped"}
+	if wants[mode] == "" || (mode == "unconfirmed" && os.Getenv("WITCHUP_TEST_NATIVE_CHECK") != "dsh") {
 		t.Fatal("invalid window test")
 	}
 	must := func(err error) {
@@ -37,6 +37,24 @@ func testWindow(t *testing.T, ctx context.Context, link, exe, origin, cert, mode
 	frame := func(v any) []byte { b, e := json.Marshal(v); must(e); return b }
 	digest := func(s string) (h d.Hash) { b, e := hex.DecodeString(s); must(e); copy(h[:], b); return }
 	plan := d.Plan{Target: target, Capability: "dsh_proposal", Request: uuid.New(), Approval: uuid.New(), Worktree: sha256.Sum256(binding[:]), Baseline: digest("ee16916a5eec518989eb04df5bc9c19cd824bf15e58e13d4212d642b73860910"), Input: digest("0e52d8b7f7fa2fd62ed76a4d2347329131098a875808b93041d6d9b7b7289ff1")}
+	if tool := os.Getenv("WITCHUP_TEST_NATIVE_CHECK"); tool != "" {
+		if (tool != "codex" && tool != "dsh" && tool != "agy" && tool != "dsh_api") || os.Getenv("WITCHUP_TEST_CODEX_BASELINE") != "" {
+			t.Fatal("unexpected native profile")
+		}
+		plan.Capability = tool + "_native_check"
+		if tool == "dsh_api" {
+			if _, present := os.LookupEnv("DEEPSEEK_API_KEY"); present || (mode != "success" && mode != "remote") {
+				t.Fatal("external API window requires a credential-free test host")
+			}
+			plan.Capability = "dsh_api_check"
+		}
+		h, i := os.Getenv("WITCHUP_TEST_NATIVE_IMAGE"), os.Getenv("WITCHUP_TEST_NATIVE_INPUT")
+		if len(h) != 64 || len(i) != 64 {
+			t.Fatal("missing native commitments")
+		}
+		plan.Baseline = digest(h)
+		plan.Input = digest(i)
+	}
 	if baseline := os.Getenv("WITCHUP_TEST_CODEX_BASELINE"); baseline != "" {
 		input := os.Getenv("WITCHUP_TEST_CODEX_INPUT")
 		if len(baseline) != 64 || len(input) != 64 {
@@ -80,12 +98,38 @@ func testWindow(t *testing.T, ctx context.Context, link, exe, origin, cert, mode
 	}
 	windowCtx, cancel := context.WithTimeout(ctx, 80*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(windowCtx, link, "--desktop-proposal")
-	cmd.Stdin = bytes.NewReader(frame(plan))
-	cmd.Env = append(os.Environ(), slot...)
-	must(cmd.Start())
 	finished := make(chan error, 1)
-	go func() { finished <- cmd.Wait() }()
+	if plan.Capability == "dsh_api_check" {
+		// A separately approved local launcher starts the window. Neither the
+		// Agent nor this test host has a key or passes one over the protocol.
+		path := filepath.Join(root, "witchup-test.plan")
+		must(os.WriteFile(path+".tmp", frame(plan), 0600))
+		must(os.Rename(path+".tmp", path))
+		go func() {
+			for {
+				select {
+				case <-windowCtx.Done():
+					finished <- windowCtx.Err()
+					return
+				case <-time.After(100 * time.Millisecond):
+					b, err := os.ReadFile(path + ".exit")
+					if err == nil {
+						if string(b) != "0" {
+							err = fmt.Errorf("external window failed")
+						}
+						finished <- err
+						return
+					}
+				}
+			}
+		}()
+	} else {
+		cmd := exec.CommandContext(windowCtx, link, "--desktop-proposal")
+		cmd.Stdin = bytes.NewReader(frame(plan))
+		cmd.Env = append(os.Environ(), slot...)
+		must(cmd.Start())
+		go func() { finished <- cmd.Wait() }()
+	}
 	dispatched, cancelled := false, false
 	last := ""
 	for {

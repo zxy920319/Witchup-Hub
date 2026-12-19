@@ -134,7 +134,7 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 			d.Commitment = proposed.Commitment
 			return ChangeReservation{*proposed}, nil
 		}
-		if d.ModelReserved || s.Phase != "launch" || (!change && p.Capability != "dsh_proposal") {
+		if d.ModelReserved || s.Phase != "launch" || (!change && !p.NativeCheck() && p.Capability != "dsh_proposal") {
 			return nil, Denied
 		}
 		d.ModelReserved = true
@@ -176,6 +176,9 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 			}
 		}
 		valid := transition(s.Phase, r.Event, d.Cancel)
+		if p.NativeCheck() && r.Event == "result" && !d.ModelReserved {
+			return nil, Denied
+		}
 		if change {
 			if r.Event == "result" && !d.ModelReserved {
 				return nil, Denied
