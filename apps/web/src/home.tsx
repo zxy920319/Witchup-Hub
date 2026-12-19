@@ -7,6 +7,7 @@ import { type Card, type Project, readBoard, url } from "./board-client";
 import { t, language } from "./pwa-language";
 import { HubRail } from "./hub-rail";
 import "./home.css";
+import { ControlCenter } from "./control-center";
 
 type Summary = Pick<Card,"ID"|"Key"|"Title"|"State"|"Due">;
 type Item = { p: Project; c: Summary };
@@ -369,6 +370,9 @@ export function Home({
               </>
             ) : null}
           </div>
+          {!offline && !loading && !failed && (
+            <ControlCenter items={items} csrf={csrf} logout={logout} />
+          )}
           <div className="wh-grid">
             <div>
               {!!needs.length && (
