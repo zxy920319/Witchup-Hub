@@ -91,8 +91,12 @@ type Request struct {
 type Reservation struct {
 	Reserved Request `json:"reserved"`
 }
+type Change struct {
+	Request    Request `json:"request"`
+	Commitment Hash    `json:"commitment"`
+}
 type ChangeReservation struct {
-	Change Request `json:"change"`
+	Change Change `json:"change"`
 }
 type Receipt struct {
 	Target      Target `json:"target"`
@@ -103,6 +107,7 @@ type Receipt struct {
 	Request     ID     `json:"request"`
 	Seq         int64  `json:"seq"`
 	Event       string `json:"event"`
+	Commitment  *Hash  `json:"commitment,omitempty"`
 }
 type Status struct {
 	Phase           string `json:"phase"`

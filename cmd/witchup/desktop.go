@@ -122,7 +122,7 @@ func (p profile) desktopExchange(op string, execution uuid.UUID, in io.Reader, o
 		}
 	case "apply-once":
 		var grant d.ChangeReservation
-		if d.Decode(reply, &grant) != nil || !sameFrame(data, wireJSON(grant.Change)) {
+		if d.Decode(reply, &grant) != nil || grant.Change.Commitment == (d.Hash{}) || !sameFrame(data, wireJSON(grant.Change)) {
 			return invalid
 		}
 	case "model-once":

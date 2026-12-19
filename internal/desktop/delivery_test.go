@@ -42,7 +42,7 @@ func TestDeclineOnlyBeforeReceipts(t *testing.T) {
 	apply("cancel", &p.Target, false)
 	apply("offer", &o, false)
 	s = before
-	apply("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 1, "intent"}, true)
+	apply("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 1, "intent", nil}, true)
 	apply("decline", g, false)
 }
 func TestStrictFrames(t *testing.T) {
@@ -87,7 +87,7 @@ func TestCancelNotCompletion(t *testing.T) {
 	if st := op("poll", g, true).(Status); !st.CancelRequested || st.Phase != "dispatched" {
 		t.Fatal(st)
 	}
-	r := Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 10, "exit_ok"}
+	r := Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 10, "exit_ok", nil}
 	op("receipt", &r, false)
 	r.Event = "stopped"
 	op("receipt", &r, true)
@@ -148,51 +148,67 @@ func TestSeparateChangeReservation(t *testing.T) {
 	g := post("offer", &Offer{1, p.Target, ID{1}, json.RawMessage(`"codex_filter_change"`)}, uuid.Nil, true).(*Grant)
 	post("dispatch", &p, agent, true)
 	request := *d.Original
+	seal := Hash{37}
+	proposal := Change{request, seal}
 	ack := func(n int64, kind string, ok bool) {
 		t.Helper()
-		post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, n, kind}, uuid.Nil, ok)
+		r := Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, n, kind, nil}
+		if kind == "apply_intent" || kind == "verified_change" {
+			post("receipt", &r, uuid.Nil, false)
+			wrong := Hash{39}
+			r.Commitment = &wrong
+			post("receipt", &r, uuid.Nil, false)
+			r.Commitment = &seal
+		}
+		post("receipt", &r, uuid.Nil, ok)
 	}
 	ack(1, "intent", true)
 	ack(2, "approved", true)
 	ack(3, "launch", true)
 	ack(4, "result", false)
 	post("model-once", &request, uuid.Nil, true)
-	post("apply-once", &request, uuid.Nil, false)
+	post("apply-once", &proposal, uuid.Nil, false)
 	ack(4, "result", true)
 	ack(5, "exit_ok", true)
 	ack(6, "apply_intent", false)
-	post("apply-once", &request, agent, false)
-	bad := request
-	bad.Baseline[0]++
+	post("apply-once", &proposal, agent, false)
+	post("apply-once", &request, uuid.Nil, false)
+	post("apply-once", &Change{request, Hash{}}, uuid.Nil, false)
+	raw, _ := json.Marshal(proposal)
+	if target, _, err := Parse("apply-once", raw); err != nil || target != p.Target {
+		t.Fatal("change scope")
+	}
+	bad := proposal
+	bad.Request.Baseline[0]++
 	post("apply-once", &bad, uuid.Nil, false)
 	cancelled := d
 	cancelled.Cancel = true
-	if _, e := cancelled.Apply(p, "apply-once", &request, uuid.Nil, 2, 1000); e == nil {
+	if _, e := cancelled.Apply(p, "apply-once", &proposal, uuid.Nil, 2, 1000); e == nil {
 		t.Fatal("cancelled")
 	}
-	if _, e := d.Apply(p, "apply-once", &request, uuid.Nil, g.Expires, 1000); e == nil {
+	if _, e := d.Apply(p, "apply-once", &proposal, uuid.Nil, g.Expires, 1000); e == nil {
 		t.Fatal("expired")
 	}
-	proof := post("apply-once", &request, uuid.Nil, true).(ChangeReservation)
-	if proof.Change.Digest() != request.Digest() {
+	proof := post("apply-once", &proposal, uuid.Nil, true).(ChangeReservation)
+	if proof.Change.Request.Digest() != request.Digest() || proof.Change.Commitment != seal {
 		t.Fatal("unbound proof")
 	}
-	post("apply-once", &request, uuid.Nil, false)
+	post("apply-once", &proposal, uuid.Nil, false)
 	ack(7, "verified_change", false)
 	ack(6, "apply_intent", true)
 	saved, _ := json.Marshal(d)
 	post("cancel", &p.Target, agent, true)
 	ack(7, "verified_change", false)
 	ack(7, "uncertain", true)
-	post("apply-once", &request, uuid.Nil, false)
+	post("apply-once", &proposal, uuid.Nil, false)
 	d = Delivery{}
 	if err := json.Unmarshal(saved, &d); err != nil {
 		t.Fatal(err)
 	}
-	post("apply-once", &request, uuid.Nil, false)
+	post("apply-once", &proposal, uuid.Nil, false)
 	ack(7, "verified_change", true)
 	post("cancel", &p.Target, agent, false)
-	post("apply-once", &request, uuid.Nil, false)
+	post("apply-once", &proposal, uuid.Nil, false)
 	post("model-once", &request, uuid.Nil, false)
 }
 
@@ -225,7 +241,7 @@ func TestModelSlotBoundToSingleLiveLaunch(t *testing.T) {
 	}
 	for i, phase := range []string{"intent", "approved", "launch"} {
 		reject(state, request, uuid.Nil, 2)
-		post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, int64(i + 1), phase}, uuid.Nil)
+		post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, int64(i + 1), phase, nil}, uuid.Nil)
 	}
 	for _, change := range []func(*Request){
 		func(v *Request) { v.Input[0]++ }, func(v *Request) { v.Approval[0]++ }, func(v *Request) { v.Request[0]++ },
@@ -262,6 +278,6 @@ func TestModelSlotBoundToSingleLiveLaunch(t *testing.T) {
 	}
 	reject(reopened, request, uuid.Nil, 3)
 	post("cancel", &p.Target, agent)
-	post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 4, "stopped"}, uuid.Nil)
+	post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 4, "stopped", nil}, uuid.Nil)
 	reject(state, request, uuid.Nil, 3)
 }

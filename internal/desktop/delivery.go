@@ -15,6 +15,7 @@ type Delivery struct {
 	AgentGrant                    uuid.UUID
 	Withdrawn, Cancel, Declined   bool
 	ModelReserved, ChangeReserved bool
+	Commitment                    Hash
 	History                       []Evidence
 	Challenges                    []ID
 }
@@ -108,7 +109,17 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 	case "model-once", "apply-once":
 		// Refuse ambiguous replays even with the original lease. A lost
 		// response must be reconciled, never used to issue a second call.
-		v := body.(*Request)
+		v, plain := body.(*Request)
+		var proposed *Change
+		if op == "apply-once" {
+			proposed, _ = body.(*Change)
+			if proposed == nil || proposed.Commitment == (Hash{}) {
+				return nil, Denied
+			}
+			v = &proposed.Request
+		} else if !plain || v == nil {
+			return nil, Denied
+		}
 		if agent != uuid.Nil || d.AgentGrant == uuid.Nil || !s.Available || d.Cancel || d.Original == nil ||
 			!equalGrant(&v.Grant, d.Current) || v.Digest() != d.Original.Digest() ||
 			v.Request != p.Request || v.Approval != p.Approval || v.Input != p.Input ||
@@ -120,7 +131,8 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 				return nil, Denied
 			}
 			d.ChangeReserved = true
-			return ChangeReservation{*v}, nil
+			d.Commitment = proposed.Commitment
+			return ChangeReservation{*proposed}, nil
 		}
 		if d.ModelReserved || s.Phase != "launch" || (!change && p.Capability != "dsh_proposal") {
 			return nil, Denied
@@ -149,6 +161,13 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 	case "receipt":
 		r := body.(*Receipt)
 		if !s.Available || d.Original == nil || r.Target != p.Target || r.Lease != d.Current.Lease || r.Epoch != s.Epoch || r.SourceLease != d.Original.Grant.Lease || r.SourceEpoch != d.Original.Grant.Epoch || r.Request != p.Request || r.Seq <= 0 {
+			return nil, Denied
+		}
+		if r.Event == "apply_intent" || r.Event == "verified_change" {
+			if !change || !d.ChangeReserved || d.Commitment == (Hash{}) || r.Commitment == nil || *r.Commitment != d.Commitment {
+				return nil, Denied
+			}
+		} else if r.Commitment != nil {
 			return nil, Denied
 		}
 		for _, old := range d.History {
@@ -223,8 +242,10 @@ func Parse(op string, data []byte) (Target, any, error) {
 		dst = new(Plan)
 	case "status", "cancel", "revoke":
 		dst = &t
-	case "model-once", "apply-once":
+	case "model-once":
 		dst = new(Request)
+	case "apply-once":
+		dst = new(Change)
 	case "receipt":
 		dst = new(Receipt)
 	default:
@@ -244,6 +265,8 @@ func Parse(op string, data []byte) (Target, any, error) {
 		t = v.Offer.Target
 	case *Request:
 		t = v.Grant.Offer.Target
+	case *Change:
+		t = v.Request.Grant.Offer.Target
 	case *Receipt:
 		t = v.Target
 	}
