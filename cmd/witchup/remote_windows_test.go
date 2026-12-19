@@ -121,6 +121,15 @@ func TestRemoteWindows(t *testing.T) {
 	if !login.CodexDevice {
 		t.Fatal("device grant not reported")
 	}
+	if os.Getenv("WITCHUP_TEST_NATIVE_DSH") == "1" {
+		testNativeDSH(t, ctx, dir, exe, origin, cert, data.Project, stdin, reader)
+		if call("", "", "status").Session != login.Session {
+			t.Fatal("peer changed")
+		}
+		fmt.Fprintln(stdin, "done")
+		must(server.Wait())
+		return
+	}
 	if os.Getenv("WITCHUP_TEST_DSH") == "1" {
 		fmt.Fprintln(stdin, "dsh")
 		var fixture struct {

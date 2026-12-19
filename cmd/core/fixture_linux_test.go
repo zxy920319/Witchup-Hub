@@ -108,8 +108,34 @@ func TestRemoteFixture(t *testing.T) {
  LATERAL (SELECT rpad(n::text,1048576,'x') b) payload`, w, p, doc)
 	must(err)
 	// Commit the first report but drop its response before the CLI sees it.
-	var dropped, ideaDropped, offline, launched, lostPoll, lostWithdraw atomic.Bool
+	var dropped, ideaDropped, offline, launched, lostPoll, lostWithdraw, observeNative atomic.Bool
+	var nativeOK, nativeDenied atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if observeNative.Load() {
+			if r.URL.Path != "/remote/v1/status" {
+				t.Error("unexpected native operation")
+				w.WriteHeader(403)
+				return
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			switch rec.Code {
+			case http.StatusOK:
+				nativeOK.Add(1)
+			case http.StatusUnauthorized, http.StatusForbidden:
+				nativeDenied.Add(1)
+			default:
+				t.Errorf("unexpected native HTTP %d", rec.Code)
+			}
+			for k, values := range rec.Header() {
+				for _, v := range values {
+					w.Header().Add(k, v)
+				}
+			}
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(rec.Body.Bytes())
+			return
+		}
 		if offline.Load() {
 			if launched.Load() && ((strings.HasSuffix(r.URL.Path, "/desktop/poll") && lostPoll.CompareAndSwap(false, true)) || (strings.HasSuffix(r.URL.Path, "/desktop/withdraw") && lostWithdraw.CompareAndSwap(false, true))) {
 				w.WriteHeader(http.StatusServiceUnavailable)
@@ -162,12 +188,22 @@ func TestRemoteFixture(t *testing.T) {
 	if !scanner.Scan() {
 		t.Fatal("expected launch session")
 	}
-	if scanner.Text() == "dsh" {
+	if scanner.Text() == "dsh" || strings.HasPrefix(scanner.Text(), "native-dsh ") {
 		// Missing report scope must yield HTTP 403, not the legacy lost-ACK injection.
 		dropped.Store(true)
 		label := "session-" + uuid.NewString()
+		scopes := []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart}
+		if value, native := strings.CutPrefix(scanner.Text(), "native-dsh "); native {
+			id, err := uuid.Parse(strings.TrimPrefix(value, "session-"))
+			if err != nil || id == uuid.Nil || value != "session-"+id.String() {
+				t.Fatal("native id")
+			}
+			label = value
+			scopes = []authority.Scope{authority.Read}
+			observeNative.Store(true)
+		}
 		sid, _ := registerProviderSession(t, ctx, q, w, p, "dsh:"+label, "/opt/local-dsh", "dsh")
-		gid, key, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart}, Expires: time.Now().Add(10 * time.Minute)})
+		gid, key, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: sid, Project: p, Scopes: scopes, Expires: time.Now().Add(10 * time.Minute)})
 		must(err)
 		wrong, _ := registerBoundSession(t, ctx, q, w, p, "dsh:"+label, "/opt/wrong-provider")
 		_, other, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: wrong, Project: p, Scopes: []authority.Scope{authority.Read}, Expires: time.Now().Add(10 * time.Minute)})
@@ -176,8 +212,18 @@ func TestRemoteFixture(t *testing.T) {
 		if !scanner.Scan() || scanner.Text() != "revoke-dsh" {
 			t.Fatal("missing DSH revoke")
 		}
+		if observeNative.Load() && (nativeOK.Load() != 2 || nativeDenied.Load() != 0) {
+			t.Fatal("native login and status required")
+		}
 		must(grants.RevokeGrant(ctx, uuid.MustParse(owner.SessionID), gid))
 		fmt.Println("revoked")
+		if observeNative.Load() {
+			if !scanner.Scan() || scanner.Text() != "native-finished" || nativeOK.Load() != 2 || nativeDenied.Load() != 1 {
+				t.Fatal("native refusal missing")
+			}
+			observeNative.Store(false)
+			fmt.Println("verified")
+		}
 		if !scanner.Scan() || scanner.Text() != "done" {
 			t.Fatal("missing DSH finish")
 		}
