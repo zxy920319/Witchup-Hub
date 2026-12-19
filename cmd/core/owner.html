@@ -67,6 +67,18 @@ button{font-weight:650}
 button:enabled:hover{border-color:currentColor;filter:brightness(.95)}
 #message:not(:empty){padding:12px 4%;margin:auto;overflow-wrap:anywhere}
 main>.hub-brand{display:flex;align-items:center;gap:8px}
+
+#devices>section{margin-top:28px}
+#devices button,.access-content button{margin:4px 8px 4px 0}
+#devices summary,.access-content summary{padding:10px 0;cursor:pointer}
+#devices details,#devices code,.access-content code{display:block;overflow-wrap:anywhere}
+dialog.access-panel{position:fixed;inset:0 0 0 auto;margin:0;width:min(100%,560px);height:100dvh;max-height:100dvh;max-width:100%;border-radius:16px 0 0 16px;background:var(--paper)}
+.access-panel footer{position:sticky;bottom:-1px;background:var(--paper);padding:14px 0;border-top:1px solid var(--line)}
+.access-project{padding:10px 14px;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+.access-project>label{font-weight:650}
+.access-project summary{color:var(--accent)}
+.access-project fieldset{margin:12px 0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
+.access-project legend{font-weight:650}
 </style>
 <script src="/owner/app.js" defer></script>
 </head>
@@ -96,9 +108,9 @@ main>.hub-brand{display:flex;align-items:center;gap:8px}
 <div id="sessions"></div>
 <button id="refresh">Refresh sessions</button>
 <section class="devices" aria-labelledby="devices-title">
-<header><h2 id="devices-title" data-zh="执行设备">Execution devices</h2>
+<header><h2 id="devices-title" data-zh="AI Agent 与权限">AI agents &amp; permissions</h2><button id="add-agent" class="secondary" data-zh="添加 Agent">Add agent</button>
 </header>
-<p data-zh="单独管理每台设备的 Codex 访问权限。退出浏览器不会撤销设备授权。">Manage Codex access separately for each device. Signing out of a browser keeps device access active.</p>
+<p data-zh="管理已有项目或添加新项目。退出浏览器不会撤销设备授权。">Edit existing access or add projects. Signing out of a browser keeps device access active.</p>
 <div id="devices"></div>
 </section>
 <section class="devices" aria-labelledby="trace-title">

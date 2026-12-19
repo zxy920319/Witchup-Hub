@@ -64,7 +64,7 @@ func TestIsolatedProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rows []projectAccess
-	if json.Unmarshal(buf.Bytes(), &rows) != nil || len(rows) != 3 || rows[2] != (projectAccess{b, device, server.URL, true, true, true}) {
+	if json.Unmarshal(buf.Bytes(), &rows) != nil || len(rows) != 3 || rows[2] != (projectAccess{uuid.Nil, b, device, server.URL, true, true, true}) {
 		t.Fatal("incorrect discovery")
 	}
 	buf.Reset()
@@ -134,5 +134,49 @@ func TestProjectDiagnostics(t *testing.T) {
 	probeProjects(probes, native, time.Second, 750*time.Millisecond)
 	if time.Since(start) > 2*time.Second || peak.Load() < 2 || peak.Load() > 4 || probes[0].failure != "timeout" || probes[1].access.Project != good || probes[2].failure != "revoked_or_invalid" || probes[len(probes)-1].failure != "timeout" {
 		t.Fatal("probe budget or classification", peak.Load(), probes[0].failure, probes[2].failure)
+	}
+}
+
+func TestApprovedAccessPickup(t *testing.T) {
+	dir, native := t.TempDir(), uuid.NewString()
+	d, a, b := uuid.New(), uuid.New(), uuid.New()
+	var picked atomic.Bool
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Witchup-Version", remote.Version)
+		if r.URL.Path == remote.Prefix+"sync-access" {
+			if r.Header.Get("Authorization") != "Bearer fixture-primary" || picked.Swap(true) {
+				t.Error("wrong pickup")
+			}
+			json.NewEncoder(w).Encode(bundle{Device: d, Hub: map[uuid.UUID]string{b: "fixture-new"}, Memory: map[uuid.UUID]string{b: "fixture-memory"}})
+			return
+		}
+		var in remote.Request
+		if json.NewDecoder(r.Body).Decode(&in) != nil || in.Native != native || r.Header.Get("Authorization") != "Bearer "+map[uuid.UUID]string{a: "fixture-primary", b: "fixture-new"}[in.Project] {
+			t.Error("route mismatch")
+		}
+		c, _ := json.Marshal(map[string]any{"project_id": in.Project, "managed_by": d, "unified_device": true, "access_pending": in.Project == a && !picked.Load()})
+		json.NewEncoder(w).Encode(remote.Response{Session: in.Project, Device: d, CodexDevice: true, Context: c})
+	}))
+	defer server.Close()
+	root := deviceDir(dir, d)
+	slot := filepath.Join(root, "Witchup", "projects", a.String())
+	if err := save(devicePath(slot), profile{Origin: server.URL, Project: a, Token: "fixture-primary", Roots: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"projects", "--access"}, dir, native, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	var routes []projectAccess
+	if json.Unmarshal(out.Bytes(), &routes) != nil || !picked.Load() || len(routes) != 2 || bytes.Contains(out.Bytes(), []byte("fixture-")) {
+		t.Fatal("missing or unsafe pickup")
+	}
+	if m, e := load(filepath.Join(root, "Witchup", "products", "memory", b.String()+".dpapi")); e != nil || m.Native != d.String() || m.Token != "fixture-memory" {
+		t.Fatal("product slot")
+	}
+	alias := routes[0]
+	alias.Device = uuid.New()
+	if len(managedRoutes(append(routes, alias))) != 2 || len(managedRoutes([]projectAccess{alias})) != 1 {
+		t.Fatal("alias routing")
 	}
 }

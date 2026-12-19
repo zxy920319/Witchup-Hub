@@ -14,6 +14,7 @@ import (
 
 // projectAccess exposes only routing information verified by live status.
 type projectAccess struct {
+	Manager  uuid.UUID `json:"managed_by,omitzero"`
 	Project  uuid.UUID `json:"project_id"`
 	Device   uuid.UUID `json:"device_id"`
 	Origin   string    `json:"origin"`
@@ -23,13 +24,17 @@ type projectAccess struct {
 }
 
 type projectProbe struct {
-	path             string
+	path, root       string
+	pending          bool
 	device, expected uuid.UUID
 	access           projectAccess
 	failure          string
 }
 
 func projects(dir, native string, out io.Writer, device uuid.UUID, mode string) error {
+	return discoverProjects(dir, native, out, device, mode, mode == "--access")
+}
+func discoverProjects(dir, native string, out io.Writer, device uuid.UUID, mode string, pickup bool) error {
 	if dir == "" || native == "" {
 		return invalid
 	}
@@ -43,7 +48,7 @@ func projects(dir, native string, out io.Writer, device uuid.UUID, mode string) 
 		add := func(path string, expected uuid.UUID) {
 			for _, candidate := range []string{profilePath(path, native), devicePath(path)} {
 				if _, err := os.Stat(candidate); !os.IsNotExist(err) {
-					probes = append(probes, projectProbe{path: path, device: id, expected: expected})
+					probes = append(probes, projectProbe{path: path, root: root, device: id, expected: expected})
 					return
 				}
 			}
@@ -75,6 +80,24 @@ func projects(dir, native string, out io.Writer, device uuid.UUID, mode string) 
 		}
 	}
 	probeProjects(probes, native, 10*time.Second, 4*time.Second)
+	if pickup {
+		changed := false
+		for _, probe := range probes {
+			if !probe.pending || probe.failure != "" {
+				continue
+			}
+			hub, err := threadProfile(probe.path, native)
+			if err != nil || hub.Project != probe.access.Project || hub.Origin != probe.access.Origin {
+				continue
+			}
+			if err = hub.syncAccess(probe.root, probe.access.Device, io.Discard); err == nil {
+				changed = true
+			}
+		}
+		if changed {
+			return discoverProjects(dir, native, out, device, mode, false)
+		}
+	}
 	rows := []projectAccess{}
 	failures := map[string]int{}
 	for _, probe := range probes {
@@ -99,6 +122,9 @@ func projects(dir, native string, out io.Writer, device uuid.UUID, mode string) 
 		return json.NewEncoder(out).Encode(map[string]any{"state": state, "verified": len(rows), "failures": failures})
 	}
 	if mode == "--access" {
+		if device == uuid.Nil {
+			rows = managedRoutes(rows)
+		}
 		return json.NewEncoder(out).Encode(rows)
 	}
 	ids := []uuid.UUID{}
@@ -171,6 +197,8 @@ func (probe *projectProbe) check(native string, deadline time.Time, limit time.D
 		return "probe_failed"
 	}
 	var c struct {
+		Pending   bool            `json:"access_pending"`
+		Manager   uuid.UUID       `json:"managed_by"`
 		Project   uuid.UUID       `json:"project_id"`
 		Unified   bool            `json:"unified_device"`
 		Workspace map[string]bool `json:"workspace_scopes"`
@@ -181,6 +209,30 @@ func (probe *projectProbe) check(native string, deadline time.Time, limit time.D
 	if probe.device != uuid.Nil && (probe.device != r.Device || !c.Unified) {
 		return "device_mismatch"
 	}
-	probe.access = projectAccess{p.Project, r.Device, p.Origin, probe.device != uuid.Nil, c.Unified, c.Workspace["project:create"]}
+	probe.pending = c.Pending && c.Unified && r.CodexDevice
+	probe.access = projectAccess{c.Manager, p.Project, r.Device, p.Origin, probe.device != uuid.Nil, c.Unified, c.Workspace["project:create"]}
 	return ""
+}
+
+// Prefer a verified primary route. Explicit --device selection always exposes
+// the original identity for a running execution, even after consolidation.
+func managedRoutes(rows []projectAccess) []projectAccess {
+	type key struct {
+		origin          string
+		project, device uuid.UUID
+	}
+	primary := map[key]bool{}
+	for _, r := range rows {
+		if r.Manager == r.Device && r.Unified {
+			primary[key{r.Origin, r.Project, r.Device}] = true
+		}
+	}
+	result := []projectAccess{}
+	for _, r := range rows {
+		if r.Device != r.Manager && primary[key{r.Origin, r.Project, r.Manager}] {
+			continue
+		}
+		result = append(result, r)
+	}
+	return result
 }

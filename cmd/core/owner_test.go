@@ -246,7 +246,7 @@ func TestOwnerSessions(t *testing.T) {
 	must(err)
 	// Release only disposable fixture grants before older downgrade tests.
 	_, err = pool.Exec(ctx, `UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE id IN (SELECT grant_id FROM consent_projects) AND revoked_at IS NULL;
-	TRUNCATE consent_projects,device_consents`)
+	TRUNCATE agent_access_pending,consent_projects,device_consents`)
 	must(err)
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
@@ -362,7 +362,7 @@ func TestOwnerSessions(t *testing.T) {
 			}
 			must(g.RevokeGrant(ctx, login(), gid))
 			// Clear browser-only Ideas before testing the guarded downgrade.
-			_, err = pool.Exec(ctx, "TRUNCATE idea_artifacts,file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
+			_, err = pool.Exec(ctx, "TRUNCATE agent_access_events,idea_artifacts,file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
 			must(err)
 			// The browser now redeems a real consent in this disposable schema.
 			// Verify both revocations before removing its fixture for downgrade tests.

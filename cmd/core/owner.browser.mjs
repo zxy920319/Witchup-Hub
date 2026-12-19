@@ -85,29 +85,38 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.unroute('**/owner/evidence');
   }
-  const device = page => page.locator('.device').filter({hasText:'P13 test device'});
-  await device(a).getByText(/Unified device/).waitFor();
-  const originalCount = await a.locator('.device').count();
+  const device = page => page.locator('#devices > .device').filter({hasText:'P13 test device'});
+  await device(a).getByRole('button',{name:'Manage access'}).waitFor();
+  const originalCount = await a.locator('#devices > .device').count();
   assert.equal(await a.locator('#add,#manual-device,#issued,#enroll,#permissions').count(),0);
   assert.equal(await a.getByRole('button',{name:'Grant access'}).count(),0);
   await b.locator('#refresh').click();
-  await device(b).getByText(/领取任务/).waitFor();
-  await device(b).getByText(/全部 Codex 对话.*直到撤销/).waitFor();
+  await device(b).getByRole('button',{name:'管理权限'}).click();
+  const panel=b.locator('#settings-modal');
+  const home=panel.locator('.access-project').filter({hasText:'HOME · Home'});
+  assert.equal(await home.getByLabel('HOME · Home').isChecked(),true);
+  await home.getByText(/所有对话.*直到撤销/).click();
+  assert.equal(await home.getByLabel('领取任务').isChecked(),true);
+  await home.getByLabel('领取任务').uncheck();
+  await panel.getByRole('button',{name:'取消'}).click();
+  await device(b).getByRole('button',{name:'管理权限'}).click();
+  assert.equal(await home.getByLabel('领取任务').isChecked(),true);
+  await panel.getByRole('button',{name:'取消'}).click();
   assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   const shots = process.env.WITCHUP_TEST_SETTINGS_SHOTS;
   if (shots) {
     await a.screenshot({path:shots+'/desktop.png',fullPage:true});
     await b.screenshot({path:shots+'/mobile.png',fullPage:true});
   }
-  await device(b).getByRole('button',{name:'撤销授权'}).click();
+  await device(b).getByRole('button',{name:'撤销 Agent 授权'}).click();
   await b.locator('#confirm').click();
-  await device(b).locator('.grant').waitFor({state:'hidden'});
-  await device(b).getByRole('button',{name:'撤销设备'}).click();
+  await device(b).getByText(/无有效授权/).waitFor();
+  await b.locator('#devices section .device').filter({hasText:'P13 test device'}).getByRole('button',{name:'撤销设备'}).click();
   await b.locator('#confirm').click();
   await device(b).waitFor({state:'hidden'});
   await a.locator('#refresh').click();
   await device(a).waitFor({state:'hidden'});
-  assert.equal(await a.locator('.device').count(),originalCount-1);
+  assert.equal(await a.locator('#devices > .device').count(),originalCount-1);
   await b.locator('#sessions').getByRole('button',{name:'撤销'}).click();
   await b.locator('#sessions').getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
   await a.reload();
