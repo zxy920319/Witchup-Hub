@@ -244,7 +244,11 @@ func TestRemoteFixture(t *testing.T) {
 		for scanner.Scan() {
 			op := scanner.Text()
 			if op == "done" || strings.HasPrefix(op, "window-") {
-				var pairs, dispatches, receipts, reversions, cancellations int
+				var pairs, dispatches, receipts, reversions, cancellations, reservations int
+				must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE workspace_id=$1 AND action='model-once'`, w).Scan(&reservations))
+				if reservations > 1 || op == "window-success" && reservations != 1 || (op == "window-decline" || op == "done") && reservations != 0 {
+					t.Fatal("unexpected model reservations", reservations)
+				}
 				must(pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE action='pair'),count(*) FILTER(WHERE action='dispatch'),
  count(*) FILTER(WHERE action='receipt'),count(*) FILTER(WHERE action='revoke'),count(*) FILTER(WHERE action='cancel')
  FROM desktop_audit WHERE workspace_id=$1`, w).Scan(&pairs, &dispatches, &receipts, &reversions, &cancellations))

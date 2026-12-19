@@ -86,6 +86,11 @@ type Request struct {
 	Baseline Hash  `json:"baseline"`
 	Input    Hash  `json:"input"`
 }
+
+// Reservation only confirms consumption of one slot for this exact plan.
+type Reservation struct {
+	Reserved Request `json:"reserved"`
+}
 type Receipt struct {
 	Target      Target `json:"target"`
 	Lease       ID     `json:"lease"`

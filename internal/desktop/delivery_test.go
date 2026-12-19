@@ -131,3 +131,73 @@ func TestNoReissueOrDifferentRecovery(t *testing.T) {
 		t.Fatal("redelivered")
 	}
 }
+
+func TestModelSlotBoundToSingleLiveLaunch(t *testing.T) {
+	p := sample()
+	var state Delivery
+	o := Offer{1, p.Target, ID{1}, json.RawMessage(`"dsh_proposal"`)}
+	agent := uuid.New()
+	post := func(op string, input any, who uuid.UUID) any {
+		t.Helper()
+		v, err := state.Apply(p, op, input, who, 2, 1000)
+		if err != nil {
+			t.Fatal(op, err)
+		}
+		return v
+	}
+	g := post("offer", &o, uuid.Nil).(*Grant)
+	post("dispatch", &p, agent)
+	request := *state.Original
+	reject := func(d Delivery, v Request, who uuid.UUID, now int64) {
+		t.Helper()
+		before, _ := json.Marshal(d)
+		if _, err := d.Apply(p, "model-once", &v, who, now, 1000); err == nil {
+			t.Fatal("unbound reservation")
+		}
+		after, _ := json.Marshal(d)
+		if string(before) != string(after) {
+			t.Fatal("rejection changed state")
+		}
+	}
+	for i, phase := range []string{"intent", "approved", "launch"} {
+		reject(state, request, uuid.Nil, 2)
+		post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, int64(i + 1), phase}, uuid.Nil)
+	}
+	for _, change := range []func(*Request){
+		func(v *Request) { v.Input[0]++ }, func(v *Request) { v.Approval[0]++ }, func(v *Request) { v.Request[0]++ },
+		func(v *Request) { v.Grant.Epoch++ }, func(v *Request) { v.Baseline[0]++ }, func(v *Request) { v.Worktree[0]++ },
+	} {
+		v := request
+		change(&v)
+		reject(state, v, uuid.Nil, 2)
+	}
+	reject(state, request, agent, 2)
+	reject(state, request, uuid.Nil, g.Expires)
+	stopped := state
+	stopped.Cancel = true
+	reject(stopped, request, uuid.Nil, 2)
+	stopped = state
+	stopped.Withdrawn = true
+	reject(stopped, request, uuid.Nil, 2)
+	raw, _ := json.Marshal(request)
+	target, _, err := Parse("model-once", raw)
+	if err != nil || target != p.Target {
+		t.Fatal("framing")
+	}
+	if _, _, err := Parse("model-once", append([]byte(`{"url":"no",`), raw[1:]...)); err == nil {
+		t.Fatal("endpoint accepted")
+	}
+	result := post("model-once", &request, uuid.Nil).(Reservation)
+	if result.Reserved.Digest() != request.Digest() || state.status(2).Phase != "launch" {
+		t.Fatal("wrong reservation or premature result")
+	}
+	persisted, _ := json.Marshal(state)
+	var reopened Delivery
+	if json.Unmarshal(persisted, &reopened) != nil {
+		t.Fatal("round trip")
+	}
+	reject(reopened, request, uuid.Nil, 3)
+	post("cancel", &p.Target, agent)
+	post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 4, "stopped"}, uuid.Nil)
+	reject(state, request, uuid.Nil, 3)
+}

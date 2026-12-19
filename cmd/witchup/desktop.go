@@ -58,7 +58,7 @@ func desktopCommand(args []string, dir string, in io.Reader, out io.Writer) erro
 		return invalid
 	}
 	switch op {
-	case "offer", "poll", "receipt", "withdraw", "decline":
+	case "offer", "poll", "receipt", "withdraw", "decline", "model-once":
 	default:
 		return invalid
 	}
@@ -118,6 +118,11 @@ func (p profile) desktopExchange(op string, execution uuid.UUID, in io.Reader, o
 	case "poll":
 		var req d.Request
 		if d.Decode(reply, &status) != nil && (d.Decode(reply, &req) != nil || req.Grant.Offer.Target != t || !sameFrame(data, wireJSON(req.Grant))) {
+			return invalid
+		}
+	case "model-once":
+		var grant d.Reservation
+		if d.Decode(reply, &grant) != nil || !sameFrame(data, wireJSON(grant.Reserved)) {
 			return invalid
 		}
 	case "receipt":

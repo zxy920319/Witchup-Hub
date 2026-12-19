@@ -14,6 +14,7 @@ type Delivery struct {
 	Original                    *Request
 	AgentGrant                  uuid.UUID
 	Withdrawn, Cancel, Declined bool
+	ModelReserved               bool
 	History                     []Evidence
 	Challenges                  []ID
 }
@@ -103,6 +104,19 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 			d.Original = &Request{*d.Current, p.Request, p.Approval, p.Worktree, p.Baseline, p.Input}
 		}
 		return d.status(now), nil
+	case "model-once":
+		// Refuse ambiguous replays even with the original lease. A lost
+		// response must be reconciled, never used to issue a second call.
+		v := body.(*Request)
+		if agent != uuid.Nil || d.AgentGrant == uuid.Nil || d.ModelReserved || !s.Available || d.Cancel ||
+			s.Phase != "launch" || p.Capability != "dsh_proposal" || d.Original == nil ||
+			!equalGrant(&v.Grant, d.Current) || v.Digest() != d.Original.Digest() ||
+			v.Request != p.Request || v.Approval != p.Approval || v.Input != p.Input ||
+			v.Baseline != p.Baseline || v.Worktree != p.Worktree || v.Grant.Offer.Target != p.Target {
+			return nil, Denied
+		}
+		d.ModelReserved = true
+		return Reservation{*v}, nil
 	case "decline":
 		if !s.Available || d.Cancel || d.Original == nil || d.Original.Grant.Epoch != s.Epoch || len(d.History) != 0 || !equalGrant(body.(*Grant), d.Current) {
 			return nil, Denied
@@ -187,6 +201,8 @@ func Parse(op string, data []byte) (Target, any, error) {
 		dst = new(Plan)
 	case "status", "cancel", "revoke":
 		dst = &t
+	case "model-once":
+		dst = new(Request)
 	case "receipt":
 		dst = new(Receipt)
 	default:
@@ -204,6 +220,8 @@ func Parse(op string, data []byte) (Target, any, error) {
 		t = v.Target
 	case *Grant:
 		t = v.Offer.Target
+	case *Request:
+		t = v.Grant.Offer.Target
 	case *Receipt:
 		t = v.Target
 	}
