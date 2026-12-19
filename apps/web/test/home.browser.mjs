@@ -1,3 +1,4 @@
+import { checkControlCenter } from "./control-center.browser.mjs";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
@@ -217,6 +218,7 @@ try {
     page.off("pageerror",onError)
     await page.unroute("**/app/board/memory")
   }
+  await checkControlCenter(page, projects, rows);
   await page.clock.install({time:new Date("2026-03-11T15:59:00Z")});
   if (process.env.WITCHUP_TEST_HOME_SCALE === "1") {
     page.setDefaultTimeout(30000);
