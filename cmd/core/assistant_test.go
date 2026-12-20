@@ -202,6 +202,16 @@ func TestAssistant(t *testing.T) {
 	input.Report = json.RawMessage(`{}`)
 	call("result", 400)
 	input.Report = json.RawMessage(`{"issues":[],"evidence":["导出应该很快"],"impact":[],"suggestions":[],"unverified":[]}`)
+	input.SnapshotID = uuid.New()
+	call("result", 409)
+	input.SnapshotID = history.Version
+	input.TicketID = uuid.New()
+	call("result", 409)
+	input.TicketID = ticket
+	valid := input.Report
+	input.Report = json.RawMessage(`{"issues":[],"evidence":["sample"],"impact":[],"suggestions":[],"unverified":[],"extra":[]}`)
+	call("result", 400)
+	input.Report = valid
 	call("result", 200)
 	call("result", 200)
 	input.Report = nil

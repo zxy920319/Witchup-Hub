@@ -56,20 +56,20 @@ func (s *ownerServer) assistantReviews(w http.ResponseWriter, r *http.Request, t
 		w.WriteHeader(409)
 		return
 	}
+	var snapshot, review uuid.UUID
 	if op == "result" {
 		if !validAssistantReport(in.Report) {
 			w.WriteHeader(400)
 			return
 		}
-		tag, err := tx.Exec(ctx, "UPDATE assistant_reviews SET report=$5,completed_at=coalesce(completed_at,clock_timestamp()) WHERE "+key+" AND review_id=$4 AND taken_at IS NOT NULL AND NOT cancelled AND model=$6 AND (report IS NULL OR report=$5)", ws, p, d, in.ReviewID, in.Report, model)
-		if err != nil || tag.RowsAffected() != 1 {
+		// Resolve the original immutable scope, even for older senders that only
+		// echo the review ID. Never attribute a stale result to the live ticket.
+		err := tx.QueryRow(ctx, "SELECT ticket_id,snapshot_id FROM assistant_reviews WHERE "+key+" AND review_id=$4 AND lease_id=$5 AND model=$6 AND taken_at IS NOT NULL AND NOT cancelled FOR UPDATE", ws, p, d, in.ReviewID, in.LeaseID, model).Scan(&id, &snapshot)
+		if err != nil || (in.SnapshotID != uuid.Nil && in.SnapshotID != snapshot) || (in.TicketID != uuid.Nil && in.TicketID != id) {
 			w.WriteHeader(409)
 			return
 		}
-		finish(map[string]bool{"ok": true})
-		return
 	}
-	var snapshot, review uuid.UUID
 	if op == "take" {
 		err := tx.QueryRow(ctx, "SELECT ticket_id,snapshot_id,review_id FROM assistant_reviews WHERE "+key+" AND lease_id=$4 AND model=$5 AND taken_at IS NULL AND NOT cancelled ORDER BY created_at LIMIT 1 FOR UPDATE", ws, p, d, in.LeaseID, model).Scan(&id, &snapshot, &review)
 		if err == pgx.ErrNoRows {
@@ -92,6 +92,17 @@ func (s *ownerServer) assistantReviews(w http.ResponseWriter, r *http.Request, t
 		return
 	}
 	switch op {
+	case "result":
+		if current.SnapshotID != snapshot {
+			w.WriteHeader(409)
+			return
+		}
+		tag, err := tx.Exec(ctx, "UPDATE assistant_reviews SET report=$5,completed_at=coalesce(completed_at,clock_timestamp()) WHERE "+key+" AND review_id=$4 AND (report IS NULL OR report=$5)", ws, p, d, in.ReviewID, in.Report)
+		if err != nil || tag.RowsAffected() != 1 {
+			w.WriteHeader(409)
+			return
+		}
+		finish(map[string]bool{"ok": true})
 	case "history":
 		var rows json.RawMessage
 		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('reviewId',review_id,'deviceId',a.device_id,'model',a.model,'version',snapshot_id,'generatedAt',completed_at,'report',report,'state',CASE WHEN report IS NOT NULL THEN 'done' WHEN cancelled THEN 'stale' WHEN revoked_at IS NOT NULL OR expires_at IS NULL OR expires_at<=clock_timestamp() OR a.lease_id<>d.lease_id OR d.model<>a.model THEN 'unknown' WHEN taken_at IS NULL THEN 'queued' ELSE 'running' END) ORDER BY created_at DESC),'[]') FROM assistant_reviews a JOIN assistant_devices d USING(workspace_id,project_id,device_id) WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3`, ws, p, id).Scan(&rows)
