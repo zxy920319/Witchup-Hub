@@ -94,3 +94,21 @@ Owner 在当前对话明确授权强制关闭指定票时，具有 project:manag
 以用户原始目标检查方案是否正确、完整、必要并适合当前阶段。合并或部署前，比较当前要求与交付计划。保留旧证据，只重验受影响部分。核对新快照后按需 ack，更新适用的 Delivery 计划，用 report 记录差异、理由、决定、证据影响、负责方和下一步。确认已读不代表批准豁免。
 
 普通 context 响应的顶层可选字段 latest_progress 与看板当前进度共用最新一条活动执行汇报。它不参与快照摘要，不作为授权或验收依据。没有活动汇报或旧版本未返回此字段时，不推断已通过。上下文读取遇到并发版本冲突时重新读取。
+
+## 交付结果与证据
+
+普通 AC 继续使用文本。目标存在时按需补充 evidence 下的 goal.changes、goal.decisions、goal.references，沿用 goal.result、goal.evidence、goal.gaps、goal.status。未经验证先 report 或 block，明确差距、责任人和下一步。验证后用 complete 提交并读取 evidence 的 Outcomes。它与任务详情共用历史记录，包含提交时间、总结、逐项依据和合并记录，不代表本次部署或本人接受。旧 Hub 只支持原来的四个 Goal 键，其他资料放进 summary。
+
+特定 AC 有明确方法和版本限制时，在 manage 的 task.Plan.Checks 中用 Criteria 原文作键。例如：
+
+```json
+{"Checks":{"用户取回修改的图片":{"method":"runtime","environment":"production","version":"v2","product":"NAS"}}}
+```
+
+读取 context 中对应验收项的 check。complete.evidence 仍以 AC ID 为键，值为下列对象序列化后的 JSON 字符串。session_id 和 snapshot_id 取当前响应顶层的 UUID。
+
+```json
+{"method":"runtime","environment":"production","version":"v2","result":"passed","evidence":"用户权限取回图片并比对内容","session_id":"<session UUID>","snapshot_id":"<snapshot UUID>"}
+```
+
+automated 使用约定的测试环境及版本，不填 product。runtime 还须与 Delivery 产品的环境、版本、已交付状态和验证证据匹配。仅已记录的适用豁免可以填 waived，不能冒充 passed。mixed 涉及本人确认，Agent 不得自批，交由本人决定。Owner 手动结束保持原有语义。服务器可核对绑定和记录一致性，不能从自述证明用户确实操作过。提交证据时只写可分享的结果或受控引用。

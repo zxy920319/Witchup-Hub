@@ -253,6 +253,16 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		t.Helper()
 		var trace db.Trace
 		raw := send("evidence", token, remote.Request{Ticket: ticket}, 200).Evidence
+		if !group {
+			rr := httptest.NewRecorder()
+			h.board(rr, httptest.NewRequest("GET", boardPath+"/"+p.String()+"/"+ticket.String(), nil), actor)
+			var cards []boardCard
+			if json.Unmarshal(raw, &trace) != nil || len(trace.Outcomes) != 1 || json.Unmarshal(rr.Body.Bytes(), &cards) != nil ||
+				len(cards) != 1 || len(cards[0].Outcomes) != 1 || cards[0].Outcomes[0].ID != trace.Outcomes[0].ID ||
+				!bytes.Contains(trace.Outcomes[0].Merges, []byte(result)) || !bytes.Contains(trace.Outcomes[0].Evidence, []byte("AC-1")) {
+				t.Fatal("completion replay must yield a single shared receipt with PR and AC evidence")
+			}
+		}
 		if json.Unmarshal(raw, &trace) != nil || len(trace.Deliveries) != 1 || !trace.Deliveries[0].Current || trace.Deliveries[0].Git.Result != result || (trace.Deliveries[0].Execution == "") != group || strings.Join(trace.Missing, ",") != "checks,acceptance,deployment,runtime" {
 			t.Fatalf("unexpected delivery %+v missing %v", trace.Deliveries, trace.Missing)
 		}

@@ -11,7 +11,7 @@ func (q *Queries) PartialChecks(ctx context.Context, a RemoteContextParams, run,
 	for id, value := range checks {
 		allowed := false
 		for _, ac := range req.Ticket.Definition.Acceptance {
-			if ac.ID == id && ac.Verification != "human" {
+			if ac.ID == id && !needsOwner(ac.Verification) && ac.Check == nil {
 				allowed = true
 			}
 		}

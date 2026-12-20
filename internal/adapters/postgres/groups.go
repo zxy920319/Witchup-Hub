@@ -83,7 +83,7 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 		return ErrInvalidCommand
 	}
 	for _, ac := range ticket.Definition.Acceptance {
-		if !statusOnly && ac.Required && (strings.TrimSpace(evidence[ac.ID]) == "" || delivery != nil && ac.Verification == "human") {
+		if !statusOnly && ac.Required && (strings.TrimSpace(evidence[ac.ID]) == "" || needsOwner(ac.Verification)) {
 			return pgx.ErrNoRows
 		}
 	}

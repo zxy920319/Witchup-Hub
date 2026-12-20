@@ -9,6 +9,7 @@ import {Inbox} from "./inbox";
 import {ProjectSearch} from "./projects";
 import { TicketSession } from "./ticket-sessions";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
+import { OutcomeHistory } from "./outcome-history";
 import {useLive} from "./live";
 import {useReviews} from "./reviews";
 import { HubIcon } from "./hub-icon";
@@ -2408,6 +2409,12 @@ export function OwnerBoard({
                     </ol>
                   </section>
                 )}
+                {!offline && !failed && record?.ID === focus && !!record?.Checks?.length && (
+                  <section className="detail-review">
+                    <h2>{t("Required verification", "约定的验证方式")}</h2>
+                    {record.Checks.map((check) => <p key={check}>{check}</p>)}
+                  </section>
+                )}
                 {offline || failed ? (
                   <p role="alert">
                     {t("Evidence unavailable", "暂时无法读取证据")}
@@ -2567,6 +2574,9 @@ export function OwnerBoard({
                 </ul>
               </section>
             )}
+            {!offline && !failed && record?.ID === current.ID && record.Outcomes?.length ? (
+              <OutcomeHistory card={record} />
+            ) : null}
             {(current.Summary || current.Commit) && (
               <section className="detail-review">
                 <h2>{t("Recorded evidence", "已记录的证据")}</h2>

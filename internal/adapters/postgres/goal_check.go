@@ -20,5 +20,14 @@ func (r Requirements) goalEvidence(evidence map[string]string) (int, bool) {
 			return 0, false
 		}
 	}
-	return 4, true
+	n := 4
+	for _, key := range []string{"goal.changes", "goal.decisions", "goal.references"} {
+		if value, ok := evidence[key]; ok {
+			if strings.TrimSpace(value) == "" {
+				return 0, false
+			}
+			n++
+		}
+	}
+	return n, true
 }

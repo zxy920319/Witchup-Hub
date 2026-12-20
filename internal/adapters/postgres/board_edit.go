@@ -60,6 +60,7 @@ const BoardEditable = `w.state IN ('todo','backlog') AND w.session_id IS NULL
  WHERE EXISTS(SELECT FROM edits WHERE ticket_id=parent.id AND ticket->>'board_archive'='true') OR parent.state IN ('cancelled','done') OR coalesce((lr.record->>'archived')::boolean,false))`
 
 type BoardPlan struct {
+	Checks                            map[string]CheckTarget `json:",omitempty"`
 	Scope, OutOfScope, ResourceScopes []string
 	Type, WorkBranch, TargetBranch    string
 	Resources, Tools                  string `json:",omitempty"`
@@ -153,10 +154,10 @@ func (e BoardEdit) Valid() bool {
 // ApplyBoardEdit runs inside ExecuteOnce. Neither historical definitions nor
 // capture titles used for idempotent creation are updated.
 func (q *Queries) ApplyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit) (Reply, []Message, error) {
-	return q.applyBoardEdit(ctx, w, e, true)
+	return q.applyBoardEdit(ctx, w, e, true, true)
 }
 
-func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, allowReopen bool) (Reply, []Message, error) {
+func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, allowReopen, owner bool) (Reply, []Message, error) {
 	if e.Placement != nil && (e.Placement.Lane != "" || e.Placement.SourceLane != "") {
 		return Reply{}, nil, ErrInvalidCommand
 	}
@@ -321,6 +322,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 			}
 		}
 		acceptance := []map[string]any{}
+		bound := map[string]bool{}
 		for i, text := range plan.Criteria {
 			if strings.TrimSpace(text) == "" || strings.ContainsRune(text, 0) {
 				return Reply{}, nil, ErrInvalidCommand
@@ -341,10 +343,28 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 				used[id] = true
 				item = map[string]any{"id": id, "text": text, "required": true}
 			}
+			if check, ok := plan.Checks[text]; ok {
+				if bound[text] || !check.valid() || item["verification"] == "human" {
+					return Reply{}, nil, ErrInvalidCommand
+				}
+				if old := item["check"]; old != nil && !owner {
+					raw, _ := json.Marshal(old)
+					var prior CheckTarget
+					if json.Unmarshal(raw, &prior) != nil || prior != check {
+						return Reply{}, nil, ErrInvalidCommand
+					}
+				}
+				bound[text] = true
+				item["check"] = check
+				item["verification"] = check.Method
+			}
 			acceptance = append(acceptance, item)
 		}
+		if len(bound) != len(plan.Checks) {
+			return Reply{}, nil, ErrInvalidCommand
+		}
 		for _, a := range previous {
-			if a != nil && (a["verification"] == "human" && a["required"] == true) {
+			if a != nil && (a["check"] != nil && !owner || (a["verification"] == "human" || a["verification"] == "mixed") && a["required"] == true) {
 				return Reply{}, nil, ErrInvalidCommand
 			}
 		}

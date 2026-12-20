@@ -594,6 +594,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return db.Reply{Status: 200, Body: body}, nil, err
 		}
 		if action == "complete" && in.Kind == "close_parent" {
+			if err = q.CheckOutcome(ctx, target, requirements, sid, current.SnapshotID, in.Evidence); err != nil {
+				return db.Reply{}, nil, err
+			}
 			if in.Execution != uuid.Nil || len(in.Merges) != 0 || requirements.Leaf || requirements.Ready == nil || !*requirements.Ready || len(in.Summary) > 2048 {
 				return db.Reply{}, nil, db.ErrInvalidCommand
 			}
@@ -611,6 +614,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		if action == "complete" {
 			if err = q.CheckDelivery(ctx, workspace, in.Project, in.Ticket, requirements.Ticket.Type == "code", false); err != nil {
+				return db.Reply{}, nil, err
+			}
+			if err = q.CheckOutcome(ctx, target, requirements, sid, current.SnapshotID, in.Evidence); err != nil {
 				return db.Reply{}, nil, err
 			}
 		}

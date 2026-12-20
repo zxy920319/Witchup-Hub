@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/witchup/internal/core/evidence"
+	"time"
 )
 
 type TraceTicket struct {
@@ -19,6 +21,7 @@ type TraceDelivery struct {
 	Git                                    VerifiedDelivery
 }
 type Trace struct {
+	Outcomes              []RecordedOutcome
 	TicketKey             string
 	Deliveries            []TraceDelivery
 	CurrentObservationIDs []string
@@ -63,6 +66,10 @@ func (q *Queries) Trace(ctx context.Context, w, p, t uuid.UUID) (Trace, error) {
 		return Trace{}, err
 	}
 	if err = q.traceDeliveries(ctx, w, p, t, &trace); err != nil {
+		return Trace{}, err
+	}
+	trace.Outcomes, err = q.RecordedOutcomes(ctx, w, p, t)
+	if err != nil {
 		return Trace{}, err
 	}
 	// Project only hashes and references, never raw imported records.
@@ -138,4 +145,26 @@ func (trace *Trace) classify(p uuid.UUID) {
 			trace.Missing = append(trace.Missing, string(d))
 		}
 	}
+}
+
+// RecordedOutcome is a historical receipt, never inferred from the board lane.
+type RecordedOutcome struct {
+	ID       string
+	At       time.Time
+	Summary  string
+	Evidence json.RawMessage
+	Merges   json.RawMessage
+}
+
+func (q *Queries) RecordedOutcomes(ctx context.Context, w, p, t uuid.UUID) ([]RecordedOutcome, error) {
+	rows, err := q.db.Query(ctx, `SELECT r.id::text, r.recorded_at, coalesce(r.payload->>'summary',''), r.payload->'evidence', r.payload#>'{git,Merges}'
+ FROM executions e JOIN execution_results r USING(workspace_id,project_id)
+ WHERE (e.workspace_id,e.project_id,e.ticket_id)=($1,$2,$3) AND r.execution_id=e.id
+ UNION ALL SELECT g.id::text,g.recorded_at,g.summary,g.evidence::json,(g.git->'Merges')::json
+ FROM group_decisions g WHERE (g.workspace_id,g.project_id,g.ticket_id)=($1,$2,$3)
+ ORDER BY 2 DESC,1`, w, p, t)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[RecordedOutcome])
 }
