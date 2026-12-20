@@ -194,6 +194,24 @@ these strings to complete.evidence alongside AC entries, for leaves and groups:
 goal.status = achieved, goal.result = observed outcome, goal.evidence = concrete
 check and result, goal.gaps = remaining limitations or none. Preserve human gates.
 
+Re-read the user's words independently of the solution. Check correctness
+and completeness from the user's access path, then check necessity and
+appropriateness against the actual changes. If every AC passes but the
+edited file cannot be retrieved, report that failure, the responsible party
+and next action. Repair and repeat the round trip or block. Never infer
+usable output from a healthy service. Leave independent features out and
+retain necessary security, migration and regression work.
+
+On supported Hubs add goal.changes, goal.decisions and goal.references as
+applicable. Record PRs and commits in merges. Distinguish not run, failed,
+waived and owner-confirmed observations with sources. Read evidence.Outcomes
+after completion and compare the recorded result with the submitted one.
+For an AC with check, use a JSON string as its evidence value. Match method,
+environment and version, bind session_id and snapshot_id from context, and
+include result and evidence. Runtime needs the matching Delivery observation.
+Use waived only for a matching owner exemption. Never self-approve mixed or
+human checks. Keep plain evidence for ordinary AC.
+
 Two explicit status changes are available on supported Hubs. Read current history
 and context first. Neither operation verifies a PR, deployment or human acceptance.
 

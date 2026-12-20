@@ -92,7 +92,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		t.Helper()
 		return send(t, "status", d.Hub[project], remote.Request{Project: project, Native: thread}, 200)
 	}
-	start := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, goals ...string) remote.Request {
+	startWithChecks := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, checks map[string]db.CheckTarget, goals ...string) remote.Request {
 		t.Helper()
 		id := uuid.New()
 		post := func(path string, data any) {
@@ -110,7 +110,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		if len(goals) > 0 {
 			goal = &goals[0]
 		}
-		post("/edit", db.BoardEdit{ID: id, Goal: goal, Project: project, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
+		post("/edit", db.BoardEdit{ID: id, Goal: goal, Project: project, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}, Checks: checks}})
 		token := device.Hub[project]
 		in := remote.Request{Native: native.String(), Project: project, Ticket: id}
 		c := send(t, "context", token, in, 200)
@@ -120,6 +120,9 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		run := send(t, "start", token, in, 200)
 		in.Execution, in.Version, in.Key, in.Summary = *run.Execution, run.Version, uuid.New(), "Verified"
 		return in
+	}
+	start := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, goals ...string) remote.Request {
+		return startWithChecks(t, device, project, nil, goals...)
 	}
 
 	t.Run("device_project_and_native_identity", func(t *testing.T) {
@@ -409,6 +412,25 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 	})
 
+	t.Run("planned_check_requires_current_proof", func(t *testing.T) {
+		in := startWithChecks(t, a, p, map[string]db.CheckTarget{"Works": {Method: "automated", Environment: "browser", Version: "v2"}})
+		current := send(t, "context", a.Hub[p], remote.Request{Native: in.Native, Project: p, Ticket: in.Ticket}, 200)
+		proof := map[string]any{"method": "automated", "environment": "browser", "version": "v2", "session_id": current.Session, "snapshot_id": in.Snapshot, "result": "passed", "evidence": "changed bytes retrieved"}
+		for _, k := range []string{"method", "environment", "version", "session_id", "snapshot_id", "result", "evidence", ""} {
+			old := proof[k]
+			want := 422
+			if k == "" {
+				want = 200
+			} else {
+				proof[k] = ""
+			}
+			data, _ := json.Marshal(proof)
+			in.Key, in.Evidence = uuid.New(), map[string]string{"AC-1": string(data)}
+			send(t, "complete", a.Hub[p], in, want)
+			proof[k] = old
+		}
+		send(t, "complete", a.Hub[p], in, 200)
+	})
 	t.Run("verify_goal_before_completion", func(t *testing.T) {
 		for _, goal := range []string{"", "Family can read files", "Participants know the meeting time"} {
 			in := start(t, a, p, goal)

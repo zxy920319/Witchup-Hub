@@ -122,6 +122,7 @@ type Requirements struct {
 				ID           string
 				Required     bool
 				Verification string
+				Check        *CheckTarget
 			}
 		}
 	}
@@ -136,7 +137,7 @@ func (r Requirements) Check(summary string, evidence map[string]string) bool {
 		return false
 	}
 	for _, c := range r.Ticket.Definition.Acceptance {
-		if c.Verification == "human" && c.Required {
+		if needsOwner(c.Verification) && c.Required {
 			return false
 		}
 		v, ok := evidence[c.ID]

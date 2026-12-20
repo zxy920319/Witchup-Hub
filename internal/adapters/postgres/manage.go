@@ -159,7 +159,7 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 			}
 			relay = true
 		}
-		reply, _, err = q.applyBoardEdit(ctx, w, e, relay)
+		reply, _, err = q.applyBoardEdit(ctx, w, e, relay, false)
 		var impact *ReopenRequired
 		if errors.As(err, &impact) {
 			e.Reopen = map[uuid.UUID]int64{}

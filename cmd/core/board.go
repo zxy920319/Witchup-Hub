@@ -32,6 +32,8 @@ const activeProgressSQL = `coalesce((SELECT pr.summary FROM executions ex JOIN r
  AND ex.state='active' ORDER BY pr.recorded_at DESC,pr.request_id DESC LIMIT 1),'')`
 
 type boardCard struct {
+	Outcomes []db.RecordedOutcome `db:"-" json:",omitempty"`
+	Checks []string `json:",omitempty"`
 	FileCount                                                       int
 	Cover                                                           json.RawMessage
 	Type, WorkBranch, TargetBranch                                  string
@@ -351,7 +353,12 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		ticket = &id
 	}
 	// Read state from Core, using the immutable archive for source metadata only.
-	rows, err := pool.Query(ctx, db.BoardView+` SELECT (SELECT count(distinct (a.file_id,a.version_id)) FROM file_refs a JOIN project_files f ON (f.workspace_id,f.project_id,f.id)=(a.workspace_id,a.project_id,a.file_id) WHERE (a.workspace_id,a.project_id,a.target)=(w.workspace_id,w.project_id,w.id) AND a.kind IN ('ticket','delivery') AND f.deleted_at IS NULL),
+	rows, err := pool.Query(ctx, db.BoardView+` SELECT
+ CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(
+ SELECT concat_ws(' · ',ac->>'id',ac->>'text',ac->>'verification',ac#>>'{check,product}',ac#>>'{check,environment}',ac#>>'{check,version}')
+ FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json) ac
+ WHERE ac->'check' IS NOT NULL OR ac->>'verification' IN ('human','mixed')) END,
+ (SELECT count(distinct (a.file_id,a.version_id)) FROM file_refs a JOIN project_files f ON (f.workspace_id,f.project_id,f.id)=(a.workspace_id,a.project_id,a.file_id) WHERE (a.workspace_id,a.project_id,a.target)=(w.workspace_id,w.project_id,w.id) AND a.kind IN ('ticket','delivery') AND f.deleted_at IS NULL),
  (SELECT json_build_object('file_id',a.file_id,'version_id',a.version_id) FROM file_refs a JOIN project_files f ON (f.workspace_id,f.project_id,f.id)=(a.workspace_id,a.project_id,a.file_id) WHERE (a.workspace_id,a.project_id,a.target)=(w.workspace_id,w.project_id,w.id) AND a.cover AND f.deleted_at IS NULL),coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),coalesce(ed.ticket->>'work_branch',r.record->>'work_branch',''),coalesce((SELECT target FROM run_events WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND target IS NOT NULL ORDER BY version DESC LIMIT 1),ed.ticket->>'target_branch',r.record->>'target_branch',''),
  ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'scope')::text,'null')::json)),
  ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'out_of_scope')::text,'null')::json)),
@@ -434,6 +441,11 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
 		return
 	}
 	if ticket != nil && len(cards) == 1 {
+		cards[0].Outcomes, err = db.New(pool).RecordedOutcomes(ctx, workspace, project, *ticket)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
 		cards[0].Sessions, err = s.linkedSessions(ctx, project, *ticket)
 		if err == nil {
 			offset := 0

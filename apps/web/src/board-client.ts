@@ -56,6 +56,14 @@ export type Card = {
   Archived: boolean;
   Tags: string[];
   Evidence: string[];
+  Checks?: string[];
+  Outcomes?: {
+    ID: string;
+    At: string;
+    Summary: string;
+    Evidence?: Record<string, string> | null;
+    Merges?: { pr: number; result: string; contribution?: string }[] | null;
+  }[];
   Priority: string;
   Attention: string;
   Reason: string;
