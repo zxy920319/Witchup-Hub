@@ -381,6 +381,87 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			t.Fatal("expected one status-only decision")
 		}
 	})
+	t.Run("consolidated_children", func(t *testing.T) {
+		token := a.Hub[p]
+		read := func(id uuid.UUID) remote.Response {
+			return send(t, "context", token, remote.Request{Native: native.String(), Project: p, Ticket: id}, 200)
+		}
+		edit := func(id uuid.UUID, version int64, fields map[string]any) {
+			body, err := json.Marshal(fields)
+			must(err)
+			send(t, "manage", token, remote.Request{Native: native.String(), Project: p, Object: id, Kind: "task", Task: body, Version: version, Key: uuid.New()}, 200)
+		}
+		add := func(parent uuid.UUID, criteria ...string) uuid.UUID {
+			id := uuid.New()
+			fields := map[string]any{"Title": "Fixture", "Description": "Consolidation review", "Tags": []string{}, "Plan": db.BoardPlan{Type: "general", Prepared: len(criteria) > 0, Criteria: criteria}}
+			if parent != uuid.Nil {
+				fields["Parent"] = parent
+				fields["Move"] = true
+			}
+			edit(id, 0, fields)
+			return id
+		}
+		complete := func(id uuid.UUID) {
+			c := read(id)
+			in := remote.Request{Native: native.String(), Project: p, Ticket: id, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New()}
+			in.Version = send(t, "claim", token, in, 200).Version
+			in.Key, in.Workspace = uuid.New(), json.RawMessage(`{"checkout":"isolated"}`)
+			run := send(t, "start", token, in, 200)
+			in.Workspace, in.Key, in.Execution, in.Version = nil, uuid.New(), *run.Execution, run.Version
+			in.Summary = "Verified both checks"
+			in.Evidence = map[string]string{"AC-1": "initial check", "AC-2": "absorbed check"}
+			send(t, "complete", token, in, 200)
+		}
+		parent := add(uuid.Nil)
+		links := map[string]string{}
+		closeRequest := func() remote.Request {
+			c := read(parent)
+			return remote.Request{Native: native.String(), Project: p, Ticket: parent, Version: c.Version, Snapshot: *c.Snapshot, Key: uuid.New(), Kind: "close_parent", Evidence: links, Summary: "absorbed into completed siblings"}
+		}
+		var sources, targets []uuid.UUID
+		for _, text := range []string{"dependencies", "history", "scope"} {
+			src := add(parent, text)
+			dst := add(parent, "existing", text)
+			edit(src, read(src).Version, map[string]any{"Title": "Merged", "Tags": []string{}, "State": "cancelled", "Archived": true})
+			sources = append(sources, src)
+			targets = append(targets, dst)
+			links["consolidated."+src.String()] = dst.String()
+		}
+		stale := closeRequest()
+		send(t, "complete", token, stale, 422)
+		for _, id := range targets {
+			complete(id)
+		}
+		stale.Key = uuid.New()
+		send(t, "complete", token, stale, 409)
+		key := "consolidated." + sources[0].String()
+		delete(links, key)
+		send(t, "complete", token, closeRequest(), 422)
+		other := add(add(uuid.Nil), "existing", "dependencies")
+		complete(other)
+		for _, wrong := range []uuid.UUID{other, targets[1], sources[0]} {
+			links[key] = wrong.String()
+			send(t, "complete", token, closeRequest(), 422)
+		}
+		links[key] = targets[0].String()
+		extra := "consolidated." + targets[0].String()
+		links[extra] = targets[1].String()
+		send(t, "complete", token, closeRequest(), 422)
+		delete(links, extra)
+		req := closeRequest()
+		for range 2 {
+			send(t, "complete", token, req, 200)
+		}
+		receipt := send(t, "history", token, remote.Request{Native: native.String(), Project: p, Object: parent}, 200)
+		if bytes.Count(receipt.Context, []byte("consolidated:v")) != 3 || read(parent).State != "done" {
+			t.Fatal("missing consolidation receipt")
+		}
+		for _, id := range sources {
+			if read(id).State != "cancelled" {
+				t.Fatal("rewrote cancellation")
+			}
+		}
+	})
 	t.Run("optional_goal", func(t *testing.T) {
 		id := uuid.New()
 		read := remote.Request{Native: native.String(), Project: p, Ticket: id}
