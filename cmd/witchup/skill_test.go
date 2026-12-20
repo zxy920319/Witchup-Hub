@@ -156,6 +156,18 @@ func TestSkillInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out strings.Builder
+	guide, err := os.ReadFile(filepath.Join(home, ".agents", "skills", "witchup-tasks", "guide.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{
+		"leave Goal empty", "Definition of Done", "explicit human acceptance",
+		"Example #138", "user-equivalent access", "HTTPS WebDAV", "goal.evidence",
+	} {
+		if !strings.Contains(string(guide), rule) {
+			t.Errorf("synced task guide missing %q", rule)
+		}
+	}
 	if err := manageSkill(home, "list", &out); err != nil {
 		t.Fatal(err)
 	}
