@@ -40,7 +40,7 @@ const continuableRun = `SELECT e.id FROM ticket_work t
  JOIN collaboration_sessions dst ON (dst.workspace_id,dst.project_id,dst.actor_id,dst.device_id,dst.profile_id,dst.binding_id)
  = (src.workspace_id,src.project_id,src.actor_id,src.device_id,src.profile_id,src.binding_id)
  WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$4
- AND t.state='blocked' AND e.state='active' AND dst.id=$5 AND src.id<>dst.id AND dst.ended_at IS NULL`
+ AND t.state IN ('blocked','in_progress') AND e.state='active' AND dst.id=$5 AND src.id<>dst.id AND dst.ended_at IS NULL`
 
 func (q *Queries) ContinuableRun(ctx context.Context, t RemoteContextParams, version int64, sid uuid.UUID) (*uuid.UUID, error) {
 	var run uuid.UUID
@@ -51,18 +51,22 @@ func (q *Queries) ContinuableRun(ctx context.Context, t RemoteContextParams, ver
 	return &run, err
 }
 
-// ContinueBlocked is called only inside start. Attribute the event to the caller,
+// ContinueRun is called only inside start. Attribute the event to the caller,
 // leaving the source execution and its progress bound to the previous session.
-func (q *Queries) ContinueBlocked(ctx context.Context, t RemoteContextParams, sid uuid.UUID, in remote.Request, req Requirements) error {
+func (q *Queries) ContinueRun(ctx context.Context, t RemoteContextParams, sid uuid.UUID, in remote.Request, req Requirements) error {
 	if in.Execution == uuid.Nil || in.Recipient != uuid.Nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 2048 {
 		return ErrInvalidCommand
 	}
+	state := "blocked"
+	if in.Kind == "continue_active" {
+		state = "in_progress"
+	}
 	var run uuid.UUID
-	err := q.db.QueryRow(ctx, continuableRun+" AND e.id=$6 FOR UPDATE OF t,e", t.WorkspaceID, t.ProjectID, t.ID, in.Version, sid, in.Execution).Scan(&run)
+	err := q.db.QueryRow(ctx, continuableRun+" AND e.id=$6 AND t.state=$7 FOR UPDATE OF t,e", t.WorkspaceID, t.ProjectID, t.ID, in.Version, sid, in.Execution, state).Scan(&run)
 	if err != nil {
 		return err
 	}
-	return q.handoffRun(ctx, t, sid, in, "continue_blocked", sid, req.EffectiveTarget(""))
+	return q.handoffRun(ctx, t, sid, in, in.Kind, sid, req.EffectiveTarget(""))
 }
 
 func (q *Queries) ControlRun(ctx context.Context, t RemoteContextParams, sid uuid.UUID, kind string, in remote.Request, req Requirements) (string, error) {

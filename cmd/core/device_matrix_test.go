@@ -335,7 +335,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		read := remote.Request{Native: native.String(), Project: p, Ticket: id}
 		edit := remote.Request{Native: read.Native, Project: p, Object: id, Kind: "task"}
 		for _, step := range []struct{ field, want string }{
-			{"", ""}, {`, "Goal":"访问文件"`, "访问文件"}, {"", "访问文件"}, {`, "Goal":"访问共享文件"`, "访问共享文件"}, {`, "Goal":"  "`, ""},
+			{"", ""}, {`, "Goal":"璁块棶鏂囦欢"`, "璁块棶鏂囦欢"}, {"", "璁块棶鏂囦欢"}, {`, "Goal":"璁块棶鍏变韩鏂囦欢"`, "璁块棶鍏变韩鏂囦欢"}, {`, "Goal":"  "`, ""},
 		} {
 			edit.Task = json.RawMessage(`{"Title":"WebDAV","Tags":[]` + step.field + `}`)
 			edit.Key = uuid.New()
@@ -356,7 +356,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			edit.Version = current.Version
 		}
 		history := send(t, "history", a.Hub[p], remote.Request{Native: read.Native, Project: p, Object: id}, 200)
-		if !bytes.Contains(history.Context, []byte("访问共享文件")) {
+		if !bytes.Contains(history.Context, []byte("璁块棶鍏变韩鏂囦欢")) {
 			t.Fatal("missing goal history")
 		}
 	})
@@ -916,12 +916,29 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "report", b.Hub[p], third, 200)
 	})
 
+	t.Run("one_session_continues_two_active_tickets", func(t *testing.T) {
+		thread := uuid.NewString()
+		for _, old := range []remote.Request{start(t, a, p), start(t, a, p)} {
+			next := old
+			next.Native, next.Key, next.Kind = thread, uuid.New(), "continue_active"
+			send(t, "start", b.Hub[p], next, 409)
+			run := send(t, "start", a.Hub[p], next, 200)
+			old.Version = run.Version
+			send(t, "report", a.Hub[p], old, 409)
+			next.Kind, next.Execution, next.Version, next.Key = "", *run.Execution, run.Version, uuid.New()
+			send(t, "report", a.Hub[p], next, 200)
+		}
+	})
+
 	t.Run("competing_continuations_and_replay", func(t *testing.T) {
 		orig := start(t, a, p)
 		key := a.Hub[p]
-		orig.Version = send(t, "block", key, orig, 200).Version
+		c := send(t, "context", key, remote.Request{Project: p, Native: uuid.NewString(), Ticket: orig.Ticket}, 200)
+		if c.Continuable == nil || *c.Continuable != orig.Execution || c.Execution != nil {
+			t.Fatal("missing active continuation")
+		}
 		next := orig
-		next.Kind, next.Native, next.Key = "continue_blocked", uuid.NewString(), uuid.New()
+		next.Kind, next.Native, next.Key = "continue_active", uuid.NewString(), uuid.New()
 		bad := next
 		bad.Snapshot = uuid.New()
 		send(t, "start", key, bad, 409)
@@ -965,7 +982,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "start", key, changed, 409)
 		var active, prior, events int
 		err := pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE state='active'),count(*) FILTER(WHERE state='handed_off'),
- (SELECT count(*) FROM run_events WHERE ticket_id=$1 AND kind='continue_blocked')
+ (SELECT count(*) FROM run_events WHERE ticket_id=$1 AND kind='continue_active')
  FROM executions WHERE ticket_id=$1`, orig.Ticket).Scan(&active, &prior, &events)
 		if err != nil || active != 1 || prior != 1 || events != 1 {
 			t.Fatal("inconsistent audit", active, prior, events, err)
