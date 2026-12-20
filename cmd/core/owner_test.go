@@ -125,7 +125,11 @@ func TestOwnerSessions(t *testing.T) {
 		if body != "" {
 			method = "POST"
 		}
-		r := httptest.NewRequest(method, "/owner/"+path, strings.NewReader(body))
+		url := "/owner/" + path
+		if strings.HasPrefix(path, "/app/") {
+			url = path
+		}
+		r := httptest.NewRequest(method, url, strings.NewReader(body))
 		r.Host = "core.test"
 		r.TLS = &tls.ConnectionState{}
 		r.Header.Set("Origin", origin)
@@ -203,6 +207,44 @@ func TestOwnerSessions(t *testing.T) {
 	first, second := list(a), list(b)
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
+	t.Run("Waza", func(t *testing.T) {
+		var project uuid.UUID
+		must(pool.QueryRow(ctx, "SELECT id FROM projects LIMIT 1").Scan(&project))
+		old := h.app
+		defer func() { h.app = old }()
+		h.app = &installedCalendar{project: project}
+		const path = "/app/board/waza"
+		const list = `{"kind":"list","query":"Test"}`
+		call(path, nil, list, "", "", 401)
+		call(path, a, list, "bad", "", 403)
+		post := func(in promptRequest, status int) string {
+			data, _ := json.Marshal(in)
+			return call(path, a, string(data), first.CSRF, "", status).Body.String()
+		}
+		in := promptRequest{Kind: "save", ID: uuid.New(), Key: uuid.New(), Title: "Review", Body: "Test 中文"}
+		post(in, 200)
+		post(in, 200)
+		search := promptRequest{Kind: "list", Query: "test"}
+		if strings.Count(post(search, 200), "Test 中文") != 1 {
+			t.Fatal("replay or search")
+		}
+		in.Key = uuid.New()
+		in.Version = 1
+		in.Body = "Updated"
+		post(in, 200)
+		in.Key = uuid.New()
+		in.Kind = "delete"
+		post(in, 409)
+		if !strings.Contains(post(promptRequest{Kind: "list"}, 200), "Updated") {
+			t.Fatal("lost edit")
+		}
+		in.Version = 2
+		post(in, 200)
+		post(in, 200)
+		if post(promptRequest{Kind: "list"}, 200) != "[]" {
+			t.Fatal("delete")
+		}
+	})
 	testWorkspaceDrill(t, schema)
 	// Release reservations only in this disposable downgrade fixture.
 	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")

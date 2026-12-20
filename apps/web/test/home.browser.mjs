@@ -141,6 +141,43 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WITCHUP_WAZA_TEST === "1") {
+    let rows = [];
+    await page.route("**/app/board/waza", route => {
+      const input = route.request().postDataJSON();
+      if (input.kind === "list") return route.fulfill({ json: rows.filter(row => row.body.includes(input.query)) });
+      rows = input.kind === "delete" ? [] : [{id: input.id, title: input.title, body: input.body, version: input.version+1}];
+      return route.fulfill({ json: {ok:true} });
+    });
+    for (const width of [1280,390]) {
+      await page.setViewportSize({width,height:820});
+      await page.goto("https://fixture.invalid/app/#home");
+      await page.locator('a[href="#waza"]').click();
+      const main = page.locator(".pocket");
+      await main.locator(".primary").click();
+      await main.locator("form input").fill("Review");
+      await main.locator("textarea").fill("Check 中文");
+      await main.locator(".primary").click();
+      await main.getByText("Check 中文").waitFor();
+      await page.reload();
+      await main.getByText("Check 中文").waitFor();
+      await main.locator("article button").first().click();
+      await main.locator("textarea").fill("Updated");
+      await main.locator(".primary").click();
+      await main.getByText("Updated").waitFor();
+      await main.locator("input").fill("missing");
+      await main.locator("article").waitFor({state:"detached"});
+      await main.locator("input").fill("Updated");
+      await main.getByText("Updated").waitFor();
+      page.once("dialog", dialog => dialog.accept());
+      await main.locator("article button").last().click();
+      await main.locator("article").waitFor({state:"detached"});
+      assert.deepEqual(rows,[]);
+    }
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if(process.env.WITCHUP_IDEA_TEST==="1"){
    for(const width of [1280,390]){
     await page.setViewportSize({width,height:820});
