@@ -8,7 +8,7 @@ export function HubRail({
   page, csrf, attention,
   project,
 }: {
-  page: "home" | "calendar" | "projects" | "ideas";
+  page: "home" | "calendar" | "projects" | "ideas" | "waza";
   project?: string; csrf?:string; attention?:(n:number)=>void;
 }) {
   return (
@@ -22,6 +22,7 @@ export function HubRail({
       </a>
       <a href="#projects" aria-current={page==="projects"?"page":undefined}><HubIcon name="Layers" />{t("Projects","项目")}</a>
       <a href="#ideas" aria-current={page==="ideas"?"page":undefined}><HubIcon name="Lightbulb"/>Ideas</a>
+      <a href="#waza" aria-current={page==="waza"?"page":undefined}><HubIcon name="AlignLeft"/>Waza</a>
       <a href={project ? "#board?project=" + project : "#board"}>
         <HubIcon name="Columns3" />{t("Board", "看板")}
       </a>

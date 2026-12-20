@@ -405,6 +405,7 @@ function Editor({
   );
 }
 
+import { Waza } from "./waza";
 import { Ideas } from "./ideas";
 import { Projects } from "./projects";
 import { Home } from "./home";
@@ -413,15 +414,16 @@ import { Install, OwnerBoard } from "./owner-board.js";
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
   const home = installed && (!route || route === "#home" || route==="#notifications");
+  const waza = installed && route === "#waza";
   const ideas=installed && (route==="#ideas"||route.startsWith("#ideas?"));
   const catalog=installed && route==="#projects";
   const onBoard =
-    installed && (route === "#board" || route.startsWith("#board?") || home || catalog || ideas);
+    installed && (route === "#board" || route.startsWith("#board?") || home || catalog || ideas || waza);
   useLayoutEffect(() => {
-    const page = home || ideas ? "home-page" : onBoard ? "board-page" : "calendar-page";
+    const page = home || ideas || waza ? "home-page" : onBoard ? "board-page" : "calendar-page";
     document.documentElement.classList.add(page);
     return () => document.documentElement.classList.remove(page);
-  }, [home, ideas, onBoard]);
+  }, [home, ideas, waza, onBoard]);
   useEffect(() => {
     const change = () => setRoute(location.hash);
     window.addEventListener("hashchange", change);
@@ -813,6 +815,7 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
+  if(session && waza) return <Waza key={session.current} csrf={session.csrf} offline={offline}/>;
   if(session && ideas) return <Ideas key={session.current+route} session={session.current} csrf={session.csrf} offline={offline} initial={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
   if(session && catalog) return <Projects key={session.current} session={session.current} csrf={session.csrf} offline={offline}/>;
   if (session && home) return <Home key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
