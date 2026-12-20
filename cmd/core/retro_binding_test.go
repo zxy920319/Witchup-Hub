@@ -117,7 +117,7 @@ func TestRetroBindingPostgres(t *testing.T) {
 			t.Fatal("history changed")
 		}
 	}
-	for _, suffix := range []string{"", "?project=" + p.String(), "?project=" + other.String()} {
+	for _, suffix := range []string{"", "/" + p.String(), "/" + other.String()} {
 		rec := httptest.NewRecorder()
 		s.workspacePanel(rec, httptest.NewRequest("GET", boardPath+"/workspace/retrospectives"+suffix, nil), owner)
 		var rows []struct {
@@ -126,7 +126,7 @@ func TestRetroBindingPostgres(t *testing.T) {
 			Revision int
 		}
 		must(json.Unmarshal(rec.Body.Bytes(), &rows))
-		if suffix == "?project="+other.String() {
+		if suffix == "/"+other.String() {
 			if len(rows) != 0 {
 				t.Fatal(rows)
 			}

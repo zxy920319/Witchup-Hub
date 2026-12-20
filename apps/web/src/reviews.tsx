@@ -60,7 +60,7 @@ export function useReviews(
     const ctrl = new AbortController();
     setLoaded("");
     warn("");
-    fetch(base + "/retrospectives" + (global ? "" : "?project=" + project), {
+    fetch(base + "/retrospectives" + (global ? "" : "/" + project), {
       cache: "no-store",
       signal: ctrl.signal,
     })

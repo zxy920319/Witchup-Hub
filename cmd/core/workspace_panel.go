@@ -41,9 +41,10 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
 		var result []byte
 		var err error
-		if path == "/retrospectives" {
+		if path == "/retrospectives" || strings.HasPrefix(path, "/retrospectives/") {
 			var project *uuid.UUID
-			if raw := r.URL.Query().Get("project"); raw != "" {
+			if path != "/retrospectives" {
+				raw := strings.TrimPrefix(path, "/retrospectives/")
 				id, e := uuid.Parse(raw)
 				if e != nil {
 					w.WriteHeader(400)
