@@ -36,6 +36,30 @@ in Space witchup at that commit. Recheck HEAD if it moved during the read.
 On denial, offline access, stale index, or conflicts, report the gap and
 pause affected decisions. Never substitute a cached copy. Retain local rules.
 
+## Plan from the user's Goal
+
+Preserve the user's words and source (plain text or a user story). Keep agent
+proposals separate. For a referenced Goal, state this ticket's contribution.
+Without a Goal or reference, keep the short path: use existing requirements
+and AC, leave Goal empty and skip extra planning fields.
+
+Reuse the description and Plan where needed. A single sentence can suffice.
+Define scope and exclusions, the simplest viable solution and observable AC.
+Inherit project requirements. The Definition of Done states what the user
+can do and where to stop. Neither the plan nor passing its AC can override
+the Goal. Verify as the agent by default. Preserve explicit human acceptance.
+
+Before starting, check dependencies, grants and Delivery. For each material
+gap identify the responsible party and next action. Distinguish required
+access from a chosen method. Compare alternatives only when useful.
+
+Example #138: "Modify my NAS image and return it to me." Reuse the attachment
+flow. On the agreed deployment, read an authorized image, edit it and retrieve
+the returned file with user-equivalent access. Record the deployed version,
+environment and observed change. Attachment visibility alone proves neither
+return nor personal acceptance. If retrieval fails, report the gap and fix it.
+Stop once the round trip and agreed checks pass. Skip a general file manager.
+
 ## Work towards the requested outcome
 
 Read Goal, acceptance and target environment before choosing a method. Separate
