@@ -1366,6 +1366,16 @@ export function OwnerBoard({
                 </button>
                 <small>{t("Project", "项目")}</small>
                 <button
+                  disabled={!project || offline || busy || !!title}
+                  onClick={() => {
+                    toggle(false);
+                    setSection("about");
+                    manage(true);
+                  }}
+                >
+                  {t("About this project", "关于此项目")}
+                </button>
+                <button
                   disabled={offline || busy || !!title}
                   onClick={() => {
                     toggle(false);
