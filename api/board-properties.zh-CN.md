@@ -4,7 +4,7 @@
 
 Owner 通过带 CSRF 的 POST /app/board/properties 传 Project 读取 Version 和 Data。写入同时提供当前 Version 与完整 Data，包含 Labels、Fields、Values，最大请求 1 MiB。版本冲突返回 409，重新读取后处理。多选值以换行分隔。标签关联仍使用任务 Tags。字段不修改任务验收定义。
 
-GET /app/board/workspace/archives/{项目 UUID} 汇总规格、附件和任务归档记录。归档不会删除附件、引用或历史。附件使用 workspace 的 archive_file 操作，TargetRef 为当前文件版本。规格与任务保留原写入检查。批量操作逐项执行，在首个拒绝处停止并显示已成功数量。旧记录缺少归档时间或操作者时留空。
+GET /app/board/workspace/archives/{项目 UUID} 汇总规格、附件和任务归档记录。归档不会删除附件、引用或历史。附件使用 workspace 的 archive_file 操作，TargetRef 为当前文件版本。已取消和已完成的任务可单独提交 Archived，解除归档不改变原状态。待办任务可以在同一次编辑中取消并归档，仍须通过取消资格与子任务检查。未取消的代码任务仍须满足交付门禁。批量操作逐项执行，在首个拒绝处停止并显示已成功数量。旧记录缺少归档时间或操作者时留空。
 
 GET /app/board/workspace/timeline/{项目 UUID} 返回最近 500 条项目事件，任务属性差异来自相邻编辑快照。当前没有通用 Automation 运行时。
 
