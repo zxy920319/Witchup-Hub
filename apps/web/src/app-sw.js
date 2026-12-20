@@ -14,7 +14,7 @@ const shell = [
 // Only a count is delivered. Never put ticket content on the lock screen.
 self.addEventListener("push", event => {
   const count = Number(event.data?.json()?.count) || 1;
-  event.waitUntil(self.registration.showNotification("Witchup", {
+  event.waitUntil(self.registration.showNotification("WuMode Hub", {
     body: self.navigator.language.startsWith("zh") ? "有 "+count+" 条新通知" : count+" new notification"+(count===1?"":"s"),
     tag:"witchup-inbox",icon:"/app/192.png"
   }));

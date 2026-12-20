@@ -12,10 +12,10 @@ export function HubRail({
   project?: string; csrf?:string; attention?:(n:number)=>void;
 }) {
   return (
-    <div role="navigation" aria-label="Witchup" className="hub-rail">
+    <div role="navigation" aria-label="WuMode Hub" className="hub-rail">
       <strong className="hub-brand">
         <img src={logo} alt="" />
-        witchup
+        WuMode Hub
       </strong>
       <a href="#home" aria-current={page === "home" ? "page" : undefined}>
         <HubIcon name="House" />{t("Home", "首页")}

@@ -840,7 +840,7 @@ function Calendar() {
           e.currentTarget.reset();
         }}
       >
-        <strong>Witchup</strong>
+        <strong>WuMode Hub</strong>
         <h1>{t("Calendar", "日历")}</h1>
         <label>
           {t("Owner preview token", "预览访问令牌")}
@@ -928,7 +928,7 @@ function Calendar() {
       <div className="calendar-content">
       <header className="top">
         <div>
-          {!installed && <strong className="brand">Witchup</strong>}
+          {!installed && <strong className="brand">WuMode Hub</strong>}
           <h1>{t("Calendar", "日历")}</h1>
         </div>
         <button className="primary" onClick={() => editor(fresh(day))}>

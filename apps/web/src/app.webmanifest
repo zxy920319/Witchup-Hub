@@ -1,7 +1,7 @@
 {
   "id": "/app/",
-  "name": "Witchup Hub",
-  "short_name": "Witchup",
+  "name": "WuMode Hub",
+  "short_name": "WuMode",
   "start_url": "/app/#home",
   "scope": "/app/",
   "display": "standalone",
