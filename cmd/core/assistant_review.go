@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -10,8 +11,31 @@ import (
 )
 
 func validAssistantReport(raw json.RawMessage) bool {
-	var data map[string][]string
-	if json.Unmarshal(raw, &data) != nil || len(data) != 5 || len(data["evidence"]) == 0 {
+	// A map alone accepts duplicate (including escaped) keys with last-write wins.
+	if !json.Valid(raw) {
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return false
+	}
+	data := make(map[string][]string, 5)
+	for dec.More() {
+		tok, err := dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok || len(data) >= 5 {
+			return false
+		}
+		if _, seen := data[key]; seen {
+			return false
+		}
+		var entries []string
+		if dec.Decode(&entries) != nil || entries == nil {
+			return false
+		}
+		data[key] = entries
+	}
+	if len(data) != 5 || len(data["evidence"]) == 0 {
 		return false
 	}
 	for _, k := range []string{"evidence", "issues", "impact", "suggestions", "unverified"} {

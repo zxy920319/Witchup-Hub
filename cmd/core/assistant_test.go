@@ -211,9 +211,30 @@ func TestAssistant(t *testing.T) {
 	valid := input.Report
 	input.Report = json.RawMessage(`{"issues":[],"evidence":["sample"],"impact":[],"suggestions":[],"unverified":[],"extra":[]}`)
 	call("result", 400)
+	input.Report = json.RawMessage(`{"issues":[],"evidence":["first"],"impact":[],"suggestions":[],"unverified":[],"evid\u0065nce":["last"]}`)
+	call("result", 400)
+	check := func(want bool) {
+		t.Helper()
+		var recorded bool
+		must(pool.QueryRow(ctx, "SELECT report IS NOT NULL AND completed_at IS NOT NULL FROM assistant_reviews WHERE workspace_id=$1 AND project_id=$2 AND review_id=$3", ws, p, reviewID).Scan(&recorded))
+		if recorded != want {
+			t.Fatal("unexpected report state")
+		}
+	}
+	check(false)
 	input.Report = valid
-	call("result", 200)
-	call("result", 200)
+	call("result", 200) // lost ACK
+	check(true)
+	if strings.TrimSpace(call("result", 200)) != `{"ok":true}` {
+		t.Fatal("missing replay acknowledgement")
+	}
+	input.Report = json.RawMessage(`{"issues":["changed"],"evidence":["sample"],"impact":[],"suggestions":[],"unverified":[]}`)
+	call("result", 409)
+	var same bool
+	must(pool.QueryRow(ctx, "SELECT report=$4::jsonb FROM assistant_reviews WHERE workspace_id=$1 AND project_id=$2 AND review_id=$3", ws, p, reviewID, valid).Scan(&same))
+	if !same {
+		t.Fatal("stored report changed")
+	}
 	input.Report = nil
 
 	input.Model = codexReviewModel
