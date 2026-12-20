@@ -158,6 +158,20 @@ deployment, production data changes or new HTTP routes are involved.
 
 ## Retrospectives and improvements (WU-014)
 
+The owner workspace command with Action `retro` accepts optional `TicketID`
+and `RetroKind` (success, failure or comparison). A project report can start
+without a ticket. A later revision may bind it to one ticket in that project.
+The binding belongs to the report ID across revisions. It cannot change, and
+two reports cannot claim the same ticket. A stale revision or conflicting
+binding returns 409. Refresh workspace activity and open the existing report
+for that ticket without overwriting a local draft.
+
+Activity reports expose `ticket_id`, `kind` and `runs`. Group by report ID and
+use the highest revision for ticket lookup. Older unbound versions stay
+unbound. Each run captures the execution, context snapshot, state, result,
+merge references and evidence available at save time. The original ticket
+and any approved follow-up tickets have independent roles.
+
 The [shared retrospective fixture](compat/retrospective.json) exercises the legacy
 SQLite service and the process-local Go board. A retrospective keeps its source
 scope, versioned evidence and author history, even when it yields no proposals.

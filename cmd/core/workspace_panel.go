@@ -16,6 +16,8 @@ import (
 )
 
 type panelCommand struct {
+	RetroKind                                               string
+	TicketID                                                uuid.UUID
 	Category, Background                                    string
 	Dimming                                                 int
 	Repository                                              *repoSetting
@@ -90,7 +92,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
  LEFT JOIN live_device_sessions live ON (live.workspace_id,live.project_id,live.id)=(cs.workspace_id,cs.project_id,cs.id)
  WHERE cs.workspace_id=$1 AND cs.project_id=$2),'[]'),
  'repos',coalesce((SELECT json_agg(json_build_object('success',(SELECT success_at FROM delivery_sync s WHERE s.workspace_id=b.workspace_id AND s.project_id=b.project_id AND s.revision=b.revision),'name',full_name,'branch',canonical_branch,'method',merge_method,'revision',revision) ORDER BY revision DESC) FROM active_repository_bindings b WHERE workspace_id=$1 AND project_id=$2),'[]'),
- 'reports',coalesce((SELECT json_agg(json_build_object('id',id,'revision',revision,'title',report->>'title','body',report->>'body','at',recorded_at) ORDER BY recorded_at DESC) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2),'[]'),
+ 'reports',coalesce((SELECT json_agg(json_build_object('id',id,'revision',revision,'title',report->>'title','body',report->>'body','ticket_id',report->>'ticket_id','kind',report->>'kind','runs',coalesce(report->'runs','[]'),'at',recorded_at) ORDER BY recorded_at DESC) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2),'[]'),
  'feeds',coalesce((SELECT json_agg(json_build_object('id',id,'at',created_at) ORDER BY created_at DESC) FROM calendar_feeds WHERE workspace_id=$1 AND project_id=$2 AND owner_id=$3 AND revoked_at IS NULL),'[]'),
  'files',coalesce((SELECT json_agg(json_build_object('id',id,'type',media_type,'size',byte_length,'sha',sha256)) FROM legacy_attachments WHERE workspace_id=$1 AND project_id=$2),'[]'),
  'tools',coalesce((SELECT json_agg(record->'requirements') FROM legacy_records WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),'[]')
@@ -194,18 +196,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				return reviewResult(ctx, tx, ws, owner, c)
 			}
 			if c.Action == "retro" {
-				if c.ID == uuid.Nil || strings.TrimSpace(c.Title) == "" || strings.TrimSpace(c.Body) == "" {
-					return db.ErrInvalidCommand
-				}
-				var active bool
-				if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
-					return err
-				}
-				if !active {
-					return pgx.ErrNoRows
-				}
-				return tx.QueryRow(ctx, `INSERT INTO retrospectives(workspace_id,project_id,id,revision,actor_id,report)
- SELECT $1,$2,$3,$4::bigint+1,$5,json_build_object('title',$6::text,'body',$7::text,'source','owner-board') WHERE $4=coalesce((SELECT max(revision) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND report->>'source'='owner-board'),0) RETURNING id`, ws, c.Project, c.ID, c.Version, owner, c.Title, c.Body).Scan(&c.ID)
+				return db.AppendRetro(ctx, tx, ws, c.Project, owner, db.RetroRevision{ID: c.ID, Ticket: c.TicketID, Version: c.Version, Title: c.Title, Body: c.Body, Kind: c.RetroKind})
 			}
 			if c.Action == "project" {
 				if utf8.RuneCountInString(c.Category) > 80 || strings.ContainsAny(c.Category, "\x00\r\n") || c.Dimming < 0 || c.Dimming > 90 || len(c.Background) > 1<<20 {
