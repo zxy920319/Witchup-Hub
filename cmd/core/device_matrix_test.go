@@ -335,7 +335,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		read := remote.Request{Native: native.String(), Project: p, Ticket: id}
 		edit := remote.Request{Native: read.Native, Project: p, Object: id, Kind: "task"}
 		for _, step := range []struct{ field, want string }{
-			{"", ""}, {`, "Goal":"璁块棶鏂囦欢"`, "璁块棶鏂囦欢"}, {"", "璁块棶鏂囦欢"}, {`, "Goal":"璁块棶鍏变韩鏂囦欢"`, "璁块棶鍏变韩鏂囦欢"}, {`, "Goal":"  "`, ""},
+			{"", ""}, {`, "Goal":"访问文件"`, "访问文件"}, {"", "访问文件"}, {`, "Goal":"访问共享文件"`, "访问共享文件"}, {`, "Goal":"  "`, ""},
 		} {
 			edit.Task = json.RawMessage(`{"Title":"WebDAV","Tags":[]` + step.field + `}`)
 			edit.Key = uuid.New()
@@ -356,7 +356,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			edit.Version = current.Version
 		}
 		history := send(t, "history", a.Hub[p], remote.Request{Native: read.Native, Project: p, Object: id}, 200)
-		if !bytes.Contains(history.Context, []byte("璁块棶鍏变韩鏂囦欢")) {
+		if !bytes.Contains(history.Context, []byte("访问共享文件")) {
 			t.Fatal("missing goal history")
 		}
 	})
@@ -914,6 +914,18 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "report", b.Hub[p], read, 200)
 		send(t, "report", a.Hub[p], second, 200)
 		send(t, "report", b.Hub[p], third, 200)
+	})
+
+	t.Run("continue_after_source_session_ended", func(t *testing.T) {
+		in := start(t, a, p)
+		in.Native, in.Key, in.Kind = uuid.NewString(), uuid.New(), "continue_active"
+		run := send(t, "start", a.Hub[p], in, 200)
+		tag, err := pool.Exec(ctx, "UPDATE collaboration_sessions SET ended_at=clock_timestamp() WHERE id=$1", run.Session)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("end source session", err)
+		}
+		in.Native, in.Key, in.Version, in.Execution = uuid.NewString(), uuid.New(), run.Version, *run.Execution
+		send(t, "start", a.Hub[p], in, 200)
 	})
 
 	t.Run("one_session_continues_two_active_tickets", func(t *testing.T) {
