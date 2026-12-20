@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -588,6 +589,35 @@ func TestDeviceTicketMatrix(t *testing.T) {
 				must(json.NewDecoder(res.Body).Decode(out))
 			}
 		}
+		// Optional interoperability run with the Windows ledger test. Only disposable
+		// typed frames cross the fixture directory. Pairing keys remain in this process.
+		exchange := os.Getenv("WITCHUP_TEST_LEDGER") == "1"
+		sendFrame := func(name string, v any) {
+			buf, err := json.Marshal(v)
+			must(err)
+			path := "/tmp/witchup-exchange/" + name
+			f, err := os.OpenFile(path+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			must(err)
+			_, err = f.Write(buf)
+			must(err)
+			must(f.Close())
+			must(os.Rename(path+".part", path))
+		}
+		readFrame := func(name string, v any) {
+			t.Helper()
+			deadline := time.Now().Add(45 * time.Second)
+			for {
+				b, err := os.ReadFile("/tmp/witchup-exchange/" + name)
+				if err == nil {
+					must(desktop.Decode(b, v))
+					return
+				}
+				if !os.IsNotExist(err) || time.Now().After(deadline) {
+					t.Fatal("missing desktop frame", name)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
 		begin := func(r remote.Request, capability string, disconnect bool) *slot {
 			t.Helper()
 			tree := uuid.New()
@@ -602,6 +632,10 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			capJSON, err := json.Marshal(capability)
 			must(err)
 			offer := desktop.Offer{Version: 1, Target: target, Capability: capJSON, Challenge: uuid.New()}
+			if exchange && !disconnect && capability == "dsh_proposal" {
+				sendFrame("target", target)
+				readFrame("offer", &offer)
+			}
 			if disconnect {
 				bad := v.plan
 				bad.Request = uuid.New()
@@ -646,6 +680,109 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			call(v, "receipt", desktop.Receipt{Target: v.plan.Target, Lease: v.grant.Lease, Epoch: v.grant.Epoch, SourceEpoch: v.grant.Epoch, SourceLease: v.grant.Lease, Request: v.plan.Request, Seq: n, Event: event}, code, nil)
 		}
 		begin(start(t, a, p), "dsh_proposal", true)
+		if exchange {
+			v := begin(start(t, a, p), "dsh_proposal", false)
+			sendFrame("request", v.task)
+			var lost []desktop.Receipt
+			readFrame("sent", &lost)
+			if len(lost) != 2 {
+				t.Fatal("missing original events")
+			}
+			for _, r := range lost {
+				call(v, "receipt", r, 200, nil)
+			}
+			call(v, "withdraw", v.grant, 200, nil)
+			sendFrame("disconnected", true)
+			var o desktop.Offer
+			readFrame("reconnect", &o)
+			var fresh desktop.Grant
+			call(v, "offer", o, 200, &fresh)
+			sendFrame("grant", fresh)
+			var replay []desktop.Receipt
+			readFrame("replay", &replay)
+			if len(replay) != 3 || replay[2].Event != "uncertain" {
+				t.Fatal("wrong recovery")
+			}
+			var acks []desktop.Receipt
+			for _, r := range replay {
+				var response desktop.Receipt
+				call(v, "receipt", r, 200, &response)
+				acks = append(acks, response)
+			}
+			call(v, "withdraw", fresh, 200, nil)
+			var phase desktop.Status
+			call(v, "status", v.plan.Target, 200, &phase)
+			if phase.Phase != "uncertain" || phase.Sequence != 3 || phase.Available {
+				t.Fatal("unsafe restart")
+			}
+			var count int
+			must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE execution_id=$1 AND action IN ('receipt','model-once')`, v.plan.Target.Execution).Scan(&count))
+			if count != 3 {
+				t.Fatal("duplicate receipts")
+			}
+			sendFrame("acks", acks)
+			var complete bool
+			readFrame("verified", &complete)
+			if !complete {
+				t.Fatal("local and remote events disagree")
+			}
+		}
+
+		if os.Getenv("WITCHUP_TEST_LEASE_EXPIRY") == "1" {
+			pending := start(t, a, p)
+			v := begin(pending, "codex_text", false)
+			ack(v, 1, "intent", 200)
+			ack(v, 2, "approved", 200)
+			call(v, "model-once", v.task, 403, nil)
+			ack(v, 3, "launch", 200)
+			call(v, "model-once", v.task, 200, nil)
+			// Lose the reservation reply. Reconnect after the real server deadline.
+			delay := time.Until(time.Unix(v.grant.Expires+1, 0))
+			if delay <= 0 || delay > 122*time.Second {
+				t.Fatal("unexpected deadline")
+			}
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+				t.Fatal("interrupted")
+			}
+			call(v, "poll", v.grant, 403, nil)
+			call(v, "model-once", v.task, 403, nil)
+			ack(v, 4, "result", 403)
+			recoverOffer := v.grant.Offer
+			recoverOffer.Challenge = uuid.New()
+			call(v, "offer", recoverOffer, 403, nil)
+			recoverOffer.Capability = desktop.Recovery(v.task.Digest())
+			foreign := recoverOffer
+			foreign.Target.Device = uuid.New()
+			call(v, "offer", foreign, 403, nil)
+			var g desktop.Grant
+			call(v, "offer", recoverOffer, 200, &g)
+			if g.Epoch != v.grant.Epoch+1 || g.Lease == v.grant.Lease {
+				t.Fatal("lease reused")
+			}
+			var phase desktop.Status
+			call(v, "poll", g, 200, &phase)
+			if phase.Phase != "launch" || phase.Sequence != 3 {
+				t.Fatal("recovery dispatched work")
+			}
+			call(v, "model-once", v.task, 403, nil)
+			bad := v.task
+			bad.Grant = g
+			call(v, "model-once", bad, 403, nil)
+			r := desktop.Receipt{Target: v.plan.Target, Lease: g.Lease, Epoch: g.Epoch, SourceEpoch: v.grant.Epoch, SourceLease: v.grant.Lease, Request: v.plan.Request, Seq: 4, Event: "uncertain"}
+			call(v, "receipt", r, 200, nil)
+			call(v, "receipt", r, 200, nil)
+			call(v, "withdraw", g, 200, nil)
+			pending.Recipient = status(t, b, p, up.Native).Session
+			pending.Key = uuid.New()
+			sender("handoff", pending, 409)
+			var models, receipts int
+			must(pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE action='model-once'),count(*) FILTER(WHERE action='receipt') FROM desktop_audit WHERE workspace_id=$1 AND execution_id=$2`, w, v.plan.Target.Execution).Scan(&models, &receipts))
+			if models != 1 || receipts != 4 {
+				t.Fatal("duplicate reservation or evidence")
+			}
+		}
 		left, right := begin(work, "agy_text", false), begin(start(t, a, p), "codex_text", false)
 		if left.grant.Lease == right.grant.Lease {
 			t.Fatal("shared lease")
