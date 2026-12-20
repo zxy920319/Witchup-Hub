@@ -87,6 +87,25 @@ func writeRecord(ctx context.Context, tx pgx.Tx, w, actor uuid.UUID, c panelComm
 		if err = tx.QueryRow(ctx, "SELECT id FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id::text=$3", w, p, c.Note).Scan(&lock); err != nil {
 			return err
 		}
+	case "implemented":
+		// The source is the actual change revision, the body describes the expected improvement.
+		if prior != "action" || title != c.Title || strings.TrimSpace(c.Body) == "" {
+			return db.ErrInvalidCommand
+		}
+	case "effective", "unchanged", "regressed", "unknown":
+		switch prior {
+		case "implemented", "effective", "unchanged", "regressed", "unknown":
+		default:
+			return db.ErrInvalidCommand
+		}
+		if title != c.Title || strings.TrimSpace(c.Body) == "" {
+			return db.ErrInvalidCommand
+		}
+		// Require a separate case. An action completing is not proof of its effect.
+		if err = tx.QueryRow(ctx, `SELECT id FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id::text=$3
+   AND NOT EXISTS(SELECT FROM project_records WHERE workspace_id=$1 AND project_id=$2 AND id=$4 AND kind='action' AND source=$3)`, w, p, c.Note, c.ID).Scan(&lock); err != nil {
+			return err
+		}
 	default:
 		return db.ErrInvalidCommand
 	}

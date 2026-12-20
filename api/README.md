@@ -190,6 +190,11 @@ Owner record commands accept optional AppliesTo on a candidate and TargetKind
 on approval. They are recorded as text in the immutable revision. Ticket
 references resolve only within this project. A deferred candidate can later
 be approved or rejected. The action references an existing project ticket.
+An implemented revision cites a change version in Note and the expected
+improvement in Body. It remains unverified until a subsequent observation
+(effective, unchanged, regressed or unknown) identifies a separate project
+ticket in Note and records evidence in Body. These revisions share the
+proposal ID and never reopen the original report.
 
 An approved follow-up creates an ordinary Todo ticket. Its action key makes
 identical retries safe. The ticket retains the approval link and its initial
