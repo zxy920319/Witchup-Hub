@@ -16,6 +16,7 @@ import (
 )
 
 type panelCommand struct {
+	TargetKind, TargetRef, AppliesTo                        string
 	RetroKind                                               string
 	TicketID                                                uuid.UUID
 	Category, Background                                    string

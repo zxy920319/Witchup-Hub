@@ -55,9 +55,30 @@ func writeRecord(ctx context.Context, tx pgx.Tx, w, actor uuid.UUID, c panelComm
 		if err = tx.QueryRow(ctx, "SELECT id FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id::text||'@'||revision::text=$3", w, p, c.Note).Scan(&lock); err != nil {
 			return err
 		}
-	case "approved", "rejected":
-		if prior != "candidate" || c.Note != source || title != c.Title || strings.TrimSpace(c.Body) == "" {
+		if scope := strings.TrimSpace(c.AppliesTo); scope != "" {
+			c.Body = "Scope: " + scope + "\n" + c.Body
+		}
+	case "approved", "rejected", "deferred":
+		if (prior != "candidate" && prior != "deferred") || (prior == "deferred" && c.Kind == "deferred") || c.Note != source || title != c.Title || strings.TrimSpace(c.Body) == "" {
 			return db.ErrInvalidCommand
+		}
+		// References are descriptive. Only local ticket targets are resolved,
+		// and approving a recommendation never edits the referenced original.
+		if c.Kind == "approved" && (c.TargetKind != "" || c.TargetRef != "") {
+			ref := strings.TrimSpace(c.TargetRef)
+			if ref == "" || strings.ContainsAny(ref, "\r\n") {
+				return db.ErrInvalidCommand
+			}
+			switch c.TargetKind {
+			case "Ticket":
+				if err = tx.QueryRow(ctx, "SELECT id FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id::text=$3", w, p, ref).Scan(&lock); err != nil {
+					return err
+				}
+			case "Charter", "Instructions", "Skill", "Spec", "Memory", "Project":
+			default:
+				return db.ErrInvalidCommand
+			}
+			c.Body = c.TargetKind + ": " + ref + "\n" + c.Body
 		}
 	case "action":
 		if prior != "approved" || title != c.Title {
