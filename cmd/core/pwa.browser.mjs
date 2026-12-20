@@ -830,7 +830,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     window.dispatchEvent(event);
   });
   await page.getByRole("button", { name: "Menu" }).click();
-  await page.getByRole("button", { name: "Install Witchup" }).click();
+  await page.getByRole("button", { name: "Install WuMode Hub" }).click();
   await page.getByRole("button", { name: "Add task" }).click();
   await page.waitForFunction(
     () => document.activeElement?.getAttribute("aria-label") === "New ticket",
@@ -1035,7 +1035,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await shipment.press("Alt+ArrowLeft");
   await verifyLane(0);
   await page.getByRole("button", { name: "Menu" }).click();
-  await page.getByRole("button", { name: "Install Witchup" }).click();
+  await page.getByRole("button", { name: "Install WuMode Hub" }).click();
   await page.locator(".pop .steps").waitFor();
   assert.equal(
     await page
@@ -1044,7 +1044,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     "12px",
   );
   await page.getByText("Account & sign out").filter({ visible: true }).click();
-  await page.getByText("Install Witchup", { exact: true }).click();
+  await page.getByText("Install WuMode Hub", { exact: true }).click();
   await page.getByText(/Chrome or Edge/).waitFor();
   assert.equal(
     await page
