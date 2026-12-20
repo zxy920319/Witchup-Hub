@@ -281,3 +281,42 @@ func TestModelSlotBoundToSingleLiveLaunch(t *testing.T) {
 	post("receipt", &Receipt{p.Target, g.Lease, 1, 1, g.Lease, p.Request, 4, "stopped", nil}, uuid.Nil)
 	reject(state, request, uuid.Nil, 3)
 }
+
+func TestTaskScopeCannotMoveAcrossPlans(t *testing.T) {
+	plan := sample()
+	var state Delivery
+	o := Offer{1, plan.Target, ID{1}, json.RawMessage(`"dsh_proposal"`)}
+	agent := uuid.New()
+	value, err := state.Apply(plan, "offer", &o, uuid.Nil, 2, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := value.(*Grant)
+	changed := plan
+	changed.Capability = "codex_filter_change"
+	copyState := state
+	if _, err = copyState.Apply(changed, "dispatch", &changed, agent, 3, 1000); err == nil {
+		t.Fatal("different purpose accepted")
+	}
+	if _, err = state.Apply(plan, "dispatch", &plan, agent, 3, 1000); err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*Plan){
+		func(p *Plan) { p.Target.Device[0]++ }, func(p *Plan) { p.Target.Execution[0]++ },
+		func(p *Plan) { p.Target.Snapshot[0]++ }, func(p *Plan) { p.Worktree[0]++ },
+		func(p *Plan) { p.Input[0]++ }, func(p *Plan) { p.Approval[0]++ },
+		func(p *Plan) { p.Capability = "codex_filter_change" },
+	} {
+		next := plan
+		mutate(&next)
+		if _, err = state.Apply(next, "poll", g, uuid.Nil, 4, 1000); err == nil {
+			t.Fatal("changed plan retained access")
+		}
+	}
+	if _, err = state.Apply(plan, "poll", g, uuid.Nil, 4, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = state.Apply(plan, "poll", g, uuid.Nil, g.Expires, 1000); err == nil {
+		t.Fatal("task consent extended lease")
+	}
+}

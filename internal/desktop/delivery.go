@@ -74,6 +74,20 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 	if now >= until || !p.Valid() {
 		return nil, Denied
 	}
+	// Task consent is bound to the exact approved plan. A recovery lease
+	// can report the original outcome but cannot change that scope.
+	if op != "cancel" && op != "withdraw" && op != "status" {
+		capability, _ := json.Marshal(p.Capability)
+		if r := d.Original; r != nil {
+			if r.Grant.Offer.Target != p.Target || !bytes.Equal(r.Grant.Offer.Capability, capability) ||
+				r.Request != p.Request || r.Approval != p.Approval || r.Worktree != p.Worktree ||
+				r.Baseline != p.Baseline || r.Input != p.Input {
+				return nil, Denied
+			}
+		} else if g := d.Current; g != nil && (g.Offer.Target != p.Target || !bytes.Equal(g.Offer.Capability, capability)) {
+			return nil, Denied
+		}
+	}
 	if d.Declined && op != "status" {
 		if op == "decline" && equalGrant(body.(*Grant), d.Current) {
 			return s, nil
