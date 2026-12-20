@@ -2,6 +2,12 @@
 
 From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=witchup:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. Record the commit and image ID. Transfer the saved image and matching PostgreSQL 17 Alpine ARM64 image over SSH. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, Hub PWA with board and calendar. The Owner login page links to the installable board at /app/#board and calendar at /app/#calendar. The legacy desktop app and preview credentials are excluded.
 
+## Local image lifecycle
+
+Use a local Docker context and Buildx. The dedicated witchup-hub-builds builder uses periodic BuildKit garbage collection with a 4 GB target. It keeps shared Docker caches untouched. Use a unique witchup: tag. Save the build command, Git revision, image ID, tag and run ID with the delivery record. Stream the image with docker save over the existing SSH transfer to avoid a second copy.
+
+After transfer, activation and service verification, use the four assignments printed by the build on the developer machine followed by `sh deploy/pi/finish-image.sh`. Keep zero local historical release tags. The command checks the exact tag, ID, revision, run labels and container references. For interrupted builds review the prior runs listed at startup and finish only confirmed abandoned or verified runs. Never remove an active release on the Pi. Rebuild an older application from a clean checkout of its recorded commit using the matching build instructions. Restore database backups separately.
+
 ## Select optional integrations
 
 The base compose.yaml needs no GitHub files. Public repository reads remain available. Periodic PR imports default to off. Copy only the needed overlays beside the base file in the private deployment directory. Set COMPOSE_FILE consistently for startup, upgrades, verification and rollback. Linux examples follow.

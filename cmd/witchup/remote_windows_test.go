@@ -49,7 +49,7 @@ func TestRemoteWindows(t *testing.T) {
 	build.Stderr = os.Stderr
 	must(build.Run())
 	must(exec.CommandContext(ctx, "go", "build", "-o", exe, ".").Run())
-	container := docker("run", "--rm", "-d", "-p", "127.0.0.1::8443", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "postgres:17-alpine", "-c", "listen_addresses=")
+	container := docker("run", "--rm", "--label", "witchup.product=hub", "--label", "witchup.purpose=remote-test", "--label", "witchup.temporary=true", "--label", "witchup.run="+uuid.NewString(), "-d", "-p", "127.0.0.1::8443", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "postgres:17-alpine", "-c", "listen_addresses=")
 	defer func() { must(exec.Command("docker", "stop", "-t", "2", container).Run()) }()
 	docker("cp", fixture, container+":/tmp/fixture")
 	docker("exec", container, "chmod", "755", "/tmp/fixture")
