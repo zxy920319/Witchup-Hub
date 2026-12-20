@@ -10,7 +10,7 @@ const zh = locale.startsWith('zh');
 const t = (en, cn) => zh ? cn : en;
 if (zh) {
   document.documentElement.lang = 'zh-CN';
-  document.title = 'Witchup · 所有者';
+  document.title = 'WuMode Hub · 所有者';
   if (login) login.querySelector('h1').textContent = '所有者登录';
   if (login) login.querySelector('span').textContent = '所有者口令';
   if (login) login.querySelector('button').textContent = '登录';
@@ -105,7 +105,7 @@ async function load() {
     board.textContent = t('Open board', '看板');
     const install = document.createElement('a');
     install.href = '/app/#install';
-    install.textContent = t('Install Witchup', '安装 Witchup');
+    install.textContent = t('Install WuMode Hub', '安装 WuMode Hub');
     const links = document.createElement('nav');
     const home = document.createElement('a');
     home.href = '/app/#home';
