@@ -404,6 +404,9 @@ func boundCommand(args []string, dir, native string, stdin io.Reader, stdout io.
 			if readErr != nil {
 				return fmt.Errorf("%w: context refresh failed (%v); no retry submitted", err, readErr)
 			}
+			if fresh.Continuable != nil && fresh.State == "in_progress" && in.Kind == "" && (action == "claim" || action == "start") {
+				return fmt.Errorf("%w: another session is running this ticket. If explicitly requested, read context and history, then start with kind=continue_active and execution_id from continuable_execution_id", err)
+			}
 			if fresh.Version != in.Version || fresh.Snapshot == nil || *fresh.Snapshot != in.Snapshot {
 				return fmt.Errorf("%w: refreshed %s version %d; compare current requirements and assignment before retrying", err, fresh.State, fresh.Version)
 			}

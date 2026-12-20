@@ -165,7 +165,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	scopes := id.ProjectScopes[id.BoundProjectID]
 	canContinue := id.Shared && scopes[authority.Claim] && scopes[authority.ExecutionStart]
-	continuing := action == "start" && in.Kind == "continue_blocked"
+	continuing := action == "start" && (in.Kind == "continue_blocked" || in.Kind == "continue_active")
 	if continuing && !canContinue {
 		w.WriteHeader(403)
 		return
@@ -429,7 +429,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		if canContinue && current.State == "blocked" && !out.Assigned {
+		if canContinue && (current.State == "blocked" || current.State == "in_progress") && !out.Assigned {
 			out.Continuable, err = q.ContinuableRun(ctx, target, current.RowVersion, sid)
 			if err != nil {
 				w.WriteHeader(503)
@@ -627,7 +627,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return db.Reply{}, nil, db.ErrInvalidCommand
 			}
 			if continuing {
-				if err := q.ContinueBlocked(ctx, target, sid, in, requirements); err != nil {
+				if err := q.ContinueRun(ctx, target, sid, in, requirements); err != nil {
 					return db.Reply{}, nil, err
 				}
 				out.Version++ // The handoff and start share a transaction and receipt.

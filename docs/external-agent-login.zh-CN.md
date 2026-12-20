@@ -43,7 +43,7 @@
 
 - `context` 读取 ticket_id 对应的最新要求。核对祖先、依赖、分支与工作区后再执行 claim 和 start，每一步回读。已有执行时核对归属再继续。
 - 票据与会话是多对多关系。多个会话可先后参与同一张票，每个会话也可参与多张票。每张票的当前执行单独校验，历史执行和进度保留。
-- 同一已授权 Codex 设备、同一项目、代理身份、配置和工作区绑定的另一会话，具备 `claim` 和 `execution:start` 时，可明确接续受阻票。先核对 `context` 和历史，再向 `start` 提交 `kind: "continue_blocked"`、取自 `continuable_execution_id` 的 `execution_id`、说明原因的 `summary`，以及正常开工所需的票号、最新版本、快照、新请求号和工作区报告。原会话自行恢复仍用 `resume`。
+- 同一已授权 Codex 设备、同一项目、代理身份、配置和工作区绑定的另一会话，具备 `claim` 和 `execution:start` 时，可在同一会话逐张接续用户指定的进行中或受阻票，无需旧会话在线、阻塞或交接。先核对 `context` 和历史，再向 `start` 按状态提交 `kind: "continue_active"`（进行中）或 `kind: "continue_blocked"`（受阻）、取自 `continuable_execution_id` 的 `execution_id`、说明原因的 `summary`，以及正常开工所需的票号、最新版本、快照、新请求号和工作区报告。原会话自行恢复仍用 `resume`。
 - 接续在同一事务内记录发起会话与旧执行、交接并开启新执行，版本增加两次。回读 `context`，只用新的执行编号写入。未返回可接续编号时不得猜测或切换设备。冲突时重新核对，发送结果不明时原样重试。代码票仍须校验工作区和合并证据。
 - `report`、`block`、`resume`、`ack`、`handoff` 和 `retarget` 分别处理进度、阻塞、恢复、快照确认、交接和目标调整。写入使用当前版本、快照和独立 request_id，结果未知时原样重试。
 - `complete` 提交结果和验收证据，代码成果还需提供已合并 PR 的编号、提交和结果。用 context 核对最终状态。

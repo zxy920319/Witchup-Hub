@@ -916,12 +916,41 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "report", b.Hub[p], third, 200)
 	})
 
+	t.Run("continue_after_source_session_ended", func(t *testing.T) {
+		in := start(t, a, p)
+		in.Native, in.Key, in.Kind = uuid.NewString(), uuid.New(), "continue_active"
+		run := send(t, "start", a.Hub[p], in, 200)
+		tag, err := pool.Exec(ctx, "UPDATE collaboration_sessions SET ended_at=clock_timestamp() WHERE id=$1", run.Session)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("end source session", err)
+		}
+		in.Native, in.Key, in.Version, in.Execution = uuid.NewString(), uuid.New(), run.Version, *run.Execution
+		send(t, "start", a.Hub[p], in, 200)
+	})
+
+	t.Run("one_session_continues_two_active_tickets", func(t *testing.T) {
+		thread := uuid.NewString()
+		for _, old := range []remote.Request{start(t, a, p), start(t, a, p)} {
+			next := old
+			next.Native, next.Key, next.Kind = thread, uuid.New(), "continue_active"
+			send(t, "start", b.Hub[p], next, 409)
+			run := send(t, "start", a.Hub[p], next, 200)
+			old.Version = run.Version
+			send(t, "report", a.Hub[p], old, 409)
+			next.Kind, next.Execution, next.Version, next.Key = "", *run.Execution, run.Version, uuid.New()
+			send(t, "report", a.Hub[p], next, 200)
+		}
+	})
+
 	t.Run("competing_continuations_and_replay", func(t *testing.T) {
 		orig := start(t, a, p)
 		key := a.Hub[p]
-		orig.Version = send(t, "block", key, orig, 200).Version
+		c := send(t, "context", key, remote.Request{Project: p, Native: uuid.NewString(), Ticket: orig.Ticket}, 200)
+		if c.Continuable == nil || *c.Continuable != orig.Execution || c.Execution != nil {
+			t.Fatal("missing active continuation")
+		}
 		next := orig
-		next.Kind, next.Native, next.Key = "continue_blocked", uuid.NewString(), uuid.New()
+		next.Kind, next.Native, next.Key = "continue_active", uuid.NewString(), uuid.New()
 		bad := next
 		bad.Snapshot = uuid.New()
 		send(t, "start", key, bad, 409)
@@ -965,7 +994,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "start", key, changed, 409)
 		var active, prior, events int
 		err := pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE state='active'),count(*) FILTER(WHERE state='handed_off'),
- (SELECT count(*) FROM run_events WHERE ticket_id=$1 AND kind='continue_blocked')
+ (SELECT count(*) FROM run_events WHERE ticket_id=$1 AND kind='continue_active')
  FROM executions WHERE ticket_id=$1`, orig.Ticket).Scan(&active, &prior, &events)
 		if err != nil || active != 1 || prior != 1 || events != 1 {
 			t.Fatal("inconsistent audit", active, prior, events, err)
