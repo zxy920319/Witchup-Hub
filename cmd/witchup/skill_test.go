@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -107,5 +108,63 @@ func TestSyncSkill(t *testing.T) {
 	b, _ = os.ReadFile(filepath.Join(base, "witchup", skillFile))
 	if string(b) != skillCurrent {
 		t.Fatal("missing unified skill")
+	}
+}
+
+func TestOptionalSkills(t *testing.T) {
+	home := t.TempDir()
+	const name = "witchup-tasks"
+	run := func(action, name string) error { return manageSelection(home, action, name, io.Discard) }
+	if err := run("list", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".agents")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("inventory wrote files")
+	}
+	if err := run("sync", "../escape"); !errors.Is(err, invalid) {
+		t.Fatal(err)
+	}
+	if err := run("install", name); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, ".agents", "skills")
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 1 || entries[0].Name() != name {
+		t.Fatal("unexpected install", err)
+	}
+	if err := run("update", name); err != nil {
+		t.Fatal(err)
+	}
+	guide := filepath.Join(root, name, "guide.md")
+	if err := os.WriteFile(guide, []byte("local notes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("sync", ""); !errors.Is(err, modified) {
+		t.Fatal("overwrote edits", err)
+	}
+	if data, err := os.ReadFile(guide); err != nil || string(data) != "local notes" {
+		t.Fatal("lost edits")
+	}
+	if status, err := skillStatus(home, name, "guide.md", "builtin"); err != nil || status != "protected" {
+		t.Fatal(status, err)
+	}
+}
+
+func TestSkillInventory(t *testing.T) {
+	home := t.TempDir()
+	if err := manageSkill(home, "sync", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := manageSkill(home, "list", &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out.String(), " current\n") != 11 {
+		t.Fatal(out.String())
+	}
+	for _, name := range []string{"tasks", "ideas", "review", "desktop", "memory"} {
+		if !strings.Contains(out.String(), "witchup-"+name+"/guide.md ") {
+			t.Fatal(name)
+		}
 	}
 }

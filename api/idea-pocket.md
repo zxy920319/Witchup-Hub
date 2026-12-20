@@ -37,7 +37,7 @@ Migration 59 adds a two-character GIN index with exact substring verification an
 
 ## CLI handoff
 
-Check status.context.idea_pocket for version, read and write. The distributed cmd/witchup/SKILL.md includes end-to-end examples for manage. Send idea_export with object_id and optionally exact_revision. Save context.markdown as UTF-8. It identifies an offline snapshot and includes the six sections, provenance and visible outgoing links at that revision. Review before sharing. Common credential markers and URL query strings are suppressed, which cannot identify all private prose. Never put secrets into an Idea.
+Check status.context.idea_pocket for version, read and write. The distributed cmd/witchup/skills/witchup-ideas/guide.md includes end-to-end examples for manage. Send idea_export with object_id and optionally exact_revision. Save context.markdown as UTF-8. It identifies an offline snapshot and includes the six sections, provenance and visible outgoing links at that revision. Review before sharing. Common credential markers and URL query strings are suppressed, which cannot identify all private prose. Never put secrets into an Idea.
 
 ## Browser
 

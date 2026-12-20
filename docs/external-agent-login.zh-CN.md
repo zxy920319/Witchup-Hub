@@ -23,7 +23,9 @@
 
 从仓库根目录执行 `go build -o witchup.exe ./cmd/witchup`。在当前 Codex 会话中运行 `.\witchup.exe doctor` 核对授权。CLI 使用当前 CODEX_THREAD_ID 和 Windows DPAPI，不能借用另一会话的配置。
 
-安装或更新官方技能时运行 `witchup skill sync`。只有首次接入且本人要求时，在真实 Codex 会话运行 `witchup connect <HTTPS来源> <分支>`。核对指纹后，在 Hub 选择项目、产品、权限与期限。无需手动登记、签发令牌或传递配对码。
+用 `Get-Command witchup -All` 核对 PATH。运行 `witchup skill list` 查看内置文件、SHA-256 和本机状态。可选用 `witchup skill sync` 同步整套，或用 `witchup skill sync witchup-tasks` 单独安装任务技能。基础入口为 witchup，其他可选项为 witchup-ideas、witchup-review、witchup-memory、witchup-desktop。宿主可按需读取各目录的 guide.md。遇到 protected 时先核对本机修改，保留备份，不能自动覆盖。安装不会授予业务权限或改变项目要求。
+
+只有首次接入且本人要求时，在真实 Codex 会话运行 `witchup connect <HTTPS来源> <分支>`。核对指纹后，在 Hub 选择项目、产品、权限与期限。无需手动登记、签发令牌或传递配对码。
 
 ## 使用 Memory Space 产品宪章
 
