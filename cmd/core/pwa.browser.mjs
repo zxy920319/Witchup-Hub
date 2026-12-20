@@ -290,6 +290,35 @@ export async function testApp(browser, origin, password,access,ticket) {
   await panel.getByLabel("Markdown source").fill("Keep evidence");
   await panel.getByText("Record revision").click();
   await panel.getByText(/Retrospectives · 1/).waitFor();
+    // Follow an existing ticket through implementation and an independent observation.
+  await panel.getByText("Resources, tools and follow-ups").click();
+  await panel.getByLabel("Record type").selectOption("candidate");
+  await panel.getByLabel("Record name").fill("Delivery review");
+  await panel.getByLabel("Link original").selectOption({index:1});
+  await panel.getByLabel("Applicable scope").fill("Releases");
+  await panel.getByLabel("Proposal and evidence").fill("Verify package before merge");
+  async function advanceRecord(version,next) {
+    await panel.getByText("Save record",{exact:true}).click();
+    const entry=panel.locator("summary").filter({hasText:"Delivery review"}).filter({hasText:"v"+version});
+    await entry.click();
+    if(next)await entry.locator("..").getByRole("button",{name:next,exact:true}).click();
+  }
+  await advanceRecord(1,"Approved");
+  await panel.getByLabel("Target type").selectOption("Instructions");
+  await panel.getByLabel("Target reference").fill("Delivery policy");
+  await panel.getByLabel("Details or decision reason").fill("Accepted for releases");
+  await advanceRecord(2,"Follow-up");
+  await panel.getByLabel("Existing action ticket").selectOption({index:1});
+  await panel.getByLabel("Details or decision reason").fill("Use existing work");
+  await advanceRecord(3,"Implemented · awaiting verification");
+  await panel.getByLabel("Change version or URL").fill("Instructions v4");
+  await panel.getByLabel("Expected improvement").fill("Catch missing packages early");
+  await advanceRecord(4,"Verified effective");
+  await panel.getByLabel("Later case").selectOption({index:1});
+  await panel.getByLabel("Observed evidence").fill("Review caught missing installer before merge");
+  await advanceRecord(5);
+  await panel.getByText("Review caught missing installer before merge").waitFor();
+  await panel.getByText("Resources, tools and follow-ups").click();
   await panel.getByRole("button", { name: "Instructions", exact: true }).click();
   await panel.getByLabel("Markdown source").fill("Read requirements");
   await panel.getByLabel("Change note").fill("Initial");
