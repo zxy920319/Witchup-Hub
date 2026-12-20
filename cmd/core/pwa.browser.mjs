@@ -155,6 +155,22 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.reload();
   await page.locator(".card-title").filter({hasText:"Parent item"}).first().waitFor();
   await page.getByRole("button", { name: "Menu" }).click();
+  const propertyPanel = page.locator("dialog.properties-dialog[open]");
+  for (const [label, expected] of [["Labels", "Proof label · 0"], ["Custom fields", "Proof field · text"], ["Archived items", "No matches"], ["Project activity", ""]]) {
+    await page.locator(".pop").getByText(label, {exact:true}).click();
+    if (label === "Labels") {
+      await propertyPanel.getByPlaceholder("Name", {exact:true}).fill("Proof label");
+      await propertyPanel.getByRole("button", {name:"Save",exact:true}).click();
+    }
+    if (label === "Custom fields") {
+      await propertyPanel.getByLabel("Field name").fill("Proof field");
+      await propertyPanel.getByText("Add field").click();
+    }
+    if (expected) await propertyPanel.getByText(expected).waitFor();
+    else await page.locator("dialog[open] .activity-log li").first().waitFor();
+    await page.locator("dialog.settings-dialog[open]").getByText("Close", {exact:true}).click();
+    await page.getByRole("button", {name:"Menu",exact:true}).click();
+  }
   await page.getByText("Projects & documents").click();
   const panel = page.locator(".workspace-panel");
   await panel.getByText("Archive project").waitFor();

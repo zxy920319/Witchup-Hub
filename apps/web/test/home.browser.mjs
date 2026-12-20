@@ -603,8 +603,11 @@ try {
   await page.setViewportSize({width: 1280, height: 360});
   const mainPane = detail.locator(".task-main");
   await mainPane.evaluate(el => { el.scrollTop = 48; });
+  // Playwright may scroll the button into view before dispatching a click,
+  // changing the position we are testing. Exercise pointer navigation below.
+  await entry.evaluate(el => el.focus({preventScroll:true}));
   assert.equal(await mainPane.evaluate(el => el.scrollTop), 48);
-  await entry.click();
+  await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /返回上一级/ }).click();
   await entry.waitFor();
   await page.waitForFunction(() => document.querySelector(".task-main")?.scrollTop === 48);

@@ -1,0 +1,5 @@
+# Scoped to the dedicated developer builder. Never prune the shared daemon.
+[worker.oci]
+  gc = true
+  reservedSpace = "512MB"
+  maxUsedSpace = "4GB"

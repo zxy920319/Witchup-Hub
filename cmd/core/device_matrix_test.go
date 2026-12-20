@@ -226,6 +226,21 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		write(mid, read(mid).Version, map[string]any{"Move": true, "Parent": nil})
 		check(false, "")
 	})
+	t.Run("project label permissions and revision", func(t *testing.T) {
+		manager := connect(authority.ProjectManage)
+		read := remote.Request{Native: native.String(), Project: p, Kind: "labels"}
+		initial := send(t, "manage", a.Hub[p], read, 200)
+		write := remote.Request{Native: native.String(), Project: p, Kind: "set_labels", Key: uuid.New(), Version: initial.Version, Task: json.RawMessage(`{"Labels":[{"Name":"Work","Color":"#abcdef","Description":"Fixture"}]}`)}
+		send(t, "manage", a.Hub[p], write, 403)
+		send(t, "manage", manager.Hub[p], write, 200)
+		send(t, "manage", manager.Hub[p], write, 200)
+		write.Key = uuid.New()
+		send(t, "manage", manager.Hub[p], write, 409)
+		got := send(t, "manage", a.Hub[p], read, 200)
+		if got.Version != initial.Version+1 || !bytes.Contains(got.Context, []byte("Fixture")) {
+			t.Fatal("missing label")
+		}
+	})
 	t.Run("chat_and_parent_closure", func(t *testing.T) {
 		manager := connect(authority.ProjectManage)
 		token := manager.Hub[p]
