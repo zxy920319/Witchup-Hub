@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -11,7 +13,109 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/zxy920319/witchup/internal/remote"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
+
+// Test the actual CLI entry in a dedicated subprocess. The process-local
+// HKCU mapping is installed before invoking the command. No URL is opened.
+func TestURIRegistrationIsolated(t *testing.T) {
+	const marker = "WITCHUP_TEST_URI_CHILD"
+	if os.Getenv(marker) != "isolated" {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(exe, "-test.run=^TestURIRegistrationIsolated$")
+		cmd.Env = []string{"SystemRoot=" + os.Getenv("SystemRoot"), "TEMP=" + t.TempDir(), "TMP=" + t.TempDir(), marker + "=isolated"}
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("isolated URI check: %v %s", err, output)
+		}
+		return
+	}
+	const handler = "Software\\Classes\\witchup-core"
+	base := "Software\\Witchup-URITest-" + uuid.NewString()
+	key, exists, err := registry.CreateKey(registry.CURRENT_USER, base, registry.ALL_ACCESS)
+	if err != nil || exists {
+		t.Fatal("temporary registry key unavailable")
+	}
+	defer func() {
+		for _, path := range []string{handler + "\\shell\\open\\command", handler + "\\shell\\open", handler + "\\shell", handler, "Software\\Classes", "Software"} {
+			if err := registry.DeleteKey(key, path); err != nil && !errors.Is(err, registry.ErrNotExist) {
+				t.Error(err)
+			}
+		}
+		key.Close()
+		if err := registry.DeleteKey(registry.CURRENT_USER, base); err != nil {
+			t.Error(err)
+		}
+	}()
+	hook := windows.NewLazySystemDLL("advapi32.dll").NewProc("RegOverridePredefKey")
+	// The native predefined handle is a signed LONG widened to pointer size.
+	predefined := registry.CURRENT_USER
+	current := uintptr(int32(predefined))
+	if result, _, _ := hook.Call(current, uintptr(key)); result != 0 {
+		t.Fatalf("registry isolation unavailable: %d", result)
+	}
+	defer func() {
+		if result, _, _ := hook.Call(current, 0); result != 0 {
+			t.Error("could not restore process key")
+		}
+	}()
+	// Verify that the predefined handle sees the unique sentinel before writing.
+	sentinel := uuid.NewString()
+	probe, _, err := registry.CreateKey(key, "Software", registry.ALL_ACCESS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	if err = probe.SetStringValue("fixture", sentinel); err != nil {
+		t.Fatal(err)
+	}
+	mapped, err := registry.OpenKey(registry.CURRENT_USER, "Software", registry.READ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	markerValue, _, err := mapped.GetStringValue("fixture")
+	mapped.Close()
+	if err != nil || markerValue != sentinel {
+		t.Fatal("incorrect mapping")
+	}
+	run := func() error { return resumeCommand([]string{"register-uri"}, "", "", io.Discard) }
+	if err = run(); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := registry.OpenKey(key, handler, registry.READ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entry.Close()
+	if protocol, _, err := entry.GetStringValue("URL Protocol"); err != nil || protocol != "" {
+		t.Fatal("protocol not registered")
+	}
+	command, err := registry.OpenKey(entry, "shell\\open\\command", registry.READ|registry.WRITE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer command.Close()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "\"" + exe + "\" open-uri \"%1\""
+	if value, _, err := command.GetStringValue(""); err != nil || value != want {
+		t.Fatal("wrong launch target")
+	}
+	if err = command.SetStringValue("", "stale fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if run() == nil {
+		t.Fatal("existing command replaced")
+	}
+	if value, _, err := command.GetStringValue(""); err != nil || value != "stale fixture" {
+		t.Fatal("conflict not preserved")
+	}
+}
 
 func TestResume(t *testing.T) {
 	home := t.TempDir()
