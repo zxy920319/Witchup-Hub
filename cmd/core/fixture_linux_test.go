@@ -108,8 +108,50 @@ func TestRemoteFixture(t *testing.T) {
  LATERAL (SELECT rpad(n::text,1048576,'x') b) payload`, w, p, doc)
 	must(err)
 	// Commit the first report but drop its response before the CLI sees it.
-	var dropped, ideaDropped atomic.Bool
+	var dropped, ideaDropped, offline, launched, lostPoll, lostWithdraw, observeNative atomic.Bool
+	var nativeOK, nativeDenied atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if observeNative.Load() {
+			if r.URL.Path != "/remote/v1/status" {
+				t.Error("unexpected native operation")
+				w.WriteHeader(403)
+				return
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			switch rec.Code {
+			case http.StatusOK:
+				nativeOK.Add(1)
+			case http.StatusUnauthorized, http.StatusForbidden:
+				nativeDenied.Add(1)
+			default:
+				t.Errorf("unexpected native HTTP %d", rec.Code)
+			}
+			for k, values := range rec.Header() {
+				for _, v := range values {
+					w.Header().Add(k, v)
+				}
+			}
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(rec.Body.Bytes())
+			return
+		}
+		if offline.Load() {
+			if launched.Load() && ((strings.HasSuffix(r.URL.Path, "/desktop/poll") && lostPoll.CompareAndSwap(false, true)) || (strings.HasSuffix(r.URL.Path, "/desktop/withdraw") && lostWithdraw.CompareAndSwap(false, true))) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/desktop/receipt") {
+				raw, e := io.ReadAll(io.LimitReader(r.Body, 8193))
+				if e != nil {
+					panic(http.ErrAbortHandler)
+				}
+				r.Body = io.NopCloser(bytes.NewReader(raw))
+				if bytes.Contains(raw, []byte(`"event":"launch"`)) {
+					launched.Store(true)
+				}
+			}
+		}
 		if strings.HasSuffix(r.URL.Path, "/manage") && !ideaDropped.Load() {
 			payload, e := io.ReadAll(r.Body)
 			if e != nil {
@@ -145,6 +187,129 @@ func TestRemoteFixture(t *testing.T) {
 	scanner := bufio.NewScanner(os.Stdin)
 	if !scanner.Scan() {
 		t.Fatal("expected launch session")
+	}
+	if scanner.Text() == "dsh" || strings.HasPrefix(scanner.Text(), "native-dsh ") {
+		// Missing report scope must yield HTTP 403, not the legacy lost-ACK injection.
+		dropped.Store(true)
+		label := "session-" + uuid.NewString()
+		scopes := []authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart}
+		if value, native := strings.CutPrefix(scanner.Text(), "native-dsh "); native {
+			id, err := uuid.Parse(strings.TrimPrefix(value, "session-"))
+			if err != nil || id == uuid.Nil || value != "session-"+id.String() {
+				t.Fatal("native id")
+			}
+			label = value
+			scopes = []authority.Scope{authority.Read}
+			observeNative.Store(true)
+		}
+		sid, _ := registerProviderSession(t, ctx, q, w, p, "dsh:"+label, "/opt/local-dsh", "dsh")
+		gid, key, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: sid, Project: p, Scopes: scopes, Expires: time.Now().Add(10 * time.Minute)})
+		must(err)
+		wrong, _ := registerBoundSession(t, ctx, q, w, p, "dsh:"+label, "/opt/wrong-provider")
+		_, other, err := grants.Issue(ctx, uuid.MustParse(owner.SessionID), db.GrantRequest{Session: wrong, Project: p, Scopes: []authority.Scope{authority.Read}, Expires: time.Now().Add(10 * time.Minute)})
+		must(err)
+		must(json.NewEncoder(os.Stdout).Encode(map[string]any{"label": label, "key": key, "other": other, "session": sid}))
+		if !scanner.Scan() || scanner.Text() != "revoke-dsh" {
+			t.Fatal("missing DSH revoke")
+		}
+		if observeNative.Load() && (nativeOK.Load() != 2 || nativeDenied.Load() != 0) {
+			t.Fatal("native login and status required")
+		}
+		must(grants.RevokeGrant(ctx, uuid.MustParse(owner.SessionID), gid))
+		fmt.Println("revoked")
+		if observeNative.Load() {
+			if !scanner.Scan() || scanner.Text() != "native-finished" || nativeOK.Load() != 2 || nativeDenied.Load() != 1 {
+				t.Fatal("native refusal missing")
+			}
+			observeNative.Store(false)
+			fmt.Println("verified")
+		}
+		if !scanner.Scan() || scanner.Text() != "done" {
+			t.Fatal("missing DSH finish")
+		}
+		return
+	}
+	if scanner.Text() == "desktop-offline" {
+		offline.Store(true)
+	}
+	if scanner.Text() == "desktop" || offline.Load() {
+		session, err := q.GetSession(ctx, db.GetSessionParams{WorkspaceID: w, ProjectID: p, ID: s})
+		must(err)
+		dest, binding := uuid.New(), uuid.New()
+		_, err = q.RegisterDevice(ctx, db.RegisterDeviceParams{WorkspaceID: w, ID: dest, Label: "Desktop", PublicID: uuid.New()})
+		must(err)
+		_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: dest, ID: binding, LocalPath: "/opt/desktop-fixture", Branch: "main"})
+		must(err)
+		must(json.NewEncoder(os.Stdout).Encode([]uuid.UUID{w, session.ActorID, dest, binding}))
+		for scanner.Scan() {
+			op := scanner.Text()
+			if op == "done" || strings.HasPrefix(op, "window-") {
+				var pairs, dispatches, receipts, reversions, cancellations, reservations int
+				must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE workspace_id=$1 AND action='model-once'`, w).Scan(&reservations))
+				var changes int
+				must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE workspace_id=$1 AND action='apply-once'`, w).Scan(&changes))
+				if (op == "window-change" && (changes != 1 || reservations != 1)) || (op != "window-change" && changes != 0) {
+					t.Fatal("wrong number of write approvals")
+				}
+				if reservations > 1 || op == "window-success" && reservations != 1 || (op == "window-decline" || op == "done") && reservations != 0 {
+					t.Fatal("unexpected model reservations", reservations)
+				}
+				must(pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE action='pair'),count(*) FILTER(WHERE action='dispatch'),
+ count(*) FILTER(WHERE action='receipt'),count(*) FILTER(WHERE action='revoke'),count(*) FILTER(WHERE action='cancel')
+ FROM desktop_audit WHERE workspace_id=$1`, w).Scan(&pairs, &dispatches, &receipts, &reversions, &cancellations))
+				ok := receipts == 5 && cancellations == 0 || receipts == 0 && cancellations == 1
+				switch op {
+				case "done":
+				case "window-unconfirmed":
+					ok = receipts == 4 && cancellations == 0 && reservations == 1
+				case "window-change":
+					ok = receipts == 7 && cancellations == 0
+				case "window-success":
+					ok = receipts == 5 && cancellations == 0
+				case "window-decline":
+					ok = receipts == 0 && cancellations == 0
+				case "window-offline":
+					ok = receipts == 4 && cancellations == 0 && lostPoll.Load() && lostWithdraw.Load()
+				case "window-local":
+					ok = receipts == 4 && cancellations == 0
+				case "window-remote":
+					ok = receipts == 4 && cancellations == 1
+				default:
+					ok = false
+				}
+				if pairs != 1 || dispatches != 1 || reversions != 1 || !ok {
+					t.Fatal("duplicate or missing desktop audit")
+				}
+				return
+			}
+			if op == "restart-desktop" {
+				// Replace the handler and the connection pool. No in-memory
+				// lease, dispatch or receipt state may be needed after this.
+				reopened, err := pgxpool.New(ctx, "host=/var/run/postgresql user=postgres dbname=postgres sslmode=disable")
+				must(err)
+				defer reopened.Close()
+				next, err := ownerHandler(db.Owners{Pool: reopened, Workspace: w}, origin, "")
+				must(err)
+				next.keys = h.keys
+				h = next
+				fmt.Println("ready")
+				continue
+			}
+			if (op != "pair" && op != "revoke") || !scanner.Scan() {
+				t.Fatal("desktop test command")
+			}
+			req := httptest.NewRequest("POST", origin+"/owner/desktop/"+op, strings.NewReader(scanner.Text()))
+			req.RequestURI = req.URL.RequestURI()
+			req.URL.Scheme, req.URL.Host = "", ""
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", origin)
+			req.Header.Set("X-CSRF-Token", csrf(cookie))
+			req.AddCookie(&http.Cookie{Name: ownerCookie, Value: cookie})
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			fmt.Println(rec.Code)
+		}
+		t.Fatal("desktop fixture interrupted")
 	}
 	sid := uuid.MustParse(scanner.Text())
 	linked := uuid.New()

@@ -256,6 +256,9 @@ func registerTestSession(t *testing.T, ctx context.Context, q *db.Queries, w, p 
 	return registerBoundSession(t, ctx, q, w, p, "native", "opaque")
 }
 func registerBoundSession(t *testing.T, ctx context.Context, q *db.Queries, w, p uuid.UUID, native, path string) (uuid.UUID, uuid.UUID) {
+	return registerProviderSession(t, ctx, q, w, p, native, path, "codex")
+}
+func registerProviderSession(t *testing.T, ctx context.Context, q *db.Queries, w, p uuid.UUID, native, path, provider string) (uuid.UUID, uuid.UUID) {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -268,7 +271,7 @@ func registerBoundSession(t *testing.T, ctx context.Context, q *db.Queries, w, p
 	must(err)
 	_, err = q.RegisterDevice(ctx, db.RegisterDeviceParams{WorkspaceID: w, ID: device, Label: "PC", PublicID: uuid.New()})
 	must(err)
-	_, err = q.RegisterAgentInstance(ctx, db.RegisterAgentInstanceParams{WorkspaceID: w, DeviceID: device, ID: profile, ActorID: actor, Provider: "codex", ProfileLabel: "default"})
+	_, err = q.RegisterAgentInstance(ctx, db.RegisterAgentInstanceParams{WorkspaceID: w, DeviceID: device, ID: profile, ActorID: actor, Provider: provider, ProfileLabel: "default"})
 	must(err)
 	_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: device, ID: binding, LocalPath: path, Branch: "main"})
 	must(err)

@@ -7,13 +7,16 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/witchup/internal/desktop"
 	"github.com/zxy920319/witchup/internal/remote"
 )
 
@@ -436,6 +439,447 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 		// The identical retry also proves the failed transaction left no receipt or event.
 		send(t, "start", a.Hub[p], next, 200)
+	})
+
+	t.Run("dependency_then_active_desktop_handoff", func(t *testing.T) {
+		up := start(t, a, p)
+		down := uuid.New()
+		post := func(path string, data any) {
+			buf, err := json.Marshal(data)
+			must(err)
+			req := httptest.NewRequest("POST", boardPath+path, bytes.NewReader(buf))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.board(rec, req, actor)
+			if rec.Code != 204 {
+				t.Fatalf("dependent fixture %s %d", path, rec.Code)
+			}
+		}
+		post("", map[string]any{"ID": down, "Project": p, "Title": "Dependent"})
+		post("/edit", db.BoardEdit{ID: down, Project: p, Version: 1, Request: uuid.New(), Title: "Dependent", Description: "Verify input", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Input verified"}, Dependencies: []uuid.UUID{up.Ticket}}})
+		read := remote.Request{Project: p, Native: up.Native, Ticket: down}
+		check := func(r remote.Response, ready bool) uuid.UUID {
+			t.Helper()
+			var c struct {
+				Ready, Leaf  bool
+				Dependencies []struct {
+					ID         uuid.UUID  `json:"ticket_id"`
+					Completion *uuid.UUID `json:"completion_id"`
+					State      string
+				}
+			}
+			must(json.Unmarshal(r.Context, &c))
+			if !c.Leaf || c.Ready != ready || len(c.Dependencies) != 1 || c.Dependencies[0].ID != up.Ticket {
+				t.Fatal("wrong readiness or dependency set")
+			}
+			d := c.Dependencies[0]
+			if !ready {
+				if d.Completion != nil {
+					t.Fatal("premature completion")
+				}
+				return uuid.Nil
+			}
+			if d.Completion == nil || *d.Completion == uuid.Nil || d.State != "done" {
+				t.Fatal("missing accepted result")
+			}
+			return *d.Completion
+		}
+		// Separate TLS clients, independent device credentials, no external listener.
+		srv := httptest.NewTLSServer(h)
+		defer srv.Close()
+		endpoint := func(device db.DeviceBundle) func(string, remote.Request, int) remote.Response {
+			client := &http.Client{Transport: srv.Client().Transport.(*http.Transport).Clone(), Timeout: 10 * time.Second}
+			t.Cleanup(client.CloseIdleConnections)
+			return func(op string, in remote.Request, want int) remote.Response {
+				t.Helper()
+				buf, err := json.Marshal(in)
+				must(err)
+				req, err := http.NewRequestWithContext(ctx, "POST", srv.URL+remote.Prefix+op, bytes.NewReader(buf))
+				must(err)
+				req.Host = "core.test"
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Origin", "https://core.test")
+				req.Header.Set("Witchup-Version", remote.Version)
+				req.Header.Set("Authorization", "Bearer "+device.Hub[p])
+				res, err := client.Do(req)
+				must(err)
+				defer res.Body.Close()
+				if res.StatusCode != want || res.Header.Get("Witchup-Version") != remote.Version {
+					t.Fatalf("%s got %d want %d", op, res.StatusCode, want)
+				}
+				var out remote.Response
+				if want == 200 {
+					must(json.NewDecoder(res.Body).Decode(&out))
+					if out.Device != device.Device {
+						t.Fatal("device changed")
+					}
+				}
+				return out
+			}
+		}
+		sender, receiver := endpoint(a), endpoint(b)
+		before := sender("context", read, 200)
+		check(before, false)
+		early := read
+		early.Version, early.Snapshot, early.Key = before.Version, *before.Snapshot, uuid.New()
+		sender("claim", early, 409)
+		up.Evidence = map[string]string{"AC-1": "Verified input"}
+		sender("complete", up, 200)
+		now := sender("context", read, 200)
+		result := check(now, true)
+		work := read
+		work.Version, work.Snapshot, work.Key = now.Version, *now.Snapshot, uuid.New()
+		work.Version = sender("claim", work, 200).Version
+		work.Workspace, err = json.Marshal(map[string]any{"checkout": "isolated", "dependencies": []any{map[string]any{"ticket_id": up.Ticket, "completion_id": result, "included": true, "evidence": "verified"}}})
+		must(err)
+		work.Key = uuid.New()
+		run := sender("start", work, 200)
+		work.Execution, work.Version, work.Summary = *run.Execution, run.Version, "Stopped and receipts verified"
+		active := sender("context", read, 200)
+		if check(active, true) != result || !active.Assigned || active.State != "in_progress" {
+			t.Fatal("sender lost dependency")
+		}
+		// Two owner-approved leases on one destination with separate bindings.
+		// Exercise the real routes, with synthetic native receipts and no model.
+		destination := uuid.New()
+		qry := db.New(pool)
+		_, err = qry.RegisterDevice(ctx, db.RegisterDeviceParams{WorkspaceID: w, ID: destination, Label: "Temporary desktop", PublicID: uuid.New()})
+		must(err)
+		session, err := qry.GetSession(ctx, db.GetSessionParams{WorkspaceID: w, ProjectID: p, ID: active.Session})
+		must(err)
+		type slot struct {
+			plan  desktop.Plan
+			key   string
+			grant desktop.Grant
+			task  desktop.Request
+		}
+		call := func(v *slot, op string, body any, code int, out any) {
+			t.Helper()
+			route := desktop.Prefix
+			if op == "pair" {
+				route = "/owner/desktop/"
+			}
+			buf, err := json.Marshal(body)
+			must(err)
+			req, err := http.NewRequestWithContext(ctx, "POST", srv.URL+route+op, bytes.NewReader(buf))
+			must(err)
+			req.Host = "core.test"
+			// Each poll and retry crosses a fresh connection, including lost response replays.
+			req.Close = true
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", "https://core.test")
+			req.Header.Set("Witchup-Version", remote.Version)
+			switch op {
+			case "pair":
+				req.Header.Set("X-CSRF-Token", csrf(cookie))
+				req.AddCookie(&http.Cookie{Name: ownerCookie, Value: cookie})
+			case "dispatch", "cancel", "status":
+				req.Header.Set("Authorization", "Bearer "+a.Hub[p])
+				req.Header.Set("Witchup-Native", up.Native)
+			default:
+				req.Header.Set("Authorization", "Bearer "+v.key)
+			}
+			res, err := srv.Client().Do(req)
+			must(err)
+			defer res.Body.Close()
+			if res.StatusCode != code {
+				t.Fatalf("desktop %s got %d want %d", op, res.StatusCode, code)
+			}
+			if out != nil {
+				must(json.NewDecoder(res.Body).Decode(out))
+			}
+		}
+		// Optional interoperability run with the Windows ledger test. Only disposable
+		// typed frames cross the fixture directory. Pairing keys remain in this process.
+		exchange := os.Getenv("WITCHUP_TEST_LEDGER") == "1"
+		sendFrame := func(name string, v any) {
+			buf, err := json.Marshal(v)
+			must(err)
+			path := "/tmp/witchup-exchange/" + name
+			f, err := os.OpenFile(path+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			must(err)
+			_, err = f.Write(buf)
+			must(err)
+			must(f.Close())
+			must(os.Rename(path+".part", path))
+		}
+		readFrame := func(name string, v any) {
+			t.Helper()
+			deadline := time.Now().Add(45 * time.Second)
+			for {
+				b, err := os.ReadFile("/tmp/witchup-exchange/" + name)
+				if err == nil {
+					must(desktop.Decode(b, v))
+					return
+				}
+				if !os.IsNotExist(err) || time.Now().After(deadline) {
+					t.Fatal("missing desktop frame", name)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		begin := func(r remote.Request, capability string, disconnect bool) *slot {
+			t.Helper()
+			tree := uuid.New()
+			_, err := qry.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: destination, ID: tree, LocalPath: "/temporary/" + capability, Branch: "main"})
+			must(err)
+			var raw [32]byte
+			rand.Read(raw[:])
+			v := &slot{key: "wd1_" + hex.EncodeToString(raw[:])}
+			target := desktop.Target{Workspace: w, Project: p, Device: destination, Operator: session.ActorID, Ticket: r.Ticket, Execution: r.Execution, Snapshot: r.Snapshot, Revision: r.Version}
+			v.plan = desktop.Plan{Target: target, Capability: capability, Request: uuid.New(), Approval: uuid.New(), Worktree: sha256.Sum256(tree[:]), Baseline: desktop.Hash{1}, Input: desktop.Hash{2}}
+			call(v, "pair", desktop.Pair{Plan: v.plan, Verifier: sha256.Sum256([]byte(v.key))}, 200, nil)
+			capJSON, err := json.Marshal(capability)
+			must(err)
+			offer := desktop.Offer{Version: 1, Target: target, Capability: capJSON, Challenge: uuid.New()}
+			if exchange && !disconnect && capability == "dsh_proposal" {
+				sendFrame("target", target)
+				readFrame("offer", &offer)
+			}
+			if disconnect {
+				bad := v.plan
+				bad.Request = uuid.New()
+				call(v, "probe", bad, 403, nil)
+				var proof struct{ Bound desktop.Plan }
+				call(v, "probe", v.plan, 200, &proof)
+				if proof.Bound != v.plan {
+					t.Fatal("unbound proof")
+				}
+				call(v, "disconnect", bad, 403, nil)
+				wrong := *v
+				wrong.key = "wd1_" + hex.EncodeToString(make([]byte, 32))
+				call(&wrong, "probe", v.plan, 403, nil)
+				call(&wrong, "disconnect", v.plan, 403, nil)
+				var result struct{ Disconnected desktop.Plan }
+				call(v, "disconnect", v.plan, 200, &result)
+				if result.Disconnected != v.plan {
+					t.Fatal("wrong disconnect acknowledgement")
+				}
+				call(v, "offer", offer, 403, nil)
+				call(v, "disconnect", v.plan, 403, nil)
+				call(v, "probe", v.plan, 403, nil)
+				var count int
+				must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE execution_id=$1 AND action='disconnect'`, target.Execution).Scan(&count))
+				if count != 1 {
+					t.Fatal("wrong disconnect count")
+				}
+				return v
+			}
+			call(v, "offer", offer, 200, &v.grant)
+			var replay desktop.Grant
+			call(v, "offer", offer, 200, &replay)
+			if replay.Lease != v.grant.Lease || replay.Epoch != v.grant.Epoch || replay.Expires != v.grant.Expires {
+				t.Fatal("offer retry renewed authority")
+			}
+			other := offer
+			other.Challenge = uuid.New()
+			call(v, "offer", other, 403, nil)
+			call(v, "disconnect", v.plan, 403, nil)
+			call(v, "dispatch", v.plan, 200, nil)
+			call(v, "dispatch", v.plan, 200, nil)
+			call(v, "poll", v.grant, 200, &v.task)
+			if v.task.Request != v.plan.Request || v.task.Grant.Lease != v.grant.Lease {
+				t.Fatal("unbound task")
+			}
+			return v
+		}
+		ack := func(v *slot, n int64, event string, code int) {
+			t.Helper()
+			call(v, "receipt", desktop.Receipt{Target: v.plan.Target, Lease: v.grant.Lease, Epoch: v.grant.Epoch, SourceEpoch: v.grant.Epoch, SourceLease: v.grant.Lease, Request: v.plan.Request, Seq: n, Event: event}, code, nil)
+		}
+		begin(start(t, a, p), "dsh_proposal", true)
+		if exchange {
+			v := begin(start(t, a, p), "dsh_proposal", false)
+			sendFrame("request", v.task)
+			var lost []desktop.Receipt
+			readFrame("sent", &lost)
+			if len(lost) != 2 {
+				t.Fatal("missing original events")
+			}
+			for _, r := range lost {
+				call(v, "receipt", r, 200, nil)
+			}
+			call(v, "withdraw", v.grant, 200, nil)
+			sendFrame("disconnected", true)
+			var o desktop.Offer
+			readFrame("reconnect", &o)
+			var fresh desktop.Grant
+			call(v, "offer", o, 200, &fresh)
+			sendFrame("grant", fresh)
+			var replay []desktop.Receipt
+			readFrame("replay", &replay)
+			if len(replay) != 3 || replay[2].Event != "uncertain" {
+				t.Fatal("wrong recovery")
+			}
+			var acks []desktop.Receipt
+			for _, r := range replay {
+				var response desktop.Receipt
+				call(v, "receipt", r, 200, &response)
+				acks = append(acks, response)
+			}
+			call(v, "withdraw", fresh, 200, nil)
+			var phase desktop.Status
+			call(v, "status", v.plan.Target, 200, &phase)
+			if phase.Phase != "uncertain" || phase.Sequence != 3 || phase.Available {
+				t.Fatal("unsafe restart")
+			}
+			var count int
+			must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE execution_id=$1 AND action IN ('receipt','model-once')`, v.plan.Target.Execution).Scan(&count))
+			if count != 3 {
+				t.Fatal("duplicate receipts")
+			}
+			sendFrame("acks", acks)
+			var complete bool
+			readFrame("verified", &complete)
+			if !complete {
+				t.Fatal("local and remote events disagree")
+			}
+		}
+
+		if os.Getenv("WITCHUP_TEST_LEASE_EXPIRY") == "1" {
+			pending := start(t, a, p)
+			v := begin(pending, "codex_text", false)
+			ack(v, 1, "intent", 200)
+			ack(v, 2, "approved", 200)
+			call(v, "model-once", v.task, 403, nil)
+			ack(v, 3, "launch", 200)
+			call(v, "model-once", v.task, 200, nil)
+			// Lose the reservation reply. Reconnect after the real server deadline.
+			delay := time.Until(time.Unix(v.grant.Expires+1, 0))
+			if delay <= 0 || delay > 122*time.Second {
+				t.Fatal("unexpected deadline")
+			}
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+				t.Fatal("interrupted")
+			}
+			call(v, "poll", v.grant, 403, nil)
+			call(v, "model-once", v.task, 403, nil)
+			ack(v, 4, "result", 403)
+			recoverOffer := v.grant.Offer
+			recoverOffer.Challenge = uuid.New()
+			call(v, "offer", recoverOffer, 403, nil)
+			recoverOffer.Capability = desktop.Recovery(v.task.Digest())
+			foreign := recoverOffer
+			foreign.Target.Device = uuid.New()
+			call(v, "offer", foreign, 403, nil)
+			var g desktop.Grant
+			call(v, "offer", recoverOffer, 200, &g)
+			if g.Epoch != v.grant.Epoch+1 || g.Lease == v.grant.Lease {
+				t.Fatal("lease reused")
+			}
+			var phase desktop.Status
+			call(v, "poll", g, 200, &phase)
+			if phase.Phase != "launch" || phase.Sequence != 3 {
+				t.Fatal("recovery dispatched work")
+			}
+			call(v, "model-once", v.task, 403, nil)
+			bad := v.task
+			bad.Grant = g
+			call(v, "model-once", bad, 403, nil)
+			r := desktop.Receipt{Target: v.plan.Target, Lease: g.Lease, Epoch: g.Epoch, SourceEpoch: v.grant.Epoch, SourceLease: v.grant.Lease, Request: v.plan.Request, Seq: 4, Event: "uncertain"}
+			call(v, "receipt", r, 200, nil)
+			call(v, "receipt", r, 200, nil)
+			call(v, "withdraw", g, 200, nil)
+			pending.Recipient = status(t, b, p, up.Native).Session
+			pending.Key = uuid.New()
+			sender("handoff", pending, 409)
+			var models, receipts int
+			must(pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE action='model-once'),count(*) FILTER(WHERE action='receipt') FROM desktop_audit WHERE workspace_id=$1 AND execution_id=$2`, w, v.plan.Target.Execution).Scan(&models, &receipts))
+			if models != 1 || receipts != 4 {
+				t.Fatal("duplicate reservation or evidence")
+			}
+		}
+		left, right := begin(work, "agy_text", false), begin(start(t, a, p), "codex_text", false)
+		if left.grant.Lease == right.grant.Lease {
+			t.Fatal("shared lease")
+		}
+		call(left, "poll", right.grant, 403, nil)
+		foreign := left.grant
+		foreign.Offer.Target.Device = uuid.New()
+		call(left, "poll", foreign, 403, nil)
+		unknown := left.plan.Target
+		unknown.Execution = uuid.New()
+		call(left, "cancel", unknown, 403, nil)
+		for _, v := range []*slot{left, right} {
+			ack(v, 1, "intent", 200)
+			ack(v, 2, "approved", 200)
+			ack(v, 3, "launch", 200)
+			// Ignore the first response body and repeat, without consuming another model slot.
+			ack(v, 3, "launch", 200)
+			var repeated desktop.Request
+			call(v, "poll", v.grant, 200, &repeated)
+			if repeated.Digest() != v.task.Digest() {
+				t.Fatal("task changed on reconnect")
+			}
+			call(v, "model-once", v.task, 200, nil)
+			call(v, "model-once", v.task, 403, nil)
+		}
+		call(left, "cancel", left.plan.Target, 200, nil)
+		var stop desktop.Status
+		call(left, "poll", left.grant, 200, &stop)
+		if !stop.CancelRequested {
+			t.Fatal("missing cancellation")
+		}
+		earlyTransfer := work
+		earlyTransfer.Recipient = status(t, b, p, up.Native).Session
+		earlyTransfer.Key = uuid.New()
+		sender("handoff", earlyTransfer, 409)
+		ack(left, 4, "result", 403)
+		ack(left, 4, "stopped", 200)
+		ack(left, 4, "stopped", 200)
+		earlyTransfer.Key = uuid.New()
+		sender("handoff", earlyTransfer, 409)
+		call(left, "withdraw", left.grant, 200, nil)
+		ack(left, 5, "result", 403)
+		ack(right, 4, "result", 200)
+		ack(right, 5, "exit_ok", 200)
+		ack(right, 5, "exit_ok", 200)
+		var finished desktop.Status
+		call(right, "poll", right.grant, 200, &finished)
+		if finished.Phase != "exit_ok" || finished.Sequence != 5 {
+			t.Fatal("finished task redelivered")
+		}
+		call(right, "cancel", right.plan.Target, 403, nil)
+		call(right, "withdraw", right.grant, 200, nil)
+		var peer desktop.Status
+		call(right, "status", right.plan.Target, 200, &peer)
+		if peer.Phase != "exit_ok" || peer.CancelRequested || peer.Sequence != 5 {
+			t.Fatal("peer changed")
+		}
+		var reservations, dispatches, receipts int
+		must(pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE action='model-once'),count(*) FILTER(WHERE action='dispatch'),count(*) FILTER(WHERE action='receipt') FROM desktop_audit WHERE workspace_id=$1 AND execution_id IN ($2,$3)`, w, left.plan.Target.Execution, right.plan.Target.Execution).Scan(&reservations, &dispatches, &receipts))
+		if reservations != 2 || dispatches != 2 || receipts != 9 {
+			t.Fatal("unexpected duplicate audit")
+		}
+		work.Recipient = status(t, b, p, up.Native).Session
+		work.Key = uuid.New()
+		stale := work
+		stale.Snapshot = uuid.New()
+		sender("handoff", stale, 409)
+		work.Key = uuid.New()
+		sent := sender("handoff", work, 200)
+		if replay := sender("handoff", work, 200); replay.Version != sent.Version || replay.State != sent.State {
+			t.Fatal("handoff replay changed result")
+		}
+		if sent.Version != run.Version+1 || sent.State != "todo" || sent.Session != active.Session || sent.Device != a.Device {
+			t.Fatal("unexpected sender receipt")
+		}
+		assigned := receiver("context", read, 200)
+		if check(assigned, true) != result || assigned.Version != sent.Version || assigned.Session != work.Recipient || !assigned.Assigned || assigned.Execution != nil || assigned.Snapshot == nil || *assigned.Snapshot != work.Snapshot || assigned.State != "todo" {
+			t.Fatal("receiving context did not match sender")
+		}
+		if sender("context", read, 200).Assigned {
+			t.Fatal("sender still assigned")
+		}
+		read.Version, read.Snapshot, read.Key, read.Workspace = assigned.Version, *assigned.Snapshot, uuid.New(), work.Workspace
+		next := receiver("start", read, 200)
+		if next.Execution == nil || *next.Execution == work.Execution || next.Device != b.Device || next.Session != work.Recipient {
+			t.Fatal("execution identity reused")
+		}
+		work.Key = uuid.New()
+		sender("report", work, 409)
 	})
 
 	t.Run("cross_device_handoff_does_not_move_sibling_tickets", func(t *testing.T) {

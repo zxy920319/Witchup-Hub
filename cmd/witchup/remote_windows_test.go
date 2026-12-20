@@ -121,6 +121,86 @@ func TestRemoteWindows(t *testing.T) {
 	if !login.CodexDevice {
 		t.Fatal("device grant not reported")
 	}
+	if os.Getenv("WITCHUP_TEST_NATIVE_DSH") == "1" {
+		testNativeDSH(t, ctx, dir, exe, origin, cert, data.Project, stdin, reader)
+		if call("", "", "status").Session != login.Session {
+			t.Fatal("peer changed")
+		}
+		fmt.Fprintln(stdin, "done")
+		must(server.Wait())
+		return
+	}
+	if os.Getenv("WITCHUP_TEST_DSH") == "1" {
+		fmt.Fprintln(stdin, "dsh")
+		var fixture struct {
+			Label, Key, Other string
+			Session           uuid.UUID
+		}
+		b, e := reader.ReadBytes('\n')
+		must(e)
+		must(json.Unmarshal(b, &fixture))
+		if fixture.Key == "" || fixture.Other == "" || fixture.Session == uuid.Nil {
+			t.Fatal("invalid DSH fixture")
+		}
+		runDSH := func(label, project, input string, accept bool, args ...string) remote.Response {
+			t.Helper()
+			cmd := exec.CommandContext(ctx, exe, append([]string{"dsh", project}, args...)...)
+			cmd.Env = append(os.Environ(), "APPDATA="+dir, "CODEX_THREAD_ID=", "WITCHUP_DSH_SESSION="+label)
+			cmd.Stdin = strings.NewReader(input)
+			b, e := cmd.CombinedOutput()
+			if (e == nil) != accept || bytes.Contains(b, []byte(fixture.Key)) || bytes.Contains(b, []byte(fixture.Other)) || bytes.Contains(b, []byte(data.Token)) {
+				t.Fatal("unexpected DSH result", args[0], accept)
+			}
+			var v remote.Response
+			if accept {
+				must(json.Unmarshal(b, &v))
+				if v.Session != fixture.Session || v.CodexDevice {
+					t.Fatal("identity mismatch")
+				}
+			}
+			return v
+		}
+		project, label := data.Project.String(), fixture.Label
+		runDSH(label, project, "", false, "status")
+		runDSH(label, project, data.Token, false, "login", origin, cert)
+		runDSH(label, project, fixture.Other, false, "login", origin, cert)
+		runDSH("session-"+uuid.NewString(), project, fixture.Key, false, "login", origin, cert)
+		runDSH(label, project, fixture.Key, true, "login", origin, cert)
+		runDSH(label, project, fixture.Key, false, "login", origin, cert)
+		runDSH("", project, "", false, "status")
+		runDSH(label, uuid.NewString(), "", false, "status")
+		runDSH(label, project, "", true, "status")
+		frame := func(v any) string { b, e := json.Marshal(v); must(e); return string(b) }
+		args := map[string]any{"ticket_id": data.Ticket}
+		v := runDSH(label, project, frame(args), true, "context")
+		args["row_version"], args["snapshot_id"], args["request_id"] = v.Version, v.Snapshot, uuid.New()
+		v = runDSH(label, project, frame(args), true, "claim")
+		args["row_version"], args["workspace_report"], args["request_id"] = v.Version, map[string]string{"mode": "isolated"}, uuid.New()
+		v = runDSH(label, project, frame(args), true, "start")
+		if v.Execution == nil {
+			t.Fatal("missing DSH execution")
+		}
+		runDSH(label, project, frame(map[string]any{"ticket_id": data.Ticket, "row_version": v.Version, "snapshot_id": v.Snapshot, "execution_id": v.Execution, "request_id": uuid.New(), "summary": "denied"}), false, "report")
+		fmt.Fprintln(stdin, "revoke-dsh")
+		reply, e := reader.ReadString('\n')
+		must(e)
+		if strings.TrimSpace(reply) != "revoked" {
+			t.Fatal("revoke DSH")
+		}
+		runDSH(label, project, "", false, "status")
+		if call("", "", "status").Session != login.Session {
+			t.Fatal("peer changed")
+		}
+		fmt.Fprintln(stdin, "done")
+		must(server.Wait())
+		t.Log("Dedicated DSH session: independent login, context, claim, start, wrong provider, grant limits, revocation, Codex peer retained")
+		return
+	}
+	if link := os.Getenv("WITCHUP_TEST_DESKTOP"); link != "" {
+		testDesktop(t, ctx, link, dir, exe, origin, cert, native, data.Project, data.Ticket, stdin, reader, call)
+		must(server.Wait())
+		return
+	}
 	initial := native
 	second := uuid.NewString()
 	native = second

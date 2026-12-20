@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/witchup/internal/core/repository"
+	"github.com/zxy920319/witchup/internal/desktop"
 	"github.com/zxy920319/witchup/internal/remote"
 	"strings"
 )
@@ -130,6 +131,16 @@ func (q *Queries) ControlRun(ctx context.Context, t RemoteContextParams, sid uui
 }
 
 func (q *Queries) handoffRun(ctx context.Context, t RemoteContextParams, sid uuid.UUID, in remote.Request, kind string, recipient uuid.UUID, previous string) error {
+	// Both callers hold the ticket and execution row locks. A cancel request
+	// alone does not establish that the delegated process has exited.
+	var delivery desktop.Delivery
+	err := q.db.QueryRow(ctx, "SELECT delivery FROM desktop_delegations WHERE workspace_id=$1 AND project_id=$2 AND execution_id=$3 FOR UPDATE", t.WorkspaceID, t.ProjectID, in.Execution).Scan(&delivery)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil && !delivery.CanHandoff() {
+		return pgx.ErrNoRows
+	}
 	if _, err := q.db.Exec(ctx, "UPDATE executions SET state='handed_off',ended_at=clock_timestamp() WHERE workspace_id=$1 AND project_id=$2 AND id=$3", t.WorkspaceID, t.ProjectID, in.Execution); err != nil {
 		return err
 	}
