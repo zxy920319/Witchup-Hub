@@ -639,9 +639,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			if disconnect {
 				bad := v.plan
 				bad.Request = uuid.New()
+				call(v, "probe", bad, 403, nil)
+				var proof struct{ Bound desktop.Plan }
+				call(v, "probe", v.plan, 200, &proof)
+				if proof.Bound != v.plan {
+					t.Fatal("unbound proof")
+				}
 				call(v, "disconnect", bad, 403, nil)
 				wrong := *v
 				wrong.key = "wd1_" + hex.EncodeToString(make([]byte, 32))
+				call(&wrong, "probe", v.plan, 403, nil)
 				call(&wrong, "disconnect", v.plan, 403, nil)
 				var result struct{ Disconnected desktop.Plan }
 				call(v, "disconnect", v.plan, 200, &result)
@@ -650,6 +657,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 				}
 				call(v, "offer", offer, 403, nil)
 				call(v, "disconnect", v.plan, 403, nil)
+				call(v, "probe", v.plan, 403, nil)
 				var count int
 				must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE execution_id=$1 AND action='disconnect'`, target.Execution).Scan(&count))
 				if count != 1 {

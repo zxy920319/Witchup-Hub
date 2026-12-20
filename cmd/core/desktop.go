@@ -66,7 +66,7 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 			}
 			agent = id.Grant
 			sid = uuid.MustParse(id.SessionID)
-		case "offer", "poll", "receipt", "withdraw", "decline", "model-once", "apply-once", "disconnect":
+		case "offer", "poll", "receipt", "withdraw", "decline", "model-once", "apply-once", "disconnect", "probe":
 			if len(token) != 68 || !strings.HasPrefix(token, "wd1_") || len(r.Header.Values("Witchup-Native")) != 0 {
 				w.WriteHeader(403)
 				return
@@ -204,6 +204,14 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 				return nil
 			}
 			return audit(0, 0)
+		}
+		// Read-only proof of a matching binding, never a new lease or dispatch.
+		if op == "probe" {
+			if *body.(*d.Plan) != plan {
+				return d.Denied
+			}
+			out = map[string]any{"bound": plan}
+			return nil
 		}
 		// Only the matching Desktop can disconnect a pristine pairing.
 		// The row lock serializes this decision with the first offer. Never

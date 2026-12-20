@@ -19,13 +19,18 @@ import (
 )
 
 func TestDesktopDisconnectBoundEcho(t *testing.T) {
+	for _, op := range []string{"disconnect", "probe"} {
+		t.Run(op, func(t *testing.T) { checkBoundEcho(t, op) })
+	}
+}
+func checkBoundEcho(t *testing.T, op string) {
 	dir := t.TempDir()
 	project, execution := uuid.New(), uuid.New()
 	plan := d.Plan{Target: d.Target{Workspace: uuid.New(), Project: project, Device: uuid.New(), Operator: uuid.New(), Ticket: uuid.New(), Execution: execution, Snapshot: uuid.New(), Revision: 1}, Capability: "codex_text", Request: uuid.New(), Approval: uuid.New(), Worktree: d.Hash{1}, Baseline: d.Hash{2}, Input: d.Hash{3}}
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(r.Body)
-		if err != nil || !sameFrame(data, wireJSON(plan)) || r.URL.Path != d.Prefix+"disconnect" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer wd1_") {
+		if err != nil || !sameFrame(data, wireJSON(plan)) || r.URL.Path != d.Prefix+op || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer wd1_") {
 			t.Error("wrong disconnect request")
 		}
 		w.Header().Set("Witchup-Version", remote.Version)
@@ -40,7 +45,11 @@ func TestDesktopDisconnectBoundEcho(t *testing.T) {
 			json.NewEncoder(w).Encode(true)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"disconnected": echo})
+		key := "disconnected"
+		if op == "probe" {
+			key = "bound"
+		}
+		json.NewEncoder(w).Encode(map[string]any{key: echo})
 	}))
 	defer server.Close()
 	roots := filepath.Join(dir, "fixture.pem")
@@ -53,7 +62,7 @@ func TestDesktopDisconnectBoundEcho(t *testing.T) {
 	run := func(origin string, ok bool) {
 		t.Helper()
 		var out bytes.Buffer
-		err := desktopCommand([]string{"disconnect", project.String(), execution.String(), origin}, dir, bytes.NewReader(wireJSON(plan)), &out)
+		err := desktopCommand([]string{op, project.String(), execution.String(), origin}, dir, bytes.NewReader(wireJSON(plan)), &out)
 		if (err == nil) != ok || ok && out.String() != "true\n" || !ok && out.Len() != 0 {
 			t.Fatal("unexpected disconnect result", err)
 		}

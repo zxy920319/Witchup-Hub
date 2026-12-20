@@ -263,7 +263,7 @@ func Parse(op string, data []byte) (Target, any, error) {
 		dst = new(Offer)
 	case "withdraw", "poll", "decline":
 		dst = new(Grant)
-	case "dispatch", "disconnect":
+	case "dispatch", "disconnect", "probe":
 		dst = new(Plan)
 	case "status", "cancel", "revoke":
 		dst = &t

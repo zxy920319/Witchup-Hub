@@ -54,7 +54,7 @@ func desktopCommand(args []string, dir string, in io.Reader, out io.Writer) erro
 		}
 		return json.NewEncoder(out).Encode(sha256.Sum256([]byte(p.Token)))
 	}
-	if op == "check-binding" || op == "disconnect" {
+	if op == "check-binding" || op == "disconnect" || op == "probe" {
 		// This is a local comparison only. Device membership and the complete
 		// target still require a matching authenticated offer from Hub.
 		if len(args) != 4 || !validOrigin(args[3]) {
@@ -67,7 +67,7 @@ func desktopCommand(args []string, dir string, in io.Reader, out io.Writer) erro
 		if _, err := hex.DecodeString(p.Token[4:]); err != nil {
 			return invalid
 		}
-		if op == "disconnect" {
+		if op == "disconnect" || op == "probe" {
 			return p.desktopExchange(op, execution, in, out)
 		}
 		return json.NewEncoder(out).Encode(sha256.Sum256([]byte(p.Token)))
@@ -138,6 +138,14 @@ func (p profile) desktopExchange(op string, execution uuid.UUID, in io.Reader, o
 		if d.Decode(reply, &status) != nil && (d.Decode(reply, &req) != nil || req.Grant.Offer.Target != t || !sameFrame(data, wireJSON(req.Grant))) {
 			return invalid
 		}
+	case "probe":
+		var ack struct {
+			Bound d.Plan `json:"bound"`
+		}
+		if d.Decode(reply, &ack) != nil || !sameFrame(data, wireJSON(ack.Bound)) {
+			return invalid
+		}
+		return json.NewEncoder(out).Encode(true)
 	case "disconnect":
 		var ack struct {
 			Disconnected d.Plan `json:"disconnected"`
