@@ -54,6 +54,21 @@ func desktopCommand(args []string, dir string, in io.Reader, out io.Writer) erro
 		}
 		return json.NewEncoder(out).Encode(sha256.Sum256([]byte(p.Token)))
 	}
+	if op == "check-binding" {
+		// This is a local comparison only. Device membership and the complete
+		// target still require a matching authenticated offer from Hub.
+		if len(args) != 4 || !validOrigin(args[3]) {
+			return invalid
+		}
+		p, err := load(slot)
+		if err != nil || p.Native != execution.String() || p.Project != project || p.Origin != args[3] || len(p.Token) != 68 || !strings.HasPrefix(p.Token, "wd1_") {
+			return invalid
+		}
+		if _, err := hex.DecodeString(p.Token[4:]); err != nil {
+			return invalid
+		}
+		return json.NewEncoder(out).Encode(sha256.Sum256([]byte(p.Token)))
+	}
 	if len(args) != 3 {
 		return invalid
 	}
