@@ -773,8 +773,8 @@ function Archive({
       </button>
       <small>
         {t(
-          "Only completed tasks and groups are eligible here.",
-          "此处仅支持已完成的任务和分组归档。",
+          "Only completed or cancelled tasks and groups are eligible here.",
+          "此处可归档已完成或已取消的任务和分组。",
         )}
       </small>
       <p role="status">{message}</p>
@@ -785,7 +785,7 @@ function Archive({
           <label key={key}>
             <input
               type="checkbox"
-              disabled={map.has(x.id) && map.get(x.id)?.State !== "done"}
+              disabled={map.has(x.id) && !["done", "cancelled"].includes(map.get(x.id)!.State)}
               checked={selected.includes(key)}
               onChange={(e) =>
                 select(

@@ -530,6 +530,22 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await page.locator("dialog[open]").count(), 0);
   assert.equal(await page.evaluate(() => !!history.state?.boardDetail), false);
   const projectID = new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("project");
+  // Archive and unarchive an already cancelled task through the manual editor.
+  for (const [status, archived] of [["cancelled", false], ["cancelled", true], ["cancelled", false], ["todo", false]]) {
+    await moved.locator(".card-title").click();
+    await page.getByRole("button", {name:"Edit task"}).click();
+    const editor = page.locator(".edit-ticket");
+    const state = editor.locator("label").filter({hasText:/^Status/}).locator("select");
+    if (await state.inputValue() !== status) await state.selectOption(status);
+    await editor.getByRole("checkbox", {name:"Archived",exact:true}).setChecked(archived);
+    const saved = page.waitForResponse(r => r.url().endsWith("/app/board/edit"));
+    await page.getByRole("button", {name:"Save changes"}).click();
+    assert.equal((await saved).status(), 204);
+    await page.locator("dialog.detail[open]").waitFor({state:"hidden"});
+    const item = await page.evaluate(async id =>
+      (await (await fetch("/app/board/"+id)).json()).find(x=>x.Title==="Nested capture"), projectID);
+    assert.deepEqual([item.State,item.Archived],[status,archived]);
+  }
   const statuses = await page.evaluate(async projectID => {
     const { csrf } = await (await fetch("/owner/sessions")).json();
     const projects = await (await fetch("/app/board")).json();
