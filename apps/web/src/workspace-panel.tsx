@@ -110,6 +110,12 @@ export function WorkspacePanel({
     [d, open] = useState<Doc>();
   const [activity, observe] = useState<Activity>(),
     [secret, expose] = useState("");
+  const histories = new Map<string, Report[]>();
+  for (const report of activity?.reports || []) {
+    if (!histories.has(report.id)) histories.set(report.id, []);
+    histories.get(report.id)!.push(report);
+  }
+  for (const history of histories.values()) history.sort((a,b) => b.revision - a.revision);
   async function feed(revoke?: string) {
     if (!p || busy) return;
     wait(true);
@@ -876,7 +882,7 @@ export function WorkspacePanel({
                       <details>
                         <summary>
                           {t("Retrospectives", "复盘")} ·{" "}
-                          {activity.reports.length}
+                          {histories.size}
                         </summary>
                         <button
                           disabled={dirty || p.archived}
@@ -895,13 +901,19 @@ export function WorkspacePanel({
                         >
                           {t("New retrospective", "新建复盘")}
                         </button>
-                        {activity.reports.map((r) => (
+                        {[...histories.values()].map(([r, ...older]) => (
                           <details key={r.id + r.revision}>
                             <summary>
                               {r.title} · v{r.revision} ·{" "}
                               {new Date(r.at).toLocaleDateString()}
                             </summary>
                             <pre>{r.body}</pre>
+                            {older.map(v => (
+                              <details key={v.revision}>
+                                <summary>{v.title} · v{v.revision}</summary>
+                                <pre>{v.body}</pre>
+                              </details>
+                            ))}
                             <button
                               disabled={dirty || p.archived}
                               onClick={() =>

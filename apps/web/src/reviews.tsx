@@ -1,0 +1,449 @@
+import { useEffect, useRef, useState } from "react";
+import type { Card, Project } from "./board-client";
+import { boardRoute } from "./board-route";
+import { t } from "./pwa-language";
+import "./reviews.css";
+
+type Report = {
+  id: string;
+  project: string;
+  title: string;
+  body: string;
+  kind: string | null;
+  ticket: string | null;
+  key?: string;
+  revision: number;
+  at: string;
+  runs?: {
+    execution: string;
+    snapshot: string;
+    checkout?: string;
+    branch?: string;
+    base?: string;
+    started: string;
+    state: string;
+    merges?: { pr: number; result?: string }[];
+    evidence?: Record<string, string>;
+  }[];
+};
+const base = "/app/board/workspace";
+const kinds: Record<string, string> = {
+  success: t("Success", "成功"),
+  failure: t("Failure", "失败"),
+  comparison: t("Comparison", "对比"),
+};
+
+export function useReviews(
+  project: string,
+  projects: Project[],
+  cards: Card[],
+  scope: string,
+  csrf: string,
+  ready: boolean,
+  panel: boolean,
+  openTicket: (c: Card) => void,
+) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [global, setGlobal] = useState(() =>
+    new URLSearchParams(location.hash.split("?")[1]).has("reviews"),
+  );
+  const [rows, setRows] = useState<Report[]>([]);
+  const [draft, edit] = useState<Report>();
+  const [filter, filterBy] = useState(""),
+    [kind, byKind] = useState(""),
+    [query, search] = useState("");
+  const [error, warn] = useState(""),
+    [busy, wait] = useState(false),
+    [refresh, reload] = useState(0);
+  const [loaded, setLoaded] = useState("");
+  const title = t("Retrospectives", "复盘");
+  const source = global ? "all" : project;
+  useEffect(() => {
+    if (!ready || panel) return;
+    const ctrl = new AbortController();
+    setLoaded("");
+    warn("");
+    fetch(base + "/retrospectives" + (global ? "" : "/" + project), {
+      cache: "no-store",
+      signal: ctrl.signal,
+    })
+      .then((res) => {
+        if (!res.ok) throw Error();
+        return res.json();
+      })
+      .then((data) => {
+        if (!ctrl.signal.aborted) {
+          setRows(data);
+          setLoaded(source);
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted)
+          warn(t("Could not load reports", "加载复盘失败"));
+      });
+    return () => ctrl.abort();
+  }, [source, ready, refresh, panel]);
+  useEffect(() => {
+    if (global || draft) dialog.current?.showModal();
+  }, [global, draft?.id]);
+  const latest = new Map<string, Report>();
+  for (const r of rows) {
+    const key = r.project + r.id;
+    if ((latest.get(key)?.revision ?? 0) < r.revision) latest.set(key, r);
+  }
+  const entries = [...latest.values()];
+  const parent = new Map(cards.map((c) => [c.ID, c.Parent]));
+  const visible = entries.filter((r) => {
+    if (r.project !== project) return false;
+    if (!scope) return true;
+    for (
+      let id = r.ticket, n = 0;
+      id && n <= cards.length;
+      n++, id = parent.get(id) ?? null
+    )
+      if (id === scope) return true;
+    return false;
+  });
+  const active = ready && loaded === source;
+  function start(card?: Card) {
+    const existing =
+      card &&
+      entries.find((r) => r.project === project && r.ticket === card.ID);
+    edit(
+      existing || {
+        project,
+        id: crypto.randomUUID(),
+        title: card?.Title || "",
+        body: "",
+        kind: null,
+        ticket: card?.ID || null,
+        key: card?.Key,
+        revision: 0,
+        at: "",
+      },
+    );
+  }
+  const versions = draft
+    ? rows
+        .filter((r) => r.id === draft.id && r.project === draft.project)
+        .sort((a, b) => b.revision - a.revision)
+    : [];
+  const old =
+    !!draft && !!versions.length && draft.revision < versions[0].revision;
+  async function save() {
+    if (!draft || busy || old) return;
+    wait(true);
+    warn("");
+    try {
+      const res = await fetch(base, {
+        method: "POST",
+        headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          Action: "retro",
+          Project: draft.project,
+          ID: draft.id,
+          TicketID: draft.ticket,
+          RetroKind: draft.kind,
+          Title: draft.title,
+          Body: draft.body,
+          Version: draft.revision,
+        }),
+      });
+      if (res.status === 409) {
+        warn(
+          t(
+            "Already saved or changed. Close and reopen to see the latest version.",
+            "复盘已存在或已更新。请保留草稿，关闭后重新打开。",
+          ),
+        );
+        return;
+      }
+      if (!res.ok) throw Error();
+      dialog.current?.close();
+      reload((v) => v + 1);
+    } catch {
+      warn(
+        t("Save failed. Your draft is still here.", "保存失败，草稿已保留。"),
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  const name = (id: string) => projects.find((p) => p.ID === id)?.Name;
+  function list(items: Report[]) {
+    if (!active) return <p>{error || t("Loading…", "加载中…")}</p>;
+    return items.length ? (
+      items.map((r) => (
+        <button
+          type="button"
+          className="review-item"
+          key={r.project + r.id}
+          onClick={() => edit(r)}
+        >
+          <small>
+            {global && name(r.project) + " · "}
+            {r.key || kinds[r.kind || ""] || t("Project", "项目")} · v
+            {r.revision}
+          </small>
+          <strong>{r.title}</strong>
+          <span>{r.body}</span>
+        </button>
+      ))
+    ) : (
+      <p className="empty">{t("No retrospectives", "暂无复盘")}</p>
+    );
+  }
+  const options = Object.entries(kinds).map(([v, label]) => (
+    <option key={v} value={v}>
+      {label}
+    </option>
+  ));
+  const original =
+    draft?.project === project && cards.find((c) => c.ID === draft.ticket);
+  const bound = versions[0]?.ticket;
+  return {
+    title,
+    count: active ? visible.length : "—",
+    start,
+    active,
+    browse: () => setGlobal(true),
+    column: (
+      <>
+        <header>
+          <i className="stage-dot" />
+          <h3>{title}</h3>
+          <span className="badge">{active ? visible.length : "—"}</span>
+        </header>
+        <button
+          type="button"
+          className="review-new"
+          disabled={!active}
+          onClick={() => start(cards.find((c) => c.ID === scope))}
+        >
+          ＋ {t("Retrospective", "复盘")}
+        </button>
+        {ready && list(visible)}
+      </>
+    ),
+    modal: (
+      <dialog
+        ref={dialog}
+        className="review-dialog"
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+        onClose={() => {
+          edit(undefined);
+          setGlobal(false);
+          warn("");
+          if (error) reload((v) => v + 1);
+        }}
+      >
+        <header>
+          <h2>{draft ? name(draft.project) + " · " + title : title}</h2>
+          <button disabled={busy} onClick={() => dialog.current?.close()}>
+            {t("Close", "关闭")}
+          </button>
+        </header>
+        {draft ? (
+          <fieldset disabled={busy}>
+            {global && (
+              <button type="button" onClick={() => edit(undefined)}>
+                ← {t("All reports", "全部复盘")}
+              </button>
+            )}
+            {draft.ticket &&
+              (original ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dialog.current?.close();
+                    openTicket(original);
+                  }}
+                >
+                  {original.Key} · {original.Title} ↗
+                </button>
+              ) : (
+                <a
+                  href={boardRoute(draft.project, { ticket: draft.ticket })}
+                  target="_blank"
+                  rel="noopener"
+                >
+                  {draft.key || draft.ticket} ↗
+                </a>
+              ))}
+            {!bound && draft.project === project && !old && (
+              <label>
+                {t("Source ticket", "原票")}
+                <select
+                  value={draft.ticket || ""}
+                  onChange={(e) =>
+                    edit({ ...draft, ticket: e.target.value || null })
+                  }
+                >
+                  <option value="">{t("Project only", "仅项目")}</option>
+                  {cards
+                    .filter(
+                      (c) =>
+                        !entries.some(
+                          (r) => r.project === project && r.ticket === c.ID,
+                        ),
+                    )
+                    .map((c) => (
+                      <option key={c.ID} value={c.ID}>
+                        {c.Key} · {c.Title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {versions.length > 0 && (
+              <label>
+                {t("Revision", "版本")}
+                <select
+                  value={draft.revision}
+                  onChange={(e) =>
+                    edit(
+                      versions.find(
+                        (v) => v.revision === Number(e.target.value),
+                      ),
+                    )
+                  }
+                >
+                  {versions.map((v) => (
+                    <option key={v.revision} value={v.revision}>
+                      v{v.revision} · {new Date(v.at).toLocaleString()}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              {t("Title", "标题")}
+              <input
+                value={draft.title}
+                maxLength={200}
+                readOnly={old}
+                onChange={(e) => edit({ ...draft, title: e.target.value })}
+              />
+            </label>
+            <label>
+              {t("Type", "类型")}
+              <select
+                value={draft.kind || ""}
+                disabled={old}
+                onChange={(e) => edit({ ...draft, kind: e.target.value })}
+              >
+                <option disabled={!!versions[0]?.kind} value="">
+                  {t("General", "一般")}
+                </option>
+                {options}
+              </select>
+            </label>
+            <label>
+              {t("Findings", "复盘内容")}
+              <textarea
+                rows={8}
+                readOnly={old}
+                value={draft.body}
+                onChange={(e) => edit({ ...draft, body: e.target.value })}
+              />
+            </label>
+            {draft.runs?.map((run) => (
+              <details key={run.execution}>
+                <summary>
+                  {new Date(run.started).toLocaleString()} · {run.state}{" "}
+                  {run.merges?.map((m) => " #" + m.pr)}
+                </summary>
+                <small>
+                  {[run.checkout, run.branch, run.base].filter(Boolean).join(" · ") || t("Environment not recorded", "未记录执行环境")}
+                  <br />
+                  {t("Run", "执行")} {run.execution} · {t("Snapshot", "快照")} {run.snapshot}
+                </small>
+                {run.merges?.map((m) => (
+                  <p key={m.pr}>
+                    #{m.pr} {m.result}
+                  </p>
+                ))}
+                {Object.entries(run.evidence || {}).map(([key, v]) => (
+                  <p key={key}>
+                    {key} · {String(v)}
+                  </p>
+                ))}
+              </details>
+            ))}
+            {versions
+              .filter((v) => v.revision === draft.revision - 1)
+              .map((v) => (
+                <details key={v.revision}>
+                  <summary>
+                    {t("Compare with", "对照")} v{v.revision} · {v.title}
+                  </summary>
+                  <p style={{ whiteSpace: "pre-wrap" }}>{v.body}</p>
+                </details>
+              ))}
+            {error && <p role="alert">{error}</p>}
+            {!old && (
+              <button
+                type="button"
+                className="review-save"
+                disabled={!active || !draft.title.trim() || !draft.body.trim()}
+                onClick={save}
+              >
+                {t("Save retrospective", "保存复盘")}
+              </button>
+            )}
+          </fieldset>
+        ) : (
+          global && (
+            <>
+              <input
+                type="search"
+                aria-label={t("Search reports", "搜索复盘")}
+                placeholder={t(
+                  "Search title, text or ticket",
+                  "搜索标题、内容或票号",
+                )}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              <div className="review-filters">
+                <select
+                  aria-label={t("Filter reports by project", "按项目筛选复盘")}
+                  value={filter}
+                  onChange={(e) => filterBy(e.target.value)}
+                >
+                  <option value="">{t("All projects", "全部项目")}</option>
+                  {projects.map((p) => (
+                    <option key={p.ID} value={p.ID}>
+                      {p.Name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label={t("Type", "类型")}
+                  value={kind}
+                  onChange={(e) => byKind(e.target.value)}
+                >
+                  <option value="">{t("All types", "全部类型")}</option>
+                  {options}
+                </select>
+              </div>
+              {list(
+                entries.filter(
+                  (r) =>
+                    (!filter || r.project === filter) &&
+                    (!kind || r.kind === kind) &&
+                    [r.title, r.body, r.key]
+                      .join(" ")
+                      .toLowerCase()
+                      .includes(query.trim().toLowerCase()),
+                ),
+              )}
+            </>
+          )
+        )}
+      </dialog>
+    ),
+  };
+}

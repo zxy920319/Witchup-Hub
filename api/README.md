@@ -166,6 +166,8 @@ two reports cannot claim the same ticket. A stale revision or conflicting
 binding returns 409. Refresh workspace activity and open the existing report
 for that ticket without overwriting a local draft.
 
+The owner-only GET `/app/board/workspace/retrospectives` lists report revisions for active projects in the workspace. Append `/{project UUID}` to restrict the result. The list includes the original ticket UUID as `ticket` and its display key as `key`. No client-side filtering grants access.
+
 Activity reports expose `ticket_id`, `kind` and `runs`. Group by report ID and
 use the highest revision for ticket lookup. Older unbound versions stay
 unbound. Each run captures the execution, context snapshot, state, result,

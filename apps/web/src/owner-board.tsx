@@ -9,6 +9,7 @@ import {ProjectSearch} from "./projects";
 import { TicketSession } from "./ticket-sessions";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
 import {useLive} from "./live";
+import {useReviews} from "./reviews";
 import { HubIcon } from "./hub-icon";
 import "./owner-board.css";
 import { ResultReviews } from "./result-reviews";
@@ -1093,9 +1094,11 @@ export function OwnerBoard({
   useEffect(() => {
     if (!query.trim() && !owner && !priority && !tag && !state) return;
     const first = lanes.findIndex((lane) => lane.length > 0);
-    if (first >= 0 && !lanes[stage].length) setStage(first);
+    if (first >= 0 && stage<3 && !lanes[stage].length) setStage(first);
   }, [query, owner, priority, tag, scope, all, history, state]);
   const ready = !offline && !loading && !!project && !readError;
+  const reviews=useReviews(project,projects,cards,scope,csrf,ready,panel,show);
+  const reviewLink=<a href="#board?reviews=1" onClick={e=>{e.preventDefault();reviews.browse()}}><HubIcon name="AlignLeft"/>{reviews.title}</a>;
   const count = ready ? queue.length : "—";
   const logo = (prefix: string) => (
     <span
@@ -1247,7 +1250,7 @@ export function OwnerBoard({
             <a href="#projects"><HubIcon name="Layers" />{t("Projects","项目")}</a>
             <p>{t("Project", "项目")}</p>
             <a href={"#ideas?project="+project}><HubIcon name="Lightbulb"/>Ideas</a>
-            <a href="#waza"><HubIcon name="AlignLeft"/>Waza</a>
+            {reviewLink}<a href="#waza"><HubIcon name="AlignLeft"/>Waza</a>
             <a
               className="selected"
               aria-current="page"
@@ -1288,7 +1291,7 @@ export function OwnerBoard({
         <nav className="mobile-hub">
           <a href="#projects">{t("Projects","项目")}</a>
           <a href={"#ideas?project="+project}>Ideas</a>
-          <a href="#waza">Waza</a>
+          {reviewLink}<a href="#waza">Waza</a>
           <a href="#home">{t("Home", "首页")}</a>
           <a
             href="#board"
@@ -1744,7 +1747,7 @@ export function OwnerBoard({
                       </span>
                     </button>
                   ))}
-                </div>
+                <button aria-pressed={stage===3&&!capturing} onClick={()=>{setCapturing(false);setStage(3)}}>{reviews.title} <span className="badge">{reviews.count}</span></button></div>
                 {lanes[1].some((c) => c.State === "blocked") && (
                   <small className="blocked-count">
                     {t(
@@ -2033,12 +2036,13 @@ export function OwnerBoard({
                       </div>
                     </section>
                   ))}
-                </div>
+                <section className="column review-column" data-active={stage===3&&!capturing?"":undefined}>{reviews.column}</section></div>
               </section>
             </>
           )}
         </div>
       </section>
+      {reviews.modal}
       {memory&&!offline&&<MemoryDialog key={project} project={project} csrf={csrf} projects={projects} close={()=>openMemory(false)}/>}
       {panel && (
         <WorkspacePanel
@@ -2168,6 +2172,7 @@ export function OwnerBoard({
         }
         actions={!editing && current && (
           <div className="task-tools">
+
             {(current.Editable || current.Restorable) && (
               <button type="button" className="edit-open" disabled={!ready}
                 aria-label={t("Edit task", "编辑任务")} onClick={() => setEditing(true)}>
@@ -2207,6 +2212,7 @@ export function OwnerBoard({
             </h1>
             {!draft && <div className="task-properties">
               {meta(current, false)}
+              {!editing && <button type="button" disabled={!reviews.active} onClick={()=>reviews.start(current)}>{t("Retrospective","复盘")}</button>}
               {current.Due && <time dateTime={current.Due}><HubIcon name="CalendarDays" /> {dueLabel(current)}</time>}
             </div>}
             {!editing && directChildren.length > 0 && (
