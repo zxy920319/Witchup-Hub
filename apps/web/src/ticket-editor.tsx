@@ -170,11 +170,10 @@ export function EditTicket({
       return false;
     }
   }
-  const dirty = Boolean(
+  const otherChanges = Boolean(
       kind !== (card.Type || "general") ||
       branch !== (card.WorkBranch || "") ||
       target !== (card.TargetBranch || "") ||
-      archived !== card.Archived ||
       title !== card.Title ||
       goal !== (card.Goal ?? "") ||
       description !== card.Description ||
@@ -194,6 +193,8 @@ export function EditTicket({
       refs.join() !== (card.Specs || []).join() ||
       deps.join() !== (card.Dependencies || []).join()
   );
+  const dirty = otherChanges || archived !== card.Archived;
+  const closed = card.State === "done" || card.State === "cancelled";
   const confirmDiscard = () => window.confirm(
     t("Discard unsaved changes?", "放弃未保存的修改？"),
   );
@@ -254,6 +255,15 @@ export function EditTicket({
       resources !== (card.Resources || "") || tools !== (card.Tools || "") ||
       prepared !== !!card.Prepared || refs.join() !== (card.Specs || []).join() ||
       deps.join() !== (card.Dependencies || []).join();
+    const archiveOnly = closed && archived !== card.Archived;
+    if (!pending && archiveOnly && otherChanges) {
+      notify(t("Save other changes separately from archiving.", "请将归档操作与其他修改分开保存。"));
+      return;
+    }
+    if (!pending && archived && !card.Archived && !closed && kind === "code" && state !== "cancelled") {
+      notify(t("Complete this code task or select Cancelled before archiving.", "代码任务需先完成，或将状态选为「已取消」后再归档。"));
+      return;
+    }
     const moving = !creating && parent !== (card.Parent || "");
     const moveOnly = moving && source === (card.GoalSource ?? "") && !planChanged && title === card.Title &&
       goal === (card.Goal ?? "") && description === card.Description && priority === card.Priority &&
@@ -269,7 +279,10 @@ export function EditTicket({
     if (Reopen === null) return;
     const body =
       pending ||
-      JSON.stringify(moveOnly ? {
+      JSON.stringify(archiveOnly ? {
+        ID: card.ID, Project: project, Request: crypto.randomUUID(),
+        Version: card.Version, Archived: archived,
+      } : moveOnly ? {
         ID: card.ID, Project: project, Request: crypto.randomUUID(),
         Version: card.Version, Move: true, Parent: parent || null, Reopen,
       } : {
@@ -653,7 +666,7 @@ export function EditTicket({
           <input
             type="checkbox"
             checked={archived}
-            disabled={locked || !structural}
+            disabled={locked || (!structural && !closed)}
             onChange={(e) => archive(e.target.checked)}
           />
           {t("Archived", "已归档")}

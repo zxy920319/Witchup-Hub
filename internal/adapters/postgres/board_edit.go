@@ -226,7 +226,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	contentOnly := !e.Create && !e.Move && e.Placement == nil && e.State == "" && e.Archived == nil && e.Rank == nil
 	predicate := BoardEditable
 	if e.archiveOnly() {
-		predicate = BoardContentEditable + " AND w.state='done' AND NOT coalesce((r.record->>'archived')::boolean,false)"
+		predicate = BoardContentEditable + " AND w.state IN ('done','cancelled') AND NOT coalesce((r.record->>'archived')::boolean,false)"
 	} else if e.moveOnly() {
 		predicate = BoardContentEditable + " AND NOT coalesce((r.record->>'archived')::boolean,false)"
 	} else if contentOnly {
@@ -283,7 +283,9 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	if err = json.Unmarshal(base["ticket"], &ticket); err != nil || ticket == nil {
 		return Reply{}, nil, ErrInvalidCommand
 	}
-	if e.Archived != nil && *e.Archived && state != "cancelled" {
+	// Cancellation is validated above against the editable task and its entire
+	// subtree. It has no delivery, even when archived in the same request.
+	if e.Archived != nil && *e.Archived && state != "cancelled" && e.State != "cancelled" {
 		code := string(ticket["type"]) == "\"code\""
 		if err = q.CheckDelivery(ctx, w, e.Project, e.ID, code, true); err != nil {
 			return Reply{}, nil, err
