@@ -103,6 +103,13 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				return
 			}
 			err = pool.QueryRow(ctx, archiveSQL, ws, id).Scan(&result)
+		} else if strings.HasPrefix(path, "/timeline/") {
+			id, parse := uuid.Parse(strings.TrimPrefix(path, "/timeline/"))
+			if parse != nil {
+				w.WriteHeader(400)
+				return
+			}
+			err = pool.QueryRow(ctx, projectTimeline, ws, id).Scan(&result)
 		} else if strings.HasPrefix(path, "/activity/") {
 			id, parse := uuid.Parse(strings.TrimPrefix(path, "/activity/"))
 			if parse != nil {

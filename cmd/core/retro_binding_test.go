@@ -31,6 +31,13 @@ func TestRetroBindingPostgres(t *testing.T) {
 	_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES ($1,$2,$3),($1,$4,$5),($1,$2,$6)", ws, p, ticket, other, foreign, second)
 	must(err)
 	s := ownerServer{store: db.Owners{Pool: pool, Workspace: ws}, app: &installedCalendar{project: p}}
+	t.Run("project timeline isolates events", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		s.workspacePanel(rec, httptest.NewRequest("GET", boardPath+"/workspace/timeline/"+p.String(), nil), owner)
+		if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(ticket.String())) || bytes.Contains(rec.Body.Bytes(), []byte(foreign.String())) {
+			t.Fatalf("timeline %d %s", rec.Code, rec.Body.String())
+		}
+	})
 	save := func(c panelCommand) int {
 		data, _ := json.Marshal(c)
 		req := httptest.NewRequest("POST", boardPath+"/workspace", bytes.NewReader(data))
