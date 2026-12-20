@@ -58,7 +58,9 @@ func AppendRetro(ctx context.Context, tx pgx.Tx, ws, project, owner uuid.UUID, r
 	_, err := tx.Exec(ctx, `INSERT INTO retrospectives(workspace_id,project_id,id,revision,actor_id,report)
  SELECT $1,$2,$3,$4::bigint+1,$5,json_build_object('title',$6::text,'body',$7::text,'source','owner-board',
  'kind',nullif($8::text,''),'ticket_id',$9::uuid,'runs',coalesce((
- SELECT json_agg(json_build_object('execution',e.id,'snapshot',e.snapshot_id,'started',e.started_at,'state',e.state,
+ SELECT json_agg(json_build_object('execution',e.id,'snapshot',e.snapshot_id,
+ 'checkout',e.workspace_report->>'checkout','branch',e.workspace_report->>'branch','base',e.workspace_report->>'base_commit',
+ 'started',e.started_at,'state',e.state,
  'result',x.id,'merges',x.payload->'git'->'Merges','evidence',x.payload->'evidence') ORDER BY e.started_at,e.id)
  FROM executions e LEFT JOIN execution_results x ON (x.workspace_id,x.project_id,x.execution_id)=(e.workspace_id,e.project_id,e.id)
  WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$9),'[]'))`, ws, project, r.ID, r.Version, owner, r.Title, r.Body, r.Kind, uuid.NullUUID{UUID: ticket, Valid: ticket != uuid.Nil})

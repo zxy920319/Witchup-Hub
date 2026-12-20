@@ -17,6 +17,9 @@ type Report = {
   runs?: {
     execution: string;
     snapshot: string;
+    checkout?: string;
+    branch?: string;
+    base?: string;
     started: string;
     state: string;
     merges?: { pr: number; result?: string }[];
@@ -353,7 +356,9 @@ export function useReviews(
                   {run.merges?.map((m) => " #" + m.pr)}
                 </summary>
                 <small>
-                  {run.execution} · {run.snapshot}
+                  {[run.checkout, run.branch, run.base].filter(Boolean).join(" · ") || t("Environment not recorded", "未记录执行环境")}
+                  <br />
+                  {t("Run", "执行")} {run.execution} · {t("Snapshot", "快照")} {run.snapshot}
                 </small>
                 {run.merges?.map((m) => (
                   <p key={m.pr}>
@@ -404,7 +409,7 @@ export function useReviews(
               />
               <div className="review-filters">
                 <select
-                  aria-label={t("Project", "项目")}
+                  aria-label={t("Filter reports by project", "按项目筛选复盘")}
                   value={filter}
                   onChange={(e) => filterBy(e.target.value)}
                 >
