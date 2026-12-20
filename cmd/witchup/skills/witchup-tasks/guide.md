@@ -44,7 +44,8 @@ compare meaningful options against the same constraints. Proceed autonomously
 where authorized. Pause only the affected action for missing authority, give
 the user a recommendation and its cost, and keep independent work moving.
 
-For example, if a host mount fails, check whether HTTPS WebDAV can reach the
+Name the concrete alternative and the condition that would make it usable.
+For example, if a host mount fails, propose checking whether HTTPS WebDAV can reach the
 dedicated NAS directory without new host privileges. Compare certificate,
 credential and availability requirements. Keep volume identification, fail-closed
 writes on disconnect, no local fallback and any personal acceptance. A merged PR

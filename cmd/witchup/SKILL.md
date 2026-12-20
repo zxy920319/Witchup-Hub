@@ -33,7 +33,10 @@ If redemption was interrupted, check for orphan devices with the owner first.
 Run `witchup skill list` for bundled paths, digests and local status. Use
 `witchup skill sync <name>` only when installation is requested. Installation
 grants no access. Load only relevant installed entries, or open their guide
-directly. Tasks and delivery use witchup-tasks, ideas use witchup-ideas,
+directly. For any request to continue work, handle a failed approach or judge delivery,
+read the full witchup-tasks/guide.md before advising, even for non-code
+work or a scenario without a ticket. If unavailable, say so and follow
+published project instructions. For ideas use witchup-ideas,
 retrospectives use witchup-review, Memory and Vault use witchup-memory,
 and Desktop uses witchup-desktop. If a capability is absent, state the gap
 and continue independent work. Never substitute another identity.
