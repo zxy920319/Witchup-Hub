@@ -8,25 +8,27 @@ case "$IMAGE" in witchup:*) ;; *) echo "Use a witchup: tag" >&2; exit 2 ;; esac
 test -z "${DOCKER_HOST:-}" || exit 2
 case "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" in npipe:*|unix:*) ;; *) exit 2 ;; esac
 docker info >/dev/null
-docker image ls --filter label=witchup.product=hub --filter label=witchup.temporary=true --format 'Check prior run {{.Repository}}:{{.Tag}} {{.ID}}'
-if docker image inspect "$IMAGE" >/dev/null 2>&1; then echo "Tag in use" >&2; exit 1; fi
 stage=$(mktemp -d)
 RUN_ID=${stage##*/}
-export RUN_ID IMAGE
+REVISION=$revision
+# Git Bash starts a separate wrapper for each native program.
+BUILD_PID=$$
+if [ -r /proc/$$/winpid ]; then BUILD_PID=$(cat /proc/$$/winpid); fi
+export RUN_ID IMAGE REVISION BUILD_PID
 cleanup() {
   result=$?
   trap - EXIT
-  if [ -n "${candidate:-}" ]; then
-    docker rm -fv "$candidate" >/dev/null || result=1
-  fi
-  if [ "$result" != 0 ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
-    EXPECTED_ID=$(docker image inspect --format '{{.Id}}' "$IMAGE") REVISION=$revision sh deploy/pi/finish-image.sh || echo "Check $IMAGE before retry" >&2
+  trap '' INT TERM HUP
+  if [ "${registered:-}" = yes ]; then
+    node deploy/pi/build-lifecycle.mjs finish || result=1
   fi
   rm -rf "$stage"
   exit "$result"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
+node deploy/pi/build-lifecycle.mjs begin
+registered=yes
 npm ci
 npm run build
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags timetzdata -trimpath -o "$stage/core" ./cmd/core
@@ -39,7 +41,13 @@ docker buildx build --builder "$builder" --load --label witchup.product=hub --la
 
 id=$(docker image inspect --format '{{.Id}}' "$IMAGE")
 test "$(docker image inspect --format '{{.Architecture}} {{.Config.User}}' "$id")" = 'arm64 65534:65534'
-candidate=$(docker run --label witchup.purpose=smoke --label "witchup.run=$RUN_ID" --network none --read-only --cap-drop ALL --security-opt no-new-privileges --platform linux/arm64 -d "$id")
+candidate=$(docker run --label witchup.product=hub --label witchup.temporary=true --label witchup.purpose=smoke --label "witchup.run=$RUN_ID" --network none --read-only --cap-drop ALL --security-opt no-new-privileges --platform linux/arm64 -d "$id")
 sleep 3
 test "$(docker inspect --format '{{.State.Running}}' "$candidate")" = true
 printf 'IMAGE=%s REVISION=%s EXPECTED_ID=%s RUN_ID=%s\n' "$IMAGE" "$revision" "$id" "$RUN_ID"
+docker rm -fv "$candidate" >/dev/null
+export EXPECTED_ID="$id"
+# An authorized delivery command must finish verification before returning.
+if [ "$#" -gt 0 ]; then
+  "$@"
+fi
