@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var labelColor = regexp.MustCompile("^#[a-fA-F0-9]{6}$")
@@ -15,7 +16,7 @@ var labelColor = regexp.MustCompile("^#[a-fA-F0-9]{6}$")
 func (d boardProperties) valid() bool {
 	labels := map[string]bool{}
 	for _, l := range d.Labels {
-		if strings.TrimSpace(l.Name) == "" || labels[l.Name] || !labelColor.MatchString(l.Color) || len(l.Description) > 4096 {
+		if strings.TrimSpace(l.Name) == "" || l.Name != strings.TrimSpace(l.Name) || strings.ContainsAny(l.Name, "\r\n\x00") || utf8.RuneCountInString(l.Name) > 50 || labels[l.Name] || !labelColor.MatchString(l.Color) || len(l.Description) > 4096 {
 			return false
 		}
 		labels[l.Name] = true

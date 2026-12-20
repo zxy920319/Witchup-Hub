@@ -100,7 +100,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			scope = authority.ProjectManage
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+		case "labels", "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -112,7 +112,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			scope = authority.Read
 		case "create_project":
 			scope = authority.ProjectCreate
-		case "edit_project", "archive_project", "restore_project":
+		case "set_labels", "edit_project", "archive_project", "restore_project":
 			scope = authority.ProjectManage
 		case "publish_spec":
 			scope = authority.SpecPublish
@@ -252,6 +252,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Context, out.Version, out.ContentVersion = data, version, version
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	if action == "manage" && in.Kind == "labels" {
+		out.Context, out.Version, err = q.LabelCatalog(ctx, workspace, in.Project)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
@@ -500,6 +509,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 					return db.Reply{}, nil, err
 				}
 				return q.ChatClose(ctx, cmd, in)
+			}
+			if in.Kind == "set_labels" {
+				var catalog boardProperties
+				if json.Unmarshal(in.Task, &catalog) != nil || catalog.Labels == nil || catalog.Fields != nil || catalog.Values != nil || !catalog.valid() {
+					return db.Reply{}, nil, db.ErrInvalidCommand
+				}
+				raw, _ := json.Marshal(catalog.Labels)
+				return q.SetLabelCatalog(ctx, cmd, in.Version, raw)
 			}
 			if in.Kind == "delivery" {
 				var change fulfillment.Change
