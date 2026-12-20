@@ -54,7 +54,7 @@ func (q *Queries) ReadFiles(ctx context.Context, s filestore.Backend, w uuid.UUI
  SELECT v.file_id,v.id version_id,v.name,v.mime,v.bytes,v.sha256,v.actor_id,v.created_at,v.state,f.current_version,f.deleted_at,
  (SELECT coalesce(jsonb_agg(jsonb_build_object('target',r.target,'kind',r.kind,'cover',r.cover)),'[]') FROM file_refs r WHERE (r.workspace_id,r.project_id,r.file_id,r.version_id)=(v.workspace_id,v.project_id,v.file_id,v.id)) refs
  FROM file_versions v JOIN project_files f ON (f.workspace_id,f.project_id,f.id)=(v.workspace_id,v.project_id,v.file_id)
- WHERE f.workspace_id=$1 AND f.project_id=$2 AND (f.deleted_at IS NOT NULL)=$3 AND ($4::uuid IS NULL OR f.id=$4)
+ WHERE f.workspace_id=$1 AND f.project_id=$2 AND (f.deleted_at IS NOT NULL)=$3 AND (f.archived_at IS NULL OR $3 OR $4::uuid IS NOT NULL OR $5::uuid IS NOT NULL) AND ($4::uuid IS NULL OR f.id=$4)
  AND ($5::uuid IS NULL OR EXISTS(SELECT FROM file_refs r WHERE (r.workspace_id,r.project_id,r.file_id,r.version_id)=(v.workspace_id,v.project_id,v.file_id,v.id) AND r.target=$5 AND ($6='' OR r.kind=$6)))
  AND strpos(lower(v.name),lower($7))>0 ORDER BY v.created_at DESC,v.id LIMIT 50 OFFSET $8
  ) x`, w, p, f.Deleted, nullableFileID(id), nullableFileID(f.Target), f.Kind, f.Name, in.Offset).Scan(&result)

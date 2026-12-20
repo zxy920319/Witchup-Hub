@@ -96,6 +96,13 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				return
 			}
 			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.title),'[]') FROM (SELECT d.id,d.kind,v.title,d.published,d.archived FROM documents d JOIN document_revisions v ON (v.workspace_id,v.project_id,v.document_id,v.revision)=(d.workspace_id,d.project_id,d.id,d.published) WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.kind='spec' AND NOT d.archived)t`, ws, id).Scan(&result)
+		} else if strings.HasPrefix(path, "/archives/") {
+			id, parse := uuid.Parse(strings.TrimPrefix(path, "/archives/"))
+			if parse != nil {
+				w.WriteHeader(400)
+				return
+			}
+			err = pool.QueryRow(ctx, archiveSQL, ws, id).Scan(&result)
 		} else if strings.HasPrefix(path, "/timeline/") {
 			id, parse := uuid.Parse(strings.TrimPrefix(path, "/timeline/"))
 			if parse != nil {
@@ -202,7 +209,11 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 	}
 	var affected []string
 	var err error
-	if c.Action == "charter" {
+	if c.Action == "archive_file" {
+		err = pool.QueryRow(ctx, `UPDATE project_files f SET archived_at=CASE WHEN $4 THEN now() END,archived_by=CASE WHEN $4 THEN $5::uuid END
+ WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND deleted_at IS NULL AND (archived_at IS NULL)=$4 AND current_version::text=$6
+ AND EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived) RETURNING id`, ws, c.Project, c.ID, c.Archived, owner, c.TargetRef).Scan(&c.ID)
+	} else if c.Action == "charter" {
 		err = s.adopt(ctx, owner, c)
 	} else if c.Action == "fact" {
 		err = s.recordFact(ctx, owner, c)
@@ -295,7 +306,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				}
 				c.Version = 1
 			} else {
-				err := tx.QueryRow(ctx, `UPDATE documents SET title=$5,body=$6,archived=$7,row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$4 AND kind=$8 AND (NOT $7 OR kind='spec') RETURNING row_version`, ws, c.Project, c.ID, c.Version, c.Title, c.Body, c.Archived, c.Kind).Scan(&c.Version)
+				err := tx.QueryRow(ctx, `UPDATE documents SET title=$5,body=$6,archived=$7,archived_at=CASE WHEN $7 THEN coalesce(archived_at,now()) END,archived_by=CASE WHEN $7 THEN coalesce(archived_by,$9) END,row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$4 AND kind=$8 AND (NOT $7 OR kind='spec') RETURNING row_version`, ws, c.Project, c.ID, c.Version, c.Title, c.Body, c.Archived, c.Kind, owner).Scan(&c.Version)
 				if err != nil {
 					return err
 				}
@@ -338,3 +349,20 @@ const documentImpact = `
  THEN ref->>'sha256' IS DISTINCT FROM encode(sha256(convert_to($6::text,'UTF8')),'hex')
  ELSE ref->>'body' IS DISTINCT FROM $6 END)))
  ORDER BY e.ticket_id`
+
+const archiveSQL = `
+WITH entries AS (
+ SELECT 'spec' kind,id,title,archived,archived_at at,archived_by actor,row_version::text version
+ FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='spec'
+ UNION ALL
+ SELECT 'file',f.id,v.name,f.archived_at IS NOT NULL,f.archived_at,f.archived_by,f.current_version::text
+ FROM project_files f JOIN file_versions v ON (f.workspace_id,f.project_id,f.id,f.current_version)=(v.workspace_id,v.project_id,v.file_id,v.id)
+ WHERE f.workspace_id=$1 AND f.project_id=$2 AND f.deleted_at IS NULL
+ UNION ALL
+ (SELECT DISTINCT ON (s.ticket_id) 'task',s.ticket_id,'',true,cr.recorded_at,cr.actor_id,''
+ FROM context_snapshots s JOIN command_receipts cr ON (cr.workspace_id,cr.project_id,cr.etag)=(s.workspace_id,s.project_id,s.id::text)
+ WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.canonical_json::json->'ticket'->>'board_archive'='true'
+ AND cr.operation IN ('POST /app/board/edit/'||s.ticket_id::text,'POST /remote/v1/manage/task/'||s.ticket_id::text)
+ ORDER BY s.ticket_id,cr.recorded_at DESC)
+)
+SELECT coalesce(json_agg(e),'[]') FROM entries e WHERE EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived)`

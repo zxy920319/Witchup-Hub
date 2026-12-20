@@ -6,6 +6,7 @@ import { draftKey, readSession } from "./board-drafts";
 import { confirmReopen, type Card, url, labels } from "./board-client";
 export function EditTicket({
   ref,
+  labelNames = [],
   cards,
   creating,
   sessionID,
@@ -17,6 +18,7 @@ export function EditTicket({
 }: {
   ref: Ref<{ canDismiss: () => boolean }>;
   card: Card;
+  labelNames?:string[];
   cards: Card[];
   creating: boolean;
   sessionID: string;
@@ -25,6 +27,7 @@ export function EditTicket({
   cancel: () => void;
   saved: (c: Card, changedAgain: boolean) => void;
 }) {
+  const [labelQuery, searchLabel]=useState("");
   const [kind, setKind] = useState(card.Type || "general"),
     [branch, setBranch] = useState(card.WorkBranch || ""),
     [target, setTarget] = useState(card.TargetBranch || "");
@@ -456,6 +459,17 @@ export function EditTicket({
           ))}
         </select>
       </label>
+      <label>
+        {t("Search or create labels","搜索或创建标签")}
+        <input readOnly={locked} value={labelQuery} onChange={e=>searchLabel(e.target.value)}/>
+      </label>
+      <div className="property-list">
+        {[...new Set([labelQuery.trim(),...labelNames,...cards.flatMap(c=>c.Tags||[])])].filter(x=>x&&x.toLowerCase().includes(labelQuery.trim().toLowerCase())).map(x=>{
+          const values=tags.split("\n").map(v=>v.trim()).filter(Boolean);
+          return <button type="button" disabled={locked} key={x} aria-pressed={values.includes(x)}
+            onClick={()=>setTags((values.includes(x)?values.filter(y=>y!==x):[...values,x]).join("\n"))}>{values.includes(x)?"✓ ":""}{x}</button>
+        })}
+      </div>
       <label>
         {t("Tags (one per line)", "标签（每行一个）")}
         <textarea
