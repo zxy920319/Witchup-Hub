@@ -54,7 +54,7 @@ func desktopCommand(args []string, dir string, in io.Reader, out io.Writer) erro
 		}
 		return json.NewEncoder(out).Encode(sha256.Sum256([]byte(p.Token)))
 	}
-	if op == "check-binding" {
+	if op == "check-binding" || op == "disconnect" {
 		// This is a local comparison only. Device membership and the complete
 		// target still require a matching authenticated offer from Hub.
 		if len(args) != 4 || !validOrigin(args[3]) {
@@ -66,6 +66,9 @@ func desktopCommand(args []string, dir string, in io.Reader, out io.Writer) erro
 		}
 		if _, err := hex.DecodeString(p.Token[4:]); err != nil {
 			return invalid
+		}
+		if op == "disconnect" {
+			return p.desktopExchange(op, execution, in, out)
 		}
 		return json.NewEncoder(out).Encode(sha256.Sum256([]byte(p.Token)))
 	}
@@ -135,6 +138,14 @@ func (p profile) desktopExchange(op string, execution uuid.UUID, in io.Reader, o
 		if d.Decode(reply, &status) != nil && (d.Decode(reply, &req) != nil || req.Grant.Offer.Target != t || !sameFrame(data, wireJSON(req.Grant))) {
 			return invalid
 		}
+	case "disconnect":
+		var ack struct {
+			Disconnected d.Plan `json:"disconnected"`
+		}
+		if d.Decode(reply, &ack) != nil || !sameFrame(data, wireJSON(ack.Disconnected)) {
+			return invalid
+		}
+		return json.NewEncoder(out).Encode(true)
 	case "apply-once":
 		var grant d.ChangeReservation
 		if d.Decode(reply, &grant) != nil || grant.Change.Commitment == (d.Hash{}) || !sameFrame(data, wireJSON(grant.Change)) {

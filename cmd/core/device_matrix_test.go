@@ -586,7 +586,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 				must(json.NewDecoder(res.Body).Decode(out))
 			}
 		}
-		begin := func(r remote.Request, capability string) *slot {
+		begin := func(r remote.Request, capability string, disconnect bool) *slot {
 			t.Helper()
 			tree := uuid.New()
 			_, err := qry.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p, DeviceID: destination, ID: tree, LocalPath: "/temporary/" + capability, Branch: "main"})
@@ -599,7 +599,30 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			call(v, "pair", desktop.Pair{Plan: v.plan, Verifier: sha256.Sum256([]byte(v.key))}, 200, nil)
 			capJSON, err := json.Marshal(capability)
 			must(err)
-			call(v, "offer", desktop.Offer{Version: 1, Target: target, Capability: capJSON, Challenge: uuid.New()}, 200, &v.grant)
+			offer := desktop.Offer{Version: 1, Target: target, Capability: capJSON, Challenge: uuid.New()}
+			if disconnect {
+				bad := v.plan
+				bad.Request = uuid.New()
+				call(v, "disconnect", bad, 403, nil)
+				wrong := *v
+				wrong.key = "wd1_" + hex.EncodeToString(make([]byte, 32))
+				call(&wrong, "disconnect", v.plan, 403, nil)
+				var result struct{ Disconnected desktop.Plan }
+				call(v, "disconnect", v.plan, 200, &result)
+				if result.Disconnected != v.plan {
+					t.Fatal("wrong disconnect acknowledgement")
+				}
+				call(v, "offer", offer, 403, nil)
+				call(v, "disconnect", v.plan, 403, nil)
+				var count int
+				must(pool.QueryRow(ctx, `SELECT count(*) FROM desktop_audit WHERE execution_id=$1 AND action='disconnect'`, target.Execution).Scan(&count))
+				if count != 1 {
+					t.Fatal("wrong disconnect count")
+				}
+				return v
+			}
+			call(v, "offer", offer, 200, &v.grant)
+			call(v, "disconnect", v.plan, 403, nil)
 			call(v, "dispatch", v.plan, 200, nil)
 			call(v, "dispatch", v.plan, 200, nil)
 			call(v, "poll", v.grant, 200, &v.task)
@@ -612,7 +635,8 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			t.Helper()
 			call(v, "receipt", desktop.Receipt{Target: v.plan.Target, Lease: v.grant.Lease, Epoch: v.grant.Epoch, SourceEpoch: v.grant.Epoch, SourceLease: v.grant.Lease, Request: v.plan.Request, Seq: n, Event: event}, code, nil)
 		}
-		left, right := begin(work, "agy_text"), begin(start(t, a, p), "codex_text")
+		begin(start(t, a, p), "dsh_proposal", true)
+		left, right := begin(work, "agy_text", false), begin(start(t, a, p), "codex_text", false)
 		if left.grant.Lease == right.grant.Lease {
 			t.Fatal("shared lease")
 		}

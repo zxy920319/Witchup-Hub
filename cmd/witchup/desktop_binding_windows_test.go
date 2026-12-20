@@ -2,12 +2,73 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"encoding/pem"
+	d "github.com/zxy920319/witchup/internal/desktop"
+	"github.com/zxy920319/witchup/internal/remote"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
 )
+
+func TestDesktopDisconnectBoundEcho(t *testing.T) {
+	dir := t.TempDir()
+	project, execution := uuid.New(), uuid.New()
+	plan := d.Plan{Target: d.Target{Workspace: uuid.New(), Project: project, Device: uuid.New(), Operator: uuid.New(), Ticket: uuid.New(), Execution: execution, Snapshot: uuid.New(), Revision: 1}, Capability: "codex_text", Request: uuid.New(), Approval: uuid.New(), Worktree: d.Hash{1}, Baseline: d.Hash{2}, Input: d.Hash{3}}
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil || !sameFrame(data, wireJSON(plan)) || r.URL.Path != d.Prefix+"disconnect" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer wd1_") {
+			t.Error("wrong disconnect request")
+		}
+		w.Header().Set("Witchup-Version", remote.Version)
+		echo := plan
+		switch calls.Add(1) {
+		case 1:
+			echo.Target.Snapshot = uuid.New()
+		case 2:
+			w.WriteHeader(403)
+			return
+		case 3:
+			json.NewEncoder(w).Encode(true)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"disconnected": echo})
+	}))
+	defer server.Close()
+	roots := filepath.Join(dir, "fixture.pem")
+	if err := os.WriteFile(roots, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := desktopCommand([]string{"init", project.String(), execution.String(), server.URL, roots}, dir, bytes.NewReader(nil), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	run := func(origin string, ok bool) {
+		t.Helper()
+		var out bytes.Buffer
+		err := desktopCommand([]string{"disconnect", project.String(), execution.String(), origin}, dir, bytes.NewReader(wireJSON(plan)), &out)
+		if (err == nil) != ok || ok && out.String() != "true\n" || !ok && out.Len() != 0 {
+			t.Fatal("unexpected disconnect result", err)
+		}
+	}
+	run("https://example.invalid", false)
+	if calls.Load() != 0 {
+		t.Fatal("wrong origin reached network")
+	}
+	for i := 0; i < 4; i++ {
+		run(server.URL, i == 3)
+	}
+	if calls.Load() != 4 {
+		t.Fatal("unexpected retry")
+	}
+}
 
 func TestDesktopBindingLocalOnly(t *testing.T) {
 	dir := t.TempDir()

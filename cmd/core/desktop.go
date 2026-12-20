@@ -66,7 +66,7 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 			}
 			agent = id.Grant
 			sid = uuid.MustParse(id.SessionID)
-		case "offer", "poll", "receipt", "withdraw", "decline", "model-once", "apply-once":
+		case "offer", "poll", "receipt", "withdraw", "decline", "model-once", "apply-once", "disconnect":
 			if len(token) != 68 || !strings.HasPrefix(token, "wd1_") || len(r.Header.Values("Witchup-Native")) != 0 {
 				w.WriteHeader(403)
 				return
@@ -203,6 +203,25 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 			if !paired {
 				return nil
 			}
+			return audit(0, 0)
+		}
+		// Only the matching Desktop can disconnect a pristine pairing.
+		// The row lock serializes this decision with the first offer. Never
+		// strand an in-flight turn or its outstanding evidence.
+		if op == "disconnect" {
+			if *body.(*d.Plan) != plan {
+				return d.Denied
+			}
+			tag, err := tx.Exec(ctx, `UPDATE desktop_delegations SET revoked_at=clock_timestamp()
+ WHERE workspace_id=$1 AND project_id=$2 AND execution_id=$3 AND revoked_at IS NULL
+ AND expires_at>clock_timestamp() AND delivery::jsonb='{}'::jsonb`, ws, p, e)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return d.Denied
+			}
+			out = map[string]any{"disconnected": plan}
 			return audit(0, 0)
 		}
 		before := asJSON(state)
