@@ -447,11 +447,18 @@ exists. An unverified response can indicate either lost access or connectivity.
 No Core-side Codex executable, background task or model credential is needed.
 
 Vault runs `witchup skill sync` using the installed Windows CLI. The CLI
-embeds cmd/witchup/SKILL.md and installs or updates ~/.agents/skills/witchup/SKILL.md.
+embeds cmd/witchup/SKILL.md and cmd/witchup/skills/*/*.md. Full sync writes
+the base and five independent modules under ~/.agents/skills. Hosts may use
+each SKILL.md or load its adjacent guide.md only when needed. Run
+`witchup skill list` for relative path, bundled SHA-256 and local status.
+Supply an exact directory name to list, install, update or sync only that
+entry. Unknown contents are preserved. Sync can stop after installing some
+files, so check the inventory and reconcile protected files before retrying.
+When shipping a new revision, recognize only reviewed prior file hashes.
 Sync then moves recognized witchup-remote and witchup-codex originals to
 previous-*.bak beside each original. Review unknown variants manually.
 Restore a backup as SKILL.md only after checking edits and disabling duplicate
-entries. The standalone install and update commands target only witchup.
+entries. Without a name the standalone install and update commands target only witchup.
 No connection, grant, owner consent or project selection is required for
 local installation. Login and diagnostics do not install skills.
 

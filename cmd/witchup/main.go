@@ -298,10 +298,16 @@ func boundCommand(args []string, dir, native string, stdin io.Reader, stdout io.
 	if len(args) == 1 && args[0] == "doctor" {
 		return doctor(dir, native, stdout)
 	}
-	if len(args) == 2 && args[0] == "skill" {
+	if (len(args) == 2 || len(args) == 3) && args[0] == "skill" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
+		}
+		if len(args) == 3 {
+			if args[2] == "" {
+				return invalid
+			}
+			return manageSelection(home, args[1], args[2], stdout)
 		}
 		return manageSkill(home, args[1], stdout)
 	}

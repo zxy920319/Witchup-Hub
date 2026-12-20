@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,7 +106,9 @@ func previousSkill(data []byte) bool {
 		return true
 	}
 	switch fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))) {
-	case "31a9212100e5d6f363db2ecb663d9800c041bf458b05cdf2556389736ca25735", // before integrated Ideas editing guidance
+	case "e14bbb2a2dc7b7fe3d06adcd279014e7f396a0d1e4d5d4596c70ee5944219050", // unified entry before split
+		"b7bc6f83d6713840bcd0d5254c11ea72631f1e20715169fe6d142a88c56e2b48", // installed pre-continuation entry
+		"31a9212100e5d6f363db2ecb663d9800c041bf458b05cdf2556389736ca25735", // before integrated Ideas editing guidance
 		"c3d54bf84dfd9dec6e90d58649427057509f34d956f6c874bcc8803a6f00c39e", // before Space charter
 		"484b0d16700e8b6a6dc02568841d87e1dde30fa74e4615c8f596c91a53527073",
 		"c5d9fd1171f36a665a2fe8b8285dba9e2e27e680de0598689f7b2d1b37e07d13",
@@ -130,19 +132,60 @@ func previousSkill(data []byte) bool {
 	return false
 }
 
+//go:embed skills/*/*.md
+var modules embed.FS
+
 func manageSkill(home, action string, w io.Writer) error {
-	if action != "sync" {
-		return writeSkill(home, action, w)
+	return manageSelection(home, action, "", w)
+}
+
+func manageSelection(home, action, name string, w io.Writer) error {
+	if action != "install" && action != "update" && action != "sync" && action != "list" {
+		return invalid
 	}
-	if err := writeSkill(home, action, w); err != nil {
+	// Keep standalone install/update compatible with the original single entry.
+	if name == "" && (action == "install" || action == "update") {
+		name = "witchup"
+	}
+	dirs, err := modules.ReadDir("skills")
+	if err != nil {
 		return err
+	}
+	found := false
+	for _, dir := range dirs {
+		if name != "" && name != dir.Name() {
+			continue
+		}
+		found = true
+		// Write references before exposing the entry point to a host.
+		for _, file := range []string{"guide.md", skillFile} {
+			data, err := modules.ReadFile("skills/" + dir.Name() + "/" + file)
+			if err != nil {
+				return err
+			}
+			if err = writeSkillFile(home, action, dir.Name(), file, string(data), w); err != nil {
+				return fmt.Errorf("%s/%s: %w", dir.Name(), file, err)
+			}
+		}
+	}
+	if name != "" && name != "witchup" {
+		if !found {
+			return invalid
+		}
+		return nil
+	}
+	if err := writeSkillFile(home, action, "witchup", skillFile, skillCurrent, w); err != nil {
+		return err
+	}
+	if action != "sync" || name != "" {
+		return nil
 	}
 	for _, name := range []string{"witchup-remote", "witchup-codex"} {
 		if err := retireSkill(home, name); err != nil {
 			return fmt.Errorf("witchup installed; review preserved %s: %w", name, err)
 		}
 	}
-	_, err := fmt.Fprintln(w, "witchup sync complete")
+	_, err = fmt.Fprintln(w, "witchup sync complete")
 	return err
 }
 
@@ -198,7 +241,15 @@ func retireSkill(home, name string) error {
 	return nil
 }
 
-func writeSkill(home, action string, w io.Writer) error {
+func writeSkillFile(home, action, name, file, content string, w io.Writer) error {
+	if action == "list" {
+		status, err := skillStatus(home, name, file, content)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(w, "%s/%s %x %s\n", name, file, sha256.Sum256([]byte(content)), status)
+		return err
+	}
 	if !filepath.IsAbs(home) || (action != "install" && action != "update" && action != "sync") {
 		return invalid
 	}
@@ -207,7 +258,7 @@ func writeSkill(home, action string, w io.Writer) error {
 		return err
 	}
 	defer root.Close()
-	for _, component := range []string{".agents", "skills", "witchup"} {
+	for _, component := range []string{".agents", "skills", name} {
 		if action != "update" {
 			if err := root.Mkdir(component, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 				return err
@@ -224,26 +275,26 @@ func writeSkill(home, action string, w io.Writer) error {
 		defer child.Close()
 		root = child
 	}
-	existing, err := root.Lstat(skillFile)
+	existing, err := root.Lstat(file)
 	if err == nil {
-		if !existing.Mode().IsRegular() || existing.Size() > int64(len(skillCurrent)) {
+		if !existing.Mode().IsRegular() || existing.Size() > 1<<20 {
 			return modified
 		}
-		data, err := root.ReadFile(skillFile)
+		data, err := root.ReadFile(file)
 		if err != nil {
 			return err
 		}
-		if bytes.Equal(data, []byte(skillCurrent)) {
+		if bytes.Equal(data, []byte(content)) {
 			_, err = fmt.Fprintln(w, "already current")
 			return err
 		}
-		if action == "install" || !previousSkill(data) {
+		if action == "install" || name != "witchup" || !previousSkill(data) {
 			return modified
 		}
 		// Move aside before exclusive creation. A concurrent editor's changes
 		// stay in the backup even if the second comparison fails.
 		backup := "previous-" + uuid.NewString() + ".bak"
-		if err = root.Rename(skillFile, backup); err != nil {
+		if err = root.Rename(file, backup); err != nil {
 			return err
 		}
 		old, err := root.ReadFile(backup)
@@ -254,17 +305,61 @@ func writeSkill(home, action string, w io.Writer) error {
 	} else if !errors.Is(err, os.ErrNotExist) || action == "update" {
 		return modified
 	}
-	f, err := root.OpenFile(skillFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := root.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
-	_, writeErr := io.WriteString(f, skillCurrent)
+	_, writeErr := io.WriteString(f, content)
 	if err = f.Close(); err != nil {
 		return err
 	}
 	if writeErr != nil {
 		return writeErr
 	}
-	_, err = fmt.Fprintln(w, "installed witchup")
+	_, err = fmt.Fprintln(w, "installed", name, file)
 	return err
+}
+
+// Inventory never creates directories or follows links outside the skill tree.
+func skillStatus(home, name, file, content string) (string, error) {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	for _, part := range []string{".agents", "skills", name, file} {
+		info, err := root.Lstat(part)
+		if errors.Is(err, os.ErrNotExist) {
+			return "missing", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "protected", nil
+		}
+		if part == file {
+			if !info.Mode().IsRegular() || info.Size() > 1<<20 {
+				return "protected", nil
+			}
+			data, err := root.ReadFile(file)
+			if err != nil {
+				return "", err
+			}
+			if string(data) == content {
+				return "current", nil
+			}
+			if name == "witchup" && previousSkill(data) {
+				return "updatable", nil
+			}
+			return "protected", nil
+		}
+		child, err := root.OpenRoot(part)
+		if err != nil {
+			return "", err
+		}
+		defer child.Close()
+		root = child
+	}
+	return "", invalid
 }
