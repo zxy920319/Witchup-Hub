@@ -41,7 +41,25 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
 		var result []byte
 		var err error
-		if strings.HasPrefix(path, "/records/") {
+		if path == "/retrospectives" {
+			var project *uuid.UUID
+			if raw := r.URL.Query().Get("project"); raw != "" {
+				id, e := uuid.Parse(raw)
+				if e != nil {
+					w.WriteHeader(400)
+					return
+				}
+				project = &id
+			}
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(json_build_object(
+   'id',r.id,'project',p.id,'revision',r.revision,'title',r.report->>'title',
+   'body',r.report->>'body','kind',r.report->>'kind','ticket',r.report->>'ticket_id',
+   'key',n.ticket_key,'runs',coalesce(r.report->'runs','[]'),'at',r.recorded_at)
+   ORDER BY r.recorded_at DESC,r.revision DESC),'[]')
+   FROM retrospectives r JOIN projects p ON (p.workspace_id,p.id)=(r.workspace_id,r.project_id)
+   LEFT JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id::text)=(r.workspace_id,r.project_id,r.report->>'ticket_id')
+   WHERE r.workspace_id=$1 AND NOT p.archived AND ($2::uuid IS NULL OR r.project_id=$2)`, ws, project).Scan(&result)
+		} else if strings.HasPrefix(path, "/records/") {
 			p, e := uuid.Parse(strings.TrimPrefix(path, "/records/"))
 			if e != nil {
 				w.WriteHeader(400)

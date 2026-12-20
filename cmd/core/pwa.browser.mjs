@@ -766,6 +766,25 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.locator(".column").nth(1).getByText("Backfilled collection", {exact:true}).waitFor();
   await page.locator(".stages button").first().click();
   await page.locator(".column").first().getByText("Owner override", {exact:true}).waitFor();
+    const review = page.locator(".review-dialog");
+  await page.locator(".column").first().getByText("Owner override", {exact:true}).click();
+  await page.locator(".task-properties").getByRole("button",{name:"Retrospective",exact:true}).click();
+  await review.getByLabel("Title",{exact:true}).fill("One review per ticket");
+  await review.getByLabel("Findings").fill("Keep the delivery evidence");
+  await review.getByText("Save retrospective").click();
+  await review.waitFor({state:"hidden"});
+  await page.locator(".task-properties").getByRole("button",{name:"Retrospective",exact:true}).click();
+  await review.getByLabel("Revision").waitFor();
+  assert.equal(await review.getByLabel("Findings").inputValue(),"Keep the delivery evidence");
+  await review.getByText("Close",{exact:true}).click();
+  await page.keyboard.press("Escape");
+  await page.locator(".stages button").nth(3).click();
+  await page.locator(".review-column").getByText("One review per ticket").waitFor();
+  await page.locator(".stages button").first().click();
+  await page.locator('.mobile-hub a[href="#board?reviews=1"]').click();
+  await review.getByLabel("Search reports").fill("delivery evidence");
+  await review.getByText("One review per ticket").waitFor();
+  await review.getByText("Close",{exact:true}).click();
   await page
     .getByText("Child item", { exact: true })
     .waitFor({ state: "detached" });
@@ -1259,7 +1278,7 @@ async function responsiveBoard(page, app) {
     );
     assert.equal(
       await page.locator(".column:visible").count(),
-      width <= 660 ? 1 : 3,
+      width <= 660 ? 1 : 4,
     );
     assert.ok(
       await page
