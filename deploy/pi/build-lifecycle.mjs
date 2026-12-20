@@ -17,7 +17,9 @@ const { IMAGE, REVISION, RUN_ID } = process.env;
 const pid = Number(process.env.BUILD_PID);
 if (!Number.isSafeInteger(pid) || pid <= 0) throw Error("Invalid build PID");
 process.kill(pid, 0);
-const file = (run) => join(dir, run + ".json");
+// Exclusive creation reserves a tag before Docker starts building.
+const file = (image) =>
+  join(dir, "tag-" + image.slice("witchup:".length) + ".json");
 const valid = (run) => /^tmp\.[a-zA-Z0-9]+$/.test(run);
 if (
   !valid(RUN_ID) ||
@@ -77,15 +79,17 @@ function finish(run, record) {
       },
     });
   }
-  unlinkSync(file(run));
+  if (JSON.parse(readFileSync(file(image), "utf8")).run === run)
+    unlinkSync(file(image));
 }
 
 if (process.argv[2] === "begin") {
   for (const name of readdirSync(dir)) {
-    const run = name.replace(/\.json$/, "");
-    if (!name.endsWith(".json") || !valid(run)) continue;
+    if (!/^tag-[\w.-]+\.json$/.test(name)) continue;
     try {
-      const record = JSON.parse(readFileSync(file(run), "utf8"));
+      const record = JSON.parse(readFileSync(join(dir, name), "utf8"));
+      const run = record.run;
+      if (!valid(run) || file(record.image) !== join(dir, name)) continue;
       if (!Number.isSafeInteger(record.pid) || record.pid <= 0) continue;
       try {
         process.kill(record.pid, 0);
@@ -102,13 +106,14 @@ if (process.argv[2] === "begin") {
   if (docker("image", "ls", "--format", "{{.Repository}}:{{.Tag}}", IMAGE))
     throw Error("Tag in use");
   writeFileSync(
-    file(RUN_ID),
-    JSON.stringify({ pid, image: IMAGE, revision: REVISION }),
+    file(IMAGE),
+    JSON.stringify({ pid, run: RUN_ID, image: IMAGE, revision: REVISION }),
     { flag: "wx", mode: 0o600 },
   );
 } else if (process.argv[2] === "finish") {
-  const record = JSON.parse(readFileSync(file(RUN_ID), "utf8"));
+  const record = JSON.parse(readFileSync(file(IMAGE), "utf8"));
   if (
+    record.run !== RUN_ID ||
     record.pid !== pid ||
     record.image !== IMAGE ||
     record.revision !== REVISION
