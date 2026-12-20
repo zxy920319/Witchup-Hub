@@ -66,4 +66,25 @@ func TestRetroActionPostgres(t *testing.T) {
 	if count != 1 {
 		t.Fatal(count)
 	}
+	c.Kind = "effective"
+	save(400)
+	c.Kind = "implemented"
+	c.Note = "instructions@3"
+	c.Body = "Detect missing packages before merge"
+	save(204)
+	c.Kind = "effective"
+	save(409)
+	c.Note = ticket.String()
+	save(409)
+	next := uuid.New()
+	_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES ($1,$2,$3)", w, p, next)
+	must(err)
+	c.Note = next.String()
+	c.Body = ""
+	save(400)
+	c.Body = "Checklist flagged missing package during review"
+	save(204)
+	c.Kind = "regressed"
+	c.Body = "Later evidence showed a skipped check"
+	save(204)
 }
