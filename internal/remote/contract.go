@@ -66,6 +66,7 @@ type Request struct {
 }
 
 type Response struct {
+	LatestProgress string            `json:"latest_progress,omitempty"`
 	ContentVersion int64             `json:"content_version,omitempty"`
 	WriteOutcome   string            `json:"write_outcome,omitempty"`
 	GitSHA         string            `json:"git_sha,omitempty"`
