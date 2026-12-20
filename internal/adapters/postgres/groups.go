@@ -15,7 +15,7 @@ func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expect
 
 // CloseFinishedParent records status only, without certifying a parent PR.
 func (q *Queries) CloseFinishedParent(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string) error {
-	return q.closeGroup(ctx, a, expected, sid, "All subtasks done · status only · "+summary, evidence, nil, true)
+	return q.closeGroup(ctx, a, expected, sid, "Parent closure · status only · "+summary, evidence, nil, true)
 }
 
 func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery, statusOnly bool) error {
@@ -88,19 +88,12 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 		}
 	}
 	query := parentResults
+	args := []any{a.WorkspaceID, a.ProjectID, a.ID}
 	if statusOnly {
-		// Lock the complete subtree in a stable order. Manual completion is a
-		// valid status, but never manufacture an execution or a merge proof.
-		query = BoardView + `, descendants AS (
-   WITH RECURSIVE tree(id) AS (
-    SELECT ticket_id FROM board_links WHERE parent_ticket_id=$3
-    UNION SELECT l.ticket_id FROM board_links l JOIN tree d ON d.id=l.parent_ticket_id
-   ) SELECT id FROM tree)
-  SELECT t.id::text,CASE WHEN t.state='done' AND t.id<>$3 THEN 'done:v'||t.row_version ELSE '' END
-  FROM descendants d JOIN ticket_work t ON t.id=d.id
-  WHERE t.workspace_id=$1 AND t.project_id=$2 ORDER BY t.id FOR UPDATE OF t`
+		query = closureRows
+		args = append(args, evidence)
 	}
-	rows, err := q.db.Query(ctx, query, a.WorkspaceID, a.ProjectID, a.ID)
+	rows, err := q.db.Query(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -114,7 +107,7 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 		if result == "" {
 			rows.Close()
 			if statusOnly {
-				return DeliveryGap("all subtasks must be done")
+				return DeliveryGap("unresolved descendant: " + id)
 			}
 			return pgx.ErrNoRows
 		}
@@ -122,6 +115,13 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 	}
 	if err = rows.Err(); err != nil {
 		return err
+	}
+	if statusOnly {
+		for key := range evidence {
+			if id, ok := strings.CutPrefix(key, "consolidated."); ok && !strings.HasPrefix(children[id], "consolidated:") {
+				return DeliveryGap("invalid consolidation: " + id)
+			}
+		}
 	}
 	if len(children) == 0 {
 		return pgx.ErrNoRows
@@ -194,3 +194,43 @@ func (q *Queries) GroupCommits(ctx context.Context, t RemoteContextParams, repo 
 	}
 	return commits, rows.Err()
 }
+
+// Lock the whole tree in stable order. Manual completion remains a status,
+// while absorbed work needs an explicit sibling and its immutable result.
+// The join uses the requirements at completion, never a later title or edit.
+const closureRows = BoardView + `, descendants AS (
+ WITH RECURSIVE tree(id) AS (
+  SELECT ticket_id FROM board_links WHERE parent_ticket_id=$3
+  UNION SELECT l.ticket_id FROM board_links l JOIN tree d ON d.id=l.parent_ticket_id
+ ) SELECT id FROM tree)
+ SELECT t.id::text,CASE
+ WHEN t.id=$3 OR EXISTS(SELECT FROM executions x WHERE (x.workspace_id,x.project_id,x.ticket_id)=(t.workspace_id,t.project_id,t.id) AND x.state='active')
+ OR EXISTS(SELECT FROM outstanding_defects f WHERE (f.workspace_id,f.project_id,f.ticket_id)=(t.workspace_id,t.project_id,t.id)) THEN ''
+ WHEN t.state='done' THEN 'done:v'||t.row_version
+ WHEN t.state='cancelled' AND src.ticket->>'board_archive'='true' AND src.ticket->>'board_state'='cancelled'
+ AND NOT EXISTS(SELECT FROM board_links sub WHERE sub.parent_ticket_id=t.id)
+ AND proof.id IS NOT NULL THEN 'consolidated:v'||t.row_version||':'||proof.id||':'||proof.result
+ ELSE '' END
+ FROM descendants d JOIN ticket_work t ON t.id=d.id
+ JOIN board_links link ON link.ticket_id=t.id
+ LEFT JOIN edits src ON src.ticket_id=t.id
+ LEFT JOIN LATERAL (
+  SELECT dst.id::text, r.id::text AS result
+  FROM board_links sibling JOIN ticket_work dst ON (dst.workspace_id,dst.project_id,dst.id)=($1,$2,sibling.ticket_id)
+  JOIN executions e ON (e.workspace_id,e.project_id,e.ticket_id,e.assignment_epoch)=(dst.workspace_id,dst.project_id,dst.id,dst.assignment_epoch)
+  JOIN execution_results r ON (r.workspace_id,r.project_id,r.execution_id)=($1,$2,e.id)
+  JOIN context_snapshots s ON (s.workspace_id,s.project_id,s.ticket_id)=($1,$2,dst.id) AND s.id::text=r.payload->>'snapshot_id'
+  CROSS JOIN LATERAL (SELECT src.ticket->'definition' AS old, s.canonical_json::json#>'{ticket,definition}' AS accepted) defs
+  WHERE sibling.parent_ticket_id=link.parent_ticket_id AND dst.state='done' AND e.state='completed'
+  AND dst.id::text=($4::jsonb->>('consolidated.'||t.id::text))
+  AND coalesce(old->>'goal','')=coalesce(accepted->>'goal','')
+  AND coalesce(old->>'goal_source','')=coalesce(accepted->>'goal_source','')
+  AND EXISTS(SELECT FROM json_array_elements(old->'acceptance') ac WHERE ac->>'required'='true')
+  AND NOT EXISTS(
+   SELECT ac::jsonb-'id' FROM json_array_elements(old->'acceptance') ac WHERE ac->>'required'='true'
+   EXCEPT ALL
+   SELECT ac::jsonb-'id' FROM json_array_elements(accepted->'acceptance') ac
+   WHERE ac->>'required'='true' AND btrim(r.payload->'evidence'->>(ac->>'id'))<>''
+  )
+ ) proof ON t.state='cancelled'
+ WHERE t.workspace_id=$1 AND t.project_id=$2 ORDER BY t.id FOR UPDATE OF t`

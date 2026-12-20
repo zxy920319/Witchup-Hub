@@ -215,10 +215,15 @@ human checks. Keep plain evidence for ordinary AC.
 Two explicit status changes are available on supported Hubs. Read current history
 and context first. Neither operation verifies a PR, deployment or human acceptance.
 
-- When every descendant is done, a parent can close with complete kind=close_parent,
+- For status-only parent closure send complete kind=close_parent,
   ticket_id, snapshot_id, row_version, request_id and a summary. Omit execution_id
   and merges. Include goal evidence as above when applicable. Use ordinary complete
-  for verified delivery. Never treat a cancelled or unfinished child as done.
+  for verified delivery. Every descendant must be done except an archived,
+  cancelled leaf explicitly absorbed by a completed sibling. Verify the
+  transfer and send evidence["consolidated.<source UUID>"] = "<sibling UUID>".
+  The server compares the Goal and mandatory criteria (excluding IDs) with
+  the sibling's completion snapshot and evidence. Never infer a transfer
+  from titles or change cancellations to done. Verify parent_closures in history.
 - Only if the owner explicitly authorizes forced closure of this exact ticket in
   the current chat, use manage kind=force_close_preview with object_id, row_version
   and a fresh request_id. Requires project:manage and execution:complete. Check
