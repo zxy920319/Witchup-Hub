@@ -1553,3 +1553,10 @@
   .subboard-count { text-align: right; }
   .subboard-link progress { grid-row: 2; grid-column: 1 / -1; }
 }
+.board-page .properties-dialog {width:min(580px,94vw);overflow:auto}
+.properties-dialog fieldset,.properties-dialog form {display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:0;padding:8px 0;min-width:0}
+.properties-dialog :is(label,small,form,.property-list) {width:100%}
+.properties-dialog label {display:block;padding:6px 0}
+.properties-dialog input:not([type=checkbox],[type=color]),.properties-dialog select {min-width:0;max-width:100%;padding:7px}
+.property-list {max-height:14rem;overflow:auto;display:flex;gap:6px;flex-wrap:wrap}
+.property-list button[aria-pressed=true] {outline:2px solid currentColor;outline-offset:-2px}

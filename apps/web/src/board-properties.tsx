@@ -1,0 +1,807 @@
+import { useEffect, useRef, useState } from "react";
+import { type Card, url } from "./board-client";
+import { t } from "./pwa-language";
+
+type Label = { Name: string; Color: string; Description: string };
+type Field = { Name: string; Kind: string; Options: string[] };
+type Values = Record<string, string>;
+type Data = {
+  Labels: Label[];
+  Fields: Field[];
+  Values: Record<string, Values>;
+};
+type Snapshot = { Version: number; Data: Data | null };
+type Mode = "labels" | "fields" | "archive";
+const kinds: Record<string, string> = {
+  text: "文本",
+  number: "数字",
+  date: "日期",
+  select: "单选",
+  multi: "多选",
+  checkbox: "复选框",
+  url: "网址",
+};
+export async function post(path: string, csrf: string, data: object) {
+  const res = await fetch(url + path, {
+    method: "POST",
+    cache: "no-store",
+    redirect: "error",
+    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok)
+    throw Error(
+      res.status === 409
+        ? t("Changed elsewhere. Refresh first.", "内容已变化，请刷新后重试。")
+        : t("Change rejected", "操作未通过，请核对权限、格式和交付条件。"),
+    );
+  return res;
+}
+export function useProperties(project: string, csrf: string, updates: number) {
+  const [snapshot, set] = useState<Snapshot & { project: string }>();
+  const [mode, open] = useState<Mode>();
+  const [tags, filterTags] = useState<string[]>([]);
+  const [field, sort] = useState("");
+  const [match, filter] = useState("");
+  const [reload, retry] = useState(0);
+  useEffect(() => {
+    open(undefined);
+    clear();
+    set(undefined);
+  }, [project]);
+  useEffect(() => {
+    if (!project || !csrf) return;
+    let active = true;
+    post("/properties", csrf, { Project: project })
+      .then((r) => r.json())
+      .then((x) => {
+        if (active)
+          set((old) =>
+            old?.project === project && old.Version > x.Version
+              ? old
+              : { ...x, project },
+          );
+      })
+      .catch(() => {
+        if (active) set(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [project, csrf, updates, reload]);
+  const current = snapshot?.project === project ? snapshot : undefined;
+  const data: Data = current?.Data ?? { Labels: [], Fields: [], Values: {} };
+  const value = (c: Card) => data.Values[c.ID]?.[field] || "";
+  function clear() {
+    filterTags([]);
+    sort("");
+    filter("");
+  }
+  async function save(next: Data) {
+    if (!current) throw Error(t("Refresh first", "请先刷新"));
+    await post("/properties", csrf, {
+      Project: project,
+      Version: current.Version,
+      Data: next,
+    });
+    set({ project, Version: current.Version + 1, Data: next });
+  }
+  return {
+    data,
+    mode,
+    open,
+    save,
+    ready: !!current,
+    clear,
+    retry: () => retry((n) => n + 1),
+    tags,
+    filterTags,
+    field,
+    sort,
+    match,
+    filter,
+    accepts: (c: Card) =>
+      tags.every((x) => c.Tags?.includes(x)) &&
+      (!match || value(c).toLowerCase().includes(match.toLowerCase())),
+    compare: (a: Card, b: Card) =>
+      data.Fields.find((f) => f.Name === field)?.Kind === "number"
+        ? Number(value(a)) - Number(value(b))
+        : value(a).localeCompare(value(b)),
+  };
+}
+type Model = ReturnType<typeof useProperties>;
+function Input({
+  f,
+  v,
+  change,
+}: {
+  f: Field;
+  v: string;
+  change: (v: string) => void;
+}) {
+  if (f.Kind === "checkbox")
+    return (
+      <input
+        type="checkbox"
+        checked={v === "true"}
+        onChange={(e) => change(String(e.target.checked))}
+      />
+    );
+  if (f.Kind === "select" || f.Kind === "multi") {
+    const multi = f.Kind === "multi";
+    return (
+      <select
+        multiple={multi}
+        value={multi ? v.split("\n") : v}
+        onChange={(e) =>
+          change(
+            Array.from(e.target.selectedOptions, (o) => o.value).join("\n"),
+          )
+        }
+      >
+        {!multi && <option value="">—</option>}
+        {f.Options.map((x) => (
+          <option key={x}>{x}</option>
+        ))}
+      </select>
+    );
+  }
+  return (
+    <input
+      type={f.Kind}
+      step={f.Kind === "number" ? "any" : undefined}
+      value={v}
+      onChange={(e) => change(e.target.value)}
+    />
+  );
+}
+export function CardFields({ model: m, id }: { model: Model; id: string }) {
+  const [draft, set] = useState<Values>();
+  const [message, say] = useState("");
+  const [busy, lock] = useState(false);
+  const values = draft ?? m.data.Values[id] ?? {};
+  const base = useRef(m);
+  if (!m.data.Fields.length) return null;
+  return (
+    <details>
+      <summary>{t("Custom fields", "自定义字段")}</summary>
+      {m.data.Fields.map((f) => (
+        <label key={f.Name}>
+          {f.Name}
+          <Input
+            f={f}
+            v={values[f.Name] || ""}
+            change={(v) => {
+              if (!draft) base.current = m;
+              set({ ...values, [f.Name]: v });
+              say("");
+            }}
+          />
+        </label>
+      ))}
+      <button
+        disabled={!draft || busy}
+        onClick={async () => {
+          lock(true);
+          const b = base.current;
+          try {
+            await b.save({
+              ...b.data,
+              Values: { ...b.data.Values, [id]: values },
+            });
+            set(undefined);
+            say(t("Saved", "已保存"));
+          } catch (e) {
+            say(String(e));
+          } finally {
+            lock(false);
+          }
+        }}
+      >
+        {t("Save fields", "保存字段")}
+      </button>
+      {draft && (
+        <button
+          disabled={busy}
+          onClick={() => {
+            set(undefined);
+            say("");
+            m.retry();
+          }}
+        >
+          {t("Discard", "放弃更改")}
+        </button>
+      )}
+      <p role="status">{message}</p>
+    </details>
+  );
+}
+export function FieldSetup({ m }: { m: Model }) {
+  const [kind, pick] = useState("text");
+  const [message, say] = useState("");
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget,
+          d = new FormData(form);
+        const Name = String(d.get("name")).trim();
+        const Options = [
+          ...new Set(
+            String(d.get("options") || "")
+              .split(/[,，]/)
+              .map((x) => x.trim())
+              .filter(Boolean),
+          ),
+        ];
+        try {
+          await m.save({
+            ...m.data,
+            Fields: [...m.data.Fields, { Name, Kind: kind, Options }],
+          });
+          form.reset();
+          say(t("Added", "已添加"));
+        } catch (e) {
+          say(String(e));
+        }
+      }}
+    >
+      {m.data.Fields.map((f) => (
+        <p key={f.Name}>
+          {f.Name} · {t(f.Kind, kinds[f.Kind])} {f.Options.join(" / ")}
+        </p>
+      ))}
+      <label>
+        {t("Field name", "字段名称")}
+        <input name="name" required maxLength={60} />
+      </label>
+      <select value={kind} onChange={(e) => pick(e.target.value)}>
+        {Object.entries(kinds).map(([v, n]) => (
+          <option key={v} value={v}>
+            {t(v, n)}
+          </option>
+        ))}
+      </select>
+      {["select", "multi"].includes(kind) && (
+        <input
+          name="options"
+          required
+          placeholder={t("Comma-separated options", "选项用逗号分隔")}
+        />
+      )}
+      <button>{t("Add field", "添加字段")}</button>
+      <p role="status">{message}</p>
+    </form>
+  );
+}
+export function FieldFilter({ m }: { m: Model }) {
+  return (
+    <>
+      {!!m.data.Fields.length && (
+        <select
+          value={m.field}
+          aria-label={t("Sort by field", "按字段排序")}
+          onChange={(e) => {
+            m.filter("");
+            m.sort(e.target.value);
+          }}
+        >
+          <option value="">{t("Default order", "默认排序")}</option>
+          {m.data.Fields.map((f) => (
+            <option key={f.Name}>{f.Name}</option>
+          ))}
+        </select>
+      )}
+      {m.field && (
+        <input
+          placeholder={t("Filter value", "筛选字段值")}
+          value={m.match}
+          onChange={(e) => m.filter(e.target.value)}
+        />
+      )}
+      {m.tags.map((x) => (
+        <button
+          key={x}
+          onClick={() => m.filterTags(m.tags.filter((y) => y !== x))}
+        >
+          {x} ×
+        </button>
+      ))}
+    </>
+  );
+}
+export function PropertiesPanel({
+  m,
+  cards,
+  project,
+  csrf,
+  refresh,
+}: {
+  m: Model;
+  cards: Card[];
+  project: string;
+  csrf: string;
+  refresh: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, find] = useState(""),
+    [selected, select] = useState<string[]>([]),
+    [name, pick] = useState("");
+  const [busy, lock] = useState(false),
+    [message, say] = useState(""),
+    [target, merge] = useState("");
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const names = [
+    ...new Set([
+      ...m.data.Labels.map((x) => x.Name),
+      ...cards.flatMap((c) => c.Tags || []),
+    ]),
+  ];
+  const label = m.data.Labels.find((x) => x.Name === name);
+  async function apply(
+    list: Card[],
+    transform: (tags: string[]) => string[],
+    labels?: Label[],
+  ) {
+    lock(true);
+    say("");
+    let count = 0;
+    try {
+      for (const c of list) {
+        const Tags = [...new Set(transform(c.Tags || []))];
+        if (JSON.stringify(Tags) === JSON.stringify(c.Tags || [])) continue;
+        await post("/edit", csrf, {
+          ID: c.ID,
+          Project: project,
+          Request: crypto.randomUUID(),
+          Version: c.Version,
+          Title: c.Title,
+          Description: c.Description,
+          Priority: c.Priority,
+          Tags,
+        });
+        count++;
+      }
+      if (labels) {
+        await m.save({ ...m.data, Labels: labels });
+        pick("");
+        merge("");
+      }
+      say(t("Updated tasks", "已更新任务") + " · " + count);
+    } catch (e) {
+      say(count + " / " + list.length + " · " + String(e));
+    } finally {
+      lock(false);
+      refresh();
+    }
+  }
+  const linked = cards.filter((c) => c.Tags?.includes(name));
+  const others = m.data.Labels.filter((x) => x.Name !== name);
+  const visible = cards.filter((c) =>
+    (c.Key + " " + c.Title).toLowerCase().includes(query.toLowerCase()),
+  );
+  return (
+    <dialog
+      ref={dialog}
+      className="settings-dialog properties-dialog"
+      aria-labelledby="property-title"
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      onClose={() => m.open(undefined)}
+    >
+      <header>
+        <h2 id="property-title">
+          {m.mode === "labels"
+            ? t("Labels", "标签管理")
+            : m.mode === "fields"
+              ? t("Custom fields", "自定义字段")
+              : t("Archive", "已归档内容")}
+        </h2>
+        <button disabled={busy} onClick={() => m.open(undefined)}>
+          {t("Close", "关闭")}
+        </button>
+      </header>
+      {!m.ready ? (
+        <button onClick={m.retry}>{t("Reload", "重新读取")}</button>
+      ) : m.mode === "fields" ? (
+        <FieldSetup m={m} />
+      ) : m.mode === "archive" ? (
+        <Archive
+          cards={cards}
+          project={project}
+          csrf={csrf}
+          refresh={refresh}
+          lock={lock}
+          busy={busy}
+        />
+      ) : (
+        <fieldset disabled={busy}>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => find(e.target.value)}
+            placeholder={t("Search labels or tasks", "搜索标签或任务")}
+          />
+          <div className="property-list">
+            {names
+              .filter((x) => x.toLowerCase().includes(query.toLowerCase()))
+              .map((x) => (
+                <div key={x}>
+                  <input
+                    type="checkbox"
+                    aria-label={t("Filter", "筛选") + x}
+                    checked={m.tags.includes(x)}
+                    onChange={(e) =>
+                      m.filterTags(
+                        e.target.checked
+                          ? [...m.tags, x]
+                          : m.tags.filter((y) => y !== x),
+                      )
+                    }
+                  />
+                  <button
+                    aria-pressed={name === x}
+                    style={{
+                      borderLeft:
+                        "6px solid " +
+                        (m.data.Labels.find((l) => l.Name === x)?.Color ||
+                          "#64748b"),
+                    }}
+                    onClick={() => {
+                      pick(x);
+                      merge("");
+                    }}
+                  >
+                    {x} · {cards.filter((c) => c.Tags?.includes(x)).length}
+                  </button>
+                </div>
+              ))}
+          </div>
+          <small>
+            {t(
+              "Check labels to match all on the board",
+              "勾选多个标签，看板只显示同时包含它们的任务",
+            )}
+          </small>
+          <button onClick={() => pick("")}>{t("New label", "新建标签")}</button>
+          <form
+            key={name}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const d = new FormData(e.currentTarget),
+                Name = String(d.get("name")).trim();
+              if (!Name || (Name !== name && names.includes(Name))) {
+                say(t("Choose a unique name", "请使用不重复的标签名"));
+                return;
+              }
+              void apply(
+                name && Name !== name ? linked : [],
+                (xs) => xs.map((x) => (x === name ? Name : x)),
+                [
+                  ...others,
+                  {
+                    Name,
+                    Color: String(d.get("color")),
+                    Description: String(d.get("description")),
+                  },
+                ],
+              );
+            }}
+          >
+            <input
+              name="name"
+              required
+              maxLength={40}
+              defaultValue={name}
+              placeholder={t("Name", "名称")}
+            />
+            <input
+              type="color"
+              name="color"
+              aria-label={t("Color", "颜色")}
+              defaultValue={label?.Color || "#487663"}
+            />
+            <input
+              name="description"
+              placeholder={t("Description", "描述")}
+              defaultValue={label?.Description}
+            />
+            <button>{t("Save", "保存")}</button>
+          </form>
+          {name && (
+            <>
+              <select value={target} onChange={(e) => merge(e.target.value)}>
+                <option value="">{t("Merge into…", "合并到…")}</option>
+                {names
+                  .filter((x) => x !== name)
+                  .map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+              </select>
+              <button
+                onClick={() => {
+                  if (
+                    confirm(
+                      name +
+                        " → " +
+                        (target || t("Delete", "删除")) +
+                        " · " +
+                        linked.length,
+                    )
+                  )
+                    void apply(
+                      linked,
+                      (xs) =>
+                        xs
+                          .map((x) => (x === name ? target : x))
+                          .filter(Boolean),
+                      others,
+                    );
+                }}
+              >
+                {target ? t("Merge", "合并") : t("Delete", "删除")}
+              </button>
+              <h3>
+                {name} · {selected.length}
+              </h3>
+              <button
+                disabled={!selected.length}
+                onClick={() =>
+                  apply(
+                    cards.filter((c) => selected.includes(c.ID)),
+                    (xs) => [...xs, name],
+                  )
+                }
+              >
+                {t("Add", "添加标签")}
+              </button>
+              <button
+                disabled={!selected.length}
+                onClick={() =>
+                  apply(
+                    cards.filter((c) => selected.includes(c.ID)),
+                    (xs) => xs.filter((x) => x !== name),
+                  )
+                }
+              >
+                {t("Remove", "移除标签")}
+              </button>
+              <div className="property-list">
+                {visible.map((c) => (
+                  <label key={c.ID}>
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(c.ID)}
+                      onChange={(e) =>
+                        select(
+                          e.target.checked
+                            ? [...selected, c.ID]
+                            : selected.filter((id) => id !== c.ID),
+                        )
+                      }
+                    />
+                    {c.Key} · {c.Title}
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+          <p role="status">{message}</p>
+        </fieldset>
+      )}
+    </dialog>
+  );
+}
+type Entry = {
+  id: string;
+  kind: string;
+  title: string;
+  archived: boolean;
+  at?: string;
+  actor?: string;
+  version: string;
+  location?: string;
+};
+function Archive({
+  cards,
+  project,
+  csrf,
+  refresh,
+  busy,
+  lock,
+}: {
+  cards: Card[];
+  project: string;
+  csrf: string;
+  refresh: () => void;
+  busy: boolean;
+  lock: (v: boolean) => void;
+}) {
+  const [rows, set] = useState<Entry[]>(),
+    [message, say] = useState(""),
+    [tick, reload] = useState(0);
+  const [archived, view] = useState(true),
+    [kind, pick] = useState(""),
+    [query, find] = useState(""),
+    [alpha, sort] = useState(false);
+  const [selected, select] = useState<string[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(url + "/workspace/archives/" + project, {
+      cache: "no-store",
+      redirect: "error",
+      signal: controller.signal,
+    })
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then(set)
+      .catch(() => {
+        if (!controller.signal.aborted)
+          say(t("Cannot load archive", "无法读取归档"));
+      });
+    return () => controller.abort();
+  }, [project, tick]);
+  const names: Record<string, string> = {
+    task: "任务卡片",
+    group: "任务分组",
+    file: "附件",
+    spec: "规格文档",
+  };
+  const parents = new Set(cards.map((c) => c.Parent));
+  const map = new Map(cards.map((c) => [c.ID, c]));
+  const stamps = new Map(
+    rows?.filter((x) => x.kind === "task").map((x) => [x.id, x]),
+  );
+  const entries: Entry[] = [
+    ...(rows || []).filter((x) => x.kind !== "task"),
+    ...cards.map((c) => ({
+      ...(c.Archived ? stamps.get(c.ID) : {}),
+      id: c.ID,
+      version: String(c.Version),
+      kind: parents.has(c.ID) ? "group" : "task",
+      title: c.Key + " · " + c.Title,
+      archived: c.Archived,
+      location: c.Parent
+        ? map.get(c.Parent)?.Title
+        : t("Project root", "项目根层"),
+    })),
+  ];
+  const visible = entries
+    .filter(
+      (x) =>
+        x.archived === archived &&
+        (!kind || kind === x.kind) &&
+        x.title.toLowerCase().includes(query.toLowerCase()),
+    )
+    .sort((a, b) =>
+      alpha
+        ? a.title.localeCompare(b.title)
+        : (b.at || "").localeCompare(a.at || ""),
+    );
+  const chosen = visible.filter((x) => selected.includes(x.kind + x.id));
+  async function apply(list: Entry[]) {
+    lock(true);
+    let count = 0;
+    try {
+      for (const x of list) {
+        const body = { Project: project, ID: x.id, Archived: !archived };
+        if (x.kind === "file")
+          await post("/workspace", csrf, {
+            ...body,
+            Action: "archive_file",
+            TargetRef: x.version,
+          });
+        else if (x.kind === "spec") {
+          const r = await fetch(url + "/workspace/" + project + "/" + x.id, {
+            cache: "no-store",
+            redirect: "error",
+          });
+          const [d] = await r.json();
+          if (d.row_version !== Number(x.version))
+            throw Error(t("Refresh first", "请刷新重试"));
+          await post("/workspace", csrf, {
+            ...body,
+            Action: "document",
+            Kind: "spec",
+            Title: d.title,
+            Body: d.body,
+            Version: d.row_version,
+          });
+        } else
+          await post("/edit", csrf, {
+            ...body,
+            Request: crypto.randomUUID(),
+            Version: Number(x.version),
+          });
+        count++;
+      }
+      say(t("Updated", "已更新") + " · " + count);
+    } catch (e) {
+      say(
+        count +
+          " / " +
+          list.length +
+          " · " +
+          list[count].title +
+          " · " +
+          String(e),
+      );
+    } finally {
+      lock(false);
+      select([]);
+      reload((n) => n + 1);
+      refresh();
+    }
+  }
+  return (
+    <fieldset disabled={busy || !rows}>
+      <select
+        value={String(archived)}
+        onChange={(e) => {
+          view(e.target.value === "true");
+          select([]);
+        }}
+      >
+        <option value="true">{t("Archived", "已归档")}</option>
+        <option value="false">{t("Active", "未归档")}</option>
+      </select>
+      <input
+        type="search"
+        placeholder={t("Search", "搜索")}
+        value={query}
+        onChange={(e) => find(e.target.value)}
+      />
+      <select value={kind} onChange={(e) => pick(e.target.value)}>
+        <option value="">{t("All types", "所有类型")}</option>
+        {Object.entries(names).map(([v, n]) => (
+          <option key={v} value={v}>
+            {t(v, n)}
+          </option>
+        ))}
+      </select>
+      <button onClick={() => sort(!alpha)}>
+        {alpha ? t("By title", "按标题") : t("Newest first", "最近归档优先")}
+      </button>
+      <button disabled={!chosen.length} onClick={() => apply(chosen)}>
+        {archived ? t("Restore", "恢复") : t("Archive", "归档")} ·{" "}
+        {chosen.length}
+      </button>
+      <small>
+        {t(
+          "Only completed tasks and groups are eligible here.",
+          "此处仅支持已完成的任务和分组归档。",
+        )}
+      </small>
+      <p role="status">{message}</p>
+      {rows && !visible.length && t("No matches", "没有匹配项")}
+      {visible.map((x) => {
+        const key = x.kind + x.id;
+        return (
+          <label key={key}>
+            <input
+              type="checkbox"
+              disabled={map.has(x.id) && map.get(x.id)?.State !== "done"}
+              checked={selected.includes(key)}
+              onChange={(e) =>
+                select(
+                  e.target.checked
+                    ? [...selected, key]
+                    : selected.filter((y) => y !== key),
+                )
+              }
+            />
+            {t(x.kind, names[x.kind])} · {x.title}
+            <small>
+              {x.location} {x.at && new Date(x.at).toLocaleString()} {x.actor}
+            </small>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}

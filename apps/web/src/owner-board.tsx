@@ -33,6 +33,7 @@ import {
   readBoard,
 } from "./board-client";
 import { GoalReference } from "./goal-reference";
+import { useProperties, PropertiesPanel, CardFields, FieldFilter } from "./board-properties";
 import { EditTicket } from "./ticket-editor";
 import { boardRoute } from "./board-route";
 type Prompt = Event & { prompt(): Promise<void> };
@@ -197,6 +198,7 @@ export function OwnerBoard({
   const [error, warn] = useState("");
   const [dragActive, drag] = useState(false);
   const [updates, background] = useState(0);
+  const props = useProperties(project,offline?"":csrf,updates);
   const [revision, reload] = useState(0);
   const delivery = useDelivery(project, revision + updates, csrf);
   const pending = useRef<{
@@ -821,7 +823,7 @@ export function OwnerBoard({
       parentId: scope || null,
       history,
       view:
-        outline || state || all || query.trim() || owner || priority || tag
+        outline || state || all || query.trim() || owner || priority || tag || props.tags.length || props.field
           ? "aggregate"
           : "level",
     },
@@ -831,14 +833,16 @@ export function OwnerBoard({
     (c) =>
       (!state || c.State === state) &&
       (!owner || name(c) === owner) &&
-      (!tag || c.Tags?.includes(tag)) &&
+      props.accepts(c) && (!tag || c.Tags?.includes(tag)) &&
       (!priority || priority === c.Priority) &&
       [c.Key, c.Title, c.Description]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
+  if(props.field) visible.sort(props.compare);
   const filterCount = [
+    props.tags.length, props.field,
     query.trim(),
     owner,
     priority,
@@ -848,6 +852,7 @@ export function OwnerBoard({
     all,
   ].filter(Boolean).length;
   function clearFilters() {
+    props.clear();
     search("");
     setOwner("");
     setTag("");
@@ -1192,10 +1197,15 @@ export function OwnerBoard({
         )}
         {delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
         {c.Tags?.map((tag) => (
-          <span key={tag} className="badge">
+          <span key={tag} className="badge" title={props.data.Labels.find(x=>x.Name===tag)?.Description}
+            style={{borderLeft:"5px solid "+(props.data.Labels.find(x=>x.Name===tag)?.Color||"#64748b")}}>
             {tag}
           </span>
         ))}
+        {props.data.Fields.map(f=>{
+          const v=props.data.Values[c.ID]?.[f.Name];
+          return v&&<span key={f.Name}>{f.Name} · {v.replaceAll("\n",", ")}</span>
+        })}
         {c.Priority && <span>{priorityLabel(c.Priority)}</span>}
         {c.Archived && <span>{t("Archived", "已归档")}</span>}
         {list && !!kids.length && (
@@ -1365,6 +1375,10 @@ export function OwnerBoard({
                   {t("Settings", "设置")}
                 </button>
                 <small>{t("Project", "项目")}</small>
+                {(["labels","fields","archive"] as const).map(mode=><button key={mode} disabled={!ready||!!title}
+                  onClick={()=>{toggle(false);props.open(mode)}}>
+                  {mode==="labels"?t("Labels","标签管理"):mode==="fields"?t("Custom fields","自定义字段"):t("Archived items","已归档内容")}
+                </button>)}
                 <button
                   disabled={!project || offline || busy || !!title}
                   onClick={() => {
@@ -1422,6 +1436,7 @@ export function OwnerBoard({
                   priority,
                   setPriority,
                 )}
+                <FieldFilter m={props}/>
                 {filter(
                   t("All tags", "所有标签"),
                   cards.flatMap((c) => c.Tags ?? []),
@@ -2070,6 +2085,7 @@ export function OwnerBoard({
         <strong>{projectName}</strong>
         {assistantOpen && <AssistantReview key={project} csrf={csrf} project={project} pairing={pairing}/>}
       </dialog>
+      {props.mode&&!offline&&<PropertiesPanel key={project} m={props} project={project} csrf={csrf} cards={cards} refresh={()=>background(n=>n+1)}/>}
       <dialog closedby="any" ref={settings}
         className="settings-dialog"
         aria-labelledby="board-settings-title"
@@ -2238,6 +2254,7 @@ export function OwnerBoard({
             )}
             {editing ? (
               <EditTicket
+                labelNames={props.data.Labels.map(x=>x.Name)}
                 ref={editor}
                 key={current.ID}
                 sessionID={sessionID}
@@ -2289,6 +2306,7 @@ export function OwnerBoard({
             ) : (
               <>
                 {laterEdit && <p role="status">{laterEdit}</p>}
+                {!offline&&<CardFields key={current.ID} model={props} id={current.ID}/>}
                 <GoalReference card={current} cards={cards} />
                 {current.Goal && <section className="task-description">
                   <h2>{t("Goal", "目标")}</h2>

@@ -94,6 +94,10 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		s.workspacePanel(w, r, owner)
 		return
 	}
+	if r.URL.Path == boardPath+"/properties" && r.Method == "POST" {
+		s.boardProperties(w,r)
+		return
+	}
 	if r.URL.Path == boardPath+"/delivery" && r.Method == "POST" {
 		var input struct {
 			Project, Request uuid.UUID
