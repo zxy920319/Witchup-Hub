@@ -501,6 +501,18 @@ export function WorkspacePanel({
                   archived={p.archived}
                 />
               )}
+              {!!p.row_version && (
+                <details data-area="about">
+                  <summary>{t("About this project", "关于此项目")}</summary>
+                  <h3>{p.name} · {p.project_key}</h3>
+                  <strong>{t("Description and goal", "项目描述与目标")}</strong>
+                  <p style={{whiteSpace: "pre-wrap", overflowWrap: "anywhere"}}>
+                    {p.description || t("No description yet", "尚未填写项目描述")}
+                  </p>
+                  {p.category && <p>{t("Category", "分类")} · {p.category}</p>}
+                  {p.repository.URL && <p>{p.repository.URL} · {p.repository.Branch}</p>}
+                </details>
+              )}
               <label>
                 {t("Project key", "项目编号")}
                 <input

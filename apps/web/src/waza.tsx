@@ -4,8 +4,18 @@ import { HubRail } from "./hub-rail";
 import { problem } from "./ideas";
 import { t } from "./pwa-language";
 
-type Prompt = { id: string; title: string; body: string; version: number };
-type Change = Prompt & { kind: "save" | "delete"; request_id: string };
+type Prompt = {
+  steps?: string[];
+  id: string;
+  title: string;
+  body: string;
+  version: number;
+};
+type Change = Prompt & {
+  combo?: boolean;
+  kind: "save" | "delete";
+  request_id: string;
+};
 
 async function request<T>(
   csrf: string,
@@ -25,6 +35,9 @@ async function request<T>(
 }
 
 export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
+  const [combo, setCombo] = useState(false);
+  const [choices, setChoices] = useState<Pick<Prompt, "title" | "id">[]>([]);
+  const names = new Map(choices.map((p) => [p.id, p.title]));
   const [query, search] = useState("");
   const [offset, page] = useState(0);
   const [items, setItems] = useState<Prompt[]>();
@@ -38,13 +51,25 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
     if (offline) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      request<Prompt[]>(
-        csrf,
-        { kind: "list", query, offset },
-        controller.signal,
-      )
-        .then((rows) => {
-          if (!controller.signal.aborted) setItems(rows);
+      Promise.all([
+        request<Prompt[]>(
+          csrf,
+          { kind: "list", combo, query, offset },
+          controller.signal,
+        ),
+        combo
+          ? request<Pick<Prompt, "id" | "title">[]>(
+              csrf,
+              { kind: "choices" },
+              controller.signal,
+            )
+          : [],
+      ])
+        .then(([rows, options]) => {
+          if (!controller.signal.aborted) {
+            setItems(rows);
+            setChoices(options);
+          }
         })
         .catch((e) => {
           if (!controller.signal.aborted) setError(problem(e));
@@ -54,26 +79,31 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [csrf, offline, query, offset, revision]);
+  }, [csrf, offline, query, offset, revision, combo]);
 
   async function change(input: Change) {
     setBusy(true);
     setError("");
     setPending(input);
     try {
-      await request(csrf, input);
+      await request(csrf, { ...input, combo });
       setPending(undefined);
       edit(undefined);
       search("");
       page(0);
       refresh((v) => v + 1);
     } catch (e) {
-      if (["400", "409", "403", "401"].includes((e as Error).message))
+      if (["422", "400", "409", "403", "401"].includes((e as Error).message))
         setPending(undefined);
       setError(
-        (e as Error).message === "400"
-          ? t("Check title and prompt length.", "请检查标题和正文长度。")
-          : problem(e),
+        (e as Error).message === "422"
+          ? t(
+              "Used in a combo. Remove this prompt from its combos first.",
+              "这条招式仍被组合技引用，请先从相关组合中移除。",
+            )
+          : (e as Error).message === "400"
+            ? t("Check title and prompt length.", "请检查标题和正文长度。")
+            : problem(e),
       );
     } finally {
       setBusy(false);
@@ -88,6 +118,25 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
           <AlignLeft aria-hidden size={29} />
           <h1>Waza</h1>
         </header>
+        <nav>
+          {[false, true].map((value) => (
+            <button
+              key={String(value)}
+              aria-pressed={value === combo}
+              disabled={!!draft || !!pending}
+              onClick={() => {
+                setCombo(value);
+                search("");
+                page(0);
+                setItems(undefined);
+                setError("");
+                refresh((v) => v + 1);
+              }}
+            >
+              {value ? t("Combo", "组合技 Combo") : t("Waza", "招式 Waza")}
+            </button>
+          ))}
+        </nav>
         {offline ? (
           <p role="status">
             {t("Reconnect to access prompts.", "恢复连接后可管理提示词。")}
@@ -135,16 +184,25 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                   value={draft.title}
                   onChange={(e) => edit({ ...draft, title: e.target.value })}
                 />
-                <textarea
-                  required
-                  rows={12}
-                  maxLength={32000}
-                  placeholder={t("Prompt", "提示词正文")}
-                  aria-label={t("Prompt", "提示词正文")}
-                  disabled={!!pending}
-                  value={draft.body}
-                  onChange={(e) => edit({ ...draft, body: e.target.value })}
-                />
+                {combo ? (
+                  <Steps
+                    choices={choices}
+                    steps={draft.steps || []}
+                    disabled={!!pending}
+                    update={(steps) => edit({ ...draft, steps })}
+                  />
+                ) : (
+                  <textarea
+                    required
+                    rows={12}
+                    maxLength={32000}
+                    placeholder={t("Prompt", "提示词正文")}
+                    aria-label={t("Prompt", "提示词正文")}
+                    disabled={!!pending}
+                    value={draft.body}
+                    onChange={(e) => edit({ ...draft, body: e.target.value })}
+                  />
+                )}
                 <footer>
                   <button
                     type="button"
@@ -161,7 +219,9 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                   <button
                     className="primary"
                     disabled={
-                      !!pending || !draft.title.trim() || !draft.body.trim()
+                      !!pending ||
+                      !draft.title.trim() ||
+                      (combo ? !draft.steps?.length : !draft.body.trim())
                     }
                   >
                     {t("Save", "保存")}
@@ -174,10 +234,11 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                   <input
                     type="search"
                     value={query}
-                    placeholder={t(
-                      "Search titles and prompts",
-                      "搜索标题和正文",
-                    )}
+                    placeholder={
+                      combo
+                        ? t("Search combos", "搜索组合技")
+                        : t("Search titles and prompts", "搜索标题和正文")
+                    }
                     aria-label={t("Search", "搜索")}
                     onChange={(e) => {
                       search(e.target.value);
@@ -199,7 +260,9 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                     }
                   >
                     <Plus size={16} />
-                    {t("New prompt", "新增提示词")}
+                    {combo
+                      ? t("New combo", "新增组合技")
+                      : t("New prompt", "新增提示词")}
                   </button>
                 </div>
                 {!error && !items && (
@@ -209,15 +272,20 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                   <p>
                     {query || offset
                       ? t("No results", "没有匹配的提示词")
-                      : t("No prompts yet", "还没有提示词")}
+                      : combo
+                        ? t("No combos yet", "还没有组合技")
+                        : t("No prompts yet", "还没有提示词")}
                   </p>
                 )}
                 {items?.map((item) => (
                   <article key={item.id}>
                     <div>
                       <strong>{item.title}</strong>
-                      <p style={{ whiteSpace: "pre-wrap" }}>{item.body}</p>
+                      {!combo && (
+                        <p style={{ whiteSpace: "pre-wrap" }}>{item.body}</p>
+                      )}
                     </div>
+                    {!combo && <Copy read={() => Promise.resolve(item.body)} />}
                     <button disabled={!!pending} onClick={() => edit(item)}>
                       {t("Edit", "编辑")}
                     </button>
@@ -226,7 +294,9 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                       onClick={() => {
                         if (
                           confirm(
-                            t("Delete prompt", "删除提示词") +
+                            (combo
+                              ? t("Delete combo", "删除组合技")
+                              : t("Delete prompt", "删除提示词")) +
                               " “" +
                               item.title +
                               "”?",
@@ -241,6 +311,25 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                     >
                       {t("Delete", "删除")}
                     </button>
+                    {combo && (
+                      <ol
+                        style={{
+                          width: "100%",
+                          margin: 0,
+                          paddingInlineStart: 28,
+                        }}
+                      >
+                        {item.steps?.map((id, i) => (
+                          <li key={i + id}>
+                            <Step
+                              id={id}
+                              title={names.get(id) || id}
+                              csrf={csrf}
+                            />
+                          </li>
+                        ))}
+                      </ol>
+                    )}
                   </article>
                 ))}
                 <footer>
@@ -267,5 +356,151 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
         )}
       </main>
     </div>
+  );
+}
+function Copy({ read }: { read: () => Promise<string> }) {
+  const [message, setMessage] = useState("");
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(await read());
+          setMessage(t("Copied", "已复制"));
+        } catch {
+          setMessage(t("Copy failed", "复制失败"));
+        }
+        setTimeout(() => setMessage(""), 2000);
+      }}
+    >
+      {message || t("Copy", "复制")}
+    </button>
+  );
+}
+
+function Step({
+  csrf,
+  id,
+  title,
+}: {
+  csrf: string;
+  id: string;
+  title: string;
+}) {
+  const [body, show] = useState("");
+  const read = () => request<string>(csrf, { kind: "get", id });
+  return (
+    <section style={{ display: "flex", alignItems: "start", gap: 8 }}>
+      <details
+        style={{ flex: 1, minWidth: 0 }}
+        onToggle={async (e) => {
+          if (!e.currentTarget.open) return;
+          show(t("Loading…", "加载中…"));
+          try {
+            show(await read());
+          } catch (e) {
+            show(problem(e));
+          }
+        }}
+      >
+        <summary style={{ cursor: "pointer", paddingBlock: 10 }}>
+          {title}
+        </summary>
+        <p style={{ whiteSpace: "pre-wrap" }}>{body}</p>
+      </details>
+      <Copy read={read} />
+    </section>
+  );
+}
+
+function Steps({
+  choices,
+  steps,
+  disabled,
+  update,
+}: {
+  choices: Pick<Prompt, "id" | "title">[];
+  steps: string[];
+  disabled: boolean;
+  update: (steps: string[]) => void;
+}) {
+  const [drag, start] = useState<number>();
+  function move(from: number, to: number) {
+    const result = steps.slice();
+    result.splice(to, 0, ...result.splice(from, 1));
+    update(result);
+  }
+  return (
+    <fieldset
+      disabled={disabled}
+      style={{ border: 0, padding: 0, minWidth: 0, marginBlock: 16 }}
+    >
+      <select
+        value=""
+        aria-label={t("Add step", "添加招式")}
+        onChange={(e) => update([...steps, e.target.value])}
+      >
+        <option disabled value="">
+          {choices.length
+            ? t("Add step…", "添加招式…")
+            : t("Create a Waza first", "请先新增招式")}
+        </option>
+        {choices.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.title}
+          </option>
+        ))}
+      </select>
+      {steps.map((id, i) => (
+        <section
+          key={i + id}
+          draggable={!disabled}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            cursor: "grab",
+            marginBlock: 8,
+          }}
+          onDragStart={(e) => {
+            e.dataTransfer.setData("text/plain", String(i));
+            start(i);
+          }}
+          onDragEnd={() => start(undefined)}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (!disabled && drag !== undefined) move(drag, i);
+            start(undefined);
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>
+            ⠿ {i + 1}. {choices.find((p) => p.id === id)?.title || id}
+          </span>
+          <button
+            type="button"
+            disabled={!i}
+            aria-label={t("Move up", "上移")}
+            onClick={() => move(i, i - 1)}
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            disabled={i === steps.length - 1}
+            aria-label={t("Move down", "下移")}
+            onClick={() => move(i, i + 1)}
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            onClick={() => update(steps.filter((_, index) => index !== i))}
+          >
+            {t("Remove", "移除")}
+          </button>
+        </section>
+      ))}
+    </fieldset>
   );
 }

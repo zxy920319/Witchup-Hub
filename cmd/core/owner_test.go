@@ -239,6 +239,52 @@ func TestOwnerSessions(t *testing.T) {
 			t.Fatal("lost edit")
 		}
 		in.Version = 2
+		second := promptRequest{Kind: "save", ID: uuid.New(), Key: uuid.New(), Title: "Document", Body: "Write"}
+		post(second, 200)
+		combo := promptRequest{Kind: "save", Combo: true, ID: uuid.New(), Key: uuid.New(), Title: "Design", Steps: []uuid.UUID{second.ID, in.ID}}
+		post(combo, 200)
+		post(combo, 200)
+		shared := combo
+		shared.ID = uuid.New()
+		shared.Key = uuid.New()
+		shared.Title = "Shared"
+		post(shared, 200)
+		second.Version = 1
+		second.Key = uuid.New()
+		second.Body = "Revised"
+		post(second, 200)
+		if post(promptRequest{Kind: "get", ID: second.ID}, 200) != `"Revised"` || strings.Count(post(promptRequest{Kind: "list", Combo: true}, 200), second.ID.String()) != 2 {
+			t.Fatal("shared reference")
+		}
+		shared.Kind = "delete"
+		shared.Version = 1
+		shared.Key = uuid.New()
+		post(shared, 200)
+		post(in, 422)
+		combo.Version = 1
+		combo.Key = uuid.New()
+		combo.Steps = []uuid.UUID{in.ID, second.ID}
+		post(combo, 200)
+		combo.Key = uuid.New()
+		post(combo, 409)
+		combo.Version = 2
+		combo.Steps = []uuid.UUID{uuid.New()}
+		post(combo, 409)
+		rows := post(promptRequest{Kind: "list", Combo: true, Query: "design"}, 200)
+		if !strings.Contains(rows, in.ID.String()+`","`+second.ID.String()) {
+			t.Fatal(rows)
+		}
+		combo.Kind = "delete"
+		combo.Key = uuid.New()
+		post(combo, 200)
+		if post(promptRequest{Kind: "get", ID: in.ID}, 200) != `"Updated"` || !strings.Contains(post(promptRequest{Kind: "choices"}, 200), "Document") {
+			t.Fatal("missing prompt")
+		}
+		second.Kind = "delete"
+		second.Version = 2
+		second.Key = uuid.New()
+		post(second, 200)
+		in.Key = uuid.New()
 		post(in, 200)
 		post(in, 200)
 		if post(promptRequest{Kind: "list"}, 200) != "[]" {

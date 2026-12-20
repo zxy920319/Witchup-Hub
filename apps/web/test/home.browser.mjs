@@ -142,9 +142,17 @@ try {
     });
   });
   if (process.env.WITCHUP_WAZA_TEST === "1") {
-    let rows = [];
+    let rows = [], combos = [];
+    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied=text}}}));
     await page.route("**/app/board/waza", route => {
       const input = route.request().postDataJSON();
+      if(input.kind==="choices")return route.fulfill({json:rows});
+      if(input.kind==="get")return route.fulfill({json:rows.find(p=>p.id===input.id).body});
+      if(input.combo){
+        if(input.kind==="list")return route.fulfill({json:combos});
+        combos=input.kind==="delete"?[]:[{id:input.id,title:input.title,steps:input.steps,version:1}];
+        return route.fulfill({json:{ok:true}});
+      }
       if (input.kind === "list") return route.fulfill({ json: rows.filter(row => row.body.includes(input.query)) });
       rows = input.kind === "delete" ? [] : [{id: input.id, title: input.title, body: input.body, version: input.version+1}];
       return route.fulfill({ json: {ok:true} });
@@ -161,7 +169,7 @@ try {
       await main.getByText("Check 中文").waitFor();
       await page.reload();
       await main.getByText("Check 中文").waitFor();
-      await main.locator("article button").first().click();
+      await main.locator("article button").nth(1).click();
       await main.locator("textarea").fill("Updated");
       await main.locator(".primary").click();
       await main.getByText("Updated").waitFor();
@@ -173,6 +181,30 @@ try {
       await main.locator("article button").last().click();
       await main.locator("article").waitFor({state:"detached"});
       assert.deepEqual(rows,[]);
+      rows=[{id:"1",title:"Audit",body:"Review UI"},{id:"2",title:"Redesign",body:"Design UI"}];
+      await main.locator("nav button").last().click();
+      await main.locator(".primary").click();
+      await main.locator("form input").fill("Design");
+      await main.locator("select").selectOption("2");
+      await main.locator("select").selectOption("1");
+      const steps=main.locator("fieldset section");
+      if(width>500) await steps.last().dragTo(steps.first());
+      else await steps.last().locator("button").first().click();
+      await main.locator(".primary").click();
+      await main.locator("summary").first().waitFor();
+      assert.deepEqual(combos[0].steps,["1","2"]);
+      await page.reload();
+      await main.locator("nav button").last().click();
+      await main.locator("summary").first().click();
+      await main.getByText("Review UI").waitFor();
+      await main.locator("li button").last().click();
+      await page.waitForFunction(()=>window.copied==="Design UI");
+      page.once("dialog", dialog => dialog.accept());
+      await main.locator("article > button").last().click();
+      await main.locator("article").waitFor({state:"detached"});
+      assert.deepEqual(combos,[]);
+      rows=[];
+      await page.goto("about:blank");
     }
     assert.deepEqual(errors,[]);
     await browser.close();
