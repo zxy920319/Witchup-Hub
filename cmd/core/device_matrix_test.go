@@ -563,6 +563,8 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			req, err := http.NewRequestWithContext(ctx, "POST", srv.URL+route+op, bytes.NewReader(buf))
 			must(err)
 			req.Host = "core.test"
+			// Each poll and retry crosses a fresh connection, including lost response replays.
+			req.Close = true
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Origin", "https://core.test")
 			req.Header.Set("Witchup-Version", remote.Version)
@@ -622,6 +624,14 @@ func TestDeviceTicketMatrix(t *testing.T) {
 				return v
 			}
 			call(v, "offer", offer, 200, &v.grant)
+			var replay desktop.Grant
+			call(v, "offer", offer, 200, &replay)
+			if replay.Lease != v.grant.Lease || replay.Epoch != v.grant.Epoch || replay.Expires != v.grant.Expires {
+				t.Fatal("offer retry renewed authority")
+			}
+			other := offer
+			other.Challenge = uuid.New()
+			call(v, "offer", other, 403, nil)
 			call(v, "disconnect", v.plan, 403, nil)
 			call(v, "dispatch", v.plan, 200, nil)
 			call(v, "dispatch", v.plan, 200, nil)
@@ -641,10 +651,23 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			t.Fatal("shared lease")
 		}
 		call(left, "poll", right.grant, 403, nil)
+		foreign := left.grant
+		foreign.Offer.Target.Device = uuid.New()
+		call(left, "poll", foreign, 403, nil)
+		unknown := left.plan.Target
+		unknown.Execution = uuid.New()
+		call(left, "cancel", unknown, 403, nil)
 		for _, v := range []*slot{left, right} {
 			ack(v, 1, "intent", 200)
 			ack(v, 2, "approved", 200)
 			ack(v, 3, "launch", 200)
+			// Ignore the first response body and repeat, without consuming another model slot.
+			ack(v, 3, "launch", 200)
+			var repeated desktop.Request
+			call(v, "poll", v.grant, 200, &repeated)
+			if repeated.Digest() != v.task.Digest() {
+				t.Fatal("task changed on reconnect")
+			}
 			call(v, "model-once", v.task, 200, nil)
 			call(v, "model-once", v.task, 403, nil)
 		}
@@ -667,6 +690,13 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		ack(left, 5, "result", 403)
 		ack(right, 4, "result", 200)
 		ack(right, 5, "exit_ok", 200)
+		ack(right, 5, "exit_ok", 200)
+		var finished desktop.Status
+		call(right, "poll", right.grant, 200, &finished)
+		if finished.Phase != "exit_ok" || finished.Sequence != 5 {
+			t.Fatal("finished task redelivered")
+		}
+		call(right, "cancel", right.plan.Target, 403, nil)
 		call(right, "withdraw", right.grant, 200, nil)
 		var peer desktop.Status
 		call(right, "status", right.plan.Target, 200, &peer)
