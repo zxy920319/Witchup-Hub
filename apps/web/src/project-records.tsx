@@ -1,8 +1,12 @@
 import { FileLibrary } from "./file-library";
-import {useLive} from "./live";
+import { useLive } from "./live";
 import { useState, useEffect } from "react";
 import { t } from "./pwa-language";
+const observations = ["effective", "unchanged", "regressed", "unknown"];
 type Entry = {
+  scope?: string;
+  target?: string;
+  ref?: string;
   id: string;
   title: string;
   kind: string;
@@ -48,7 +52,13 @@ export function ProjectRecords({
   useEffect(() => {
     load().catch(() => warn(true));
   }, [project]);
-  useLive("projects", () => { void load().catch(() => warn(true)); }, busy);
+  useLive(
+    "projects",
+    () => {
+      void load().catch(() => warn(true));
+    },
+    busy,
+  );
   async function save() {
     wait(true);
     warn(false);
@@ -65,6 +75,9 @@ export function ProjectRecords({
           Body: d.body,
           Note: d.source,
           Version: d.version,
+          AppliesTo: d.scope,
+          TargetKind: d.target,
+          TargetRef: d.ref,
         }),
       });
       if (!res.ok) throw Error();
@@ -81,7 +94,13 @@ export function ProjectRecords({
     attachment: t("Attachment", "附件"),
     tool: t("Tool", "工具"),
     candidate: t("Proposal", "复盘候选"),
-    approved: t("Approved", "已采纳"),
+    approved: t("Approved", "已批准"),
+    deferred: t("Deferred", "暂缓"),
+    implemented: t("Implemented · awaiting verification", "已落实 · 待验证"),
+    effective: t("Verified effective", "已验证有效"),
+    unchanged: t("No improvement", "未改善"),
+    regressed: t("Regression", "回退"),
+    unknown: t("Unknown", "效果未知"),
     rejected: t("Rejected", "已拒绝"),
     action: t("Follow-up", "行动"),
   };
@@ -125,24 +144,100 @@ export function ProjectRecords({
           {t("Record name", "名称")}
           <input
             value={d.title}
-            disabled={["approved", "rejected", "action"].includes(d.kind)}
+            disabled={
+              d.version > 0 &&
+              !["tool", "reference", "attachment"].includes(d.kind)
+            }
             onChange={(e) => edit({ ...d, title: e.target.value })}
           />
         </label>
-        {d.kind === "candidate" || d.kind === "action" ? (
+        {d.kind === "candidate" && (
           <label>
-            {t("Link original", "关联原件")}
+            {t("Applicable scope", "适用范围")}
+            <input
+              value={d.scope || ""}
+              onChange={(e) => edit({ ...d, scope: e.target.value })}
+            />
+          </label>
+        )}
+        {d.kind === "approved" && (
+          <>
+            <label>
+              {t("Target type", "原件类型")}
+              <select
+                value={d.target || ""}
+                onChange={(e) =>
+                  edit({ ...d, target: e.target.value, ref: "" })
+                }
+              >
+                <option value="">—</option>
+                {[
+                  "Charter",
+                  "Instructions",
+                  "Skill",
+                  "Spec",
+                  "Ticket",
+                  "Memory",
+                  "Project",
+                ].map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("Target reference", "目标原件")}
+              {d.target === "Ticket" ? (
+                <select
+                  value={d.ref || ""}
+                  onChange={(e) => edit({ ...d, ref: e.target.value })}
+                >
+                  <option value="">—</option>
+                  {data.tasks.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.title}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  value={d.ref || ""}
+                  onChange={(e) => edit({ ...d, ref: e.target.value })}
+                />
+              )}
+            </label>
+          </>
+        )}
+        {d.kind === "candidate" ||
+        d.kind === "action" ||
+        observations.includes(d.kind) ? (
+          <label>
+            {observations.includes(d.kind)
+              ? t("Later case", "后续案例")
+              : d.kind === "action"
+                ? t("Existing action ticket", "已有行动票")
+                : t("Link original", "关联原件")}
             <select
               value={d.source}
               onChange={(e) => edit({ ...d, source: e.target.value })}
             >
               <option value="">—</option>
-              {d.kind === "action"
-                ? data.tasks.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.title} · {a.state}
-                    </option>
-                  ))
+              {d.kind !== "candidate"
+                ? data.tasks
+                    .filter(
+                      (a) =>
+                        !observations.includes(d.kind) ||
+                        !data.items.some(
+                          (r) =>
+                            r.id === d.id &&
+                            r.kind === "action" &&
+                            r.source === a.id,
+                        ),
+                    )
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.title} · {a.state}
+                      </option>
+                    ))
                 : reports.map((r) => (
                     <option
                       key={r.id + r.revision}
@@ -155,10 +250,12 @@ export function ProjectRecords({
           </label>
         ) : (
           <label>
-            {t("Source or verification evidence", "来源或验证依据")}
+            {d.kind === "implemented"
+              ? t("Change version or URL", "落实版本或链接")
+              : t("Source or verification evidence", "来源或验证依据")}
             <input
               value={d.source}
-              disabled={["approved", "rejected"].includes(d.kind)}
+              disabled={["approved", "rejected", "deferred"].includes(d.kind)}
               onChange={(e) => edit({ ...d, source: e.target.value })}
             />
           </label>
@@ -205,7 +302,13 @@ export function ProjectRecords({
           </label>
         ) : (
           <label>
-            {t("Details or decision reason", "说明或决定理由")}
+            {d.kind === "implemented"
+              ? t("Expected improvement", "期望改善")
+              : observations.includes(d.kind)
+                ? t("Observed evidence", "观察证据")
+                : d.kind === "candidate"
+                  ? t("Proposal and evidence", "建议及依据")
+                  : t("Details or decision reason", "说明或决定理由")}
             <textarea
               value={d.body}
               onChange={(e) => edit({ ...d, body: e.target.value })}
@@ -214,7 +317,12 @@ export function ProjectRecords({
         )}
         <button
           type="button"
-          disabled={!d.title.trim() || !d.source.trim() || !d.body.trim()}
+          disabled={
+            (d.kind === "approved" && (!d.target || !d.ref?.trim())) ||
+            !d.title.trim() ||
+            !d.source.trim() ||
+            !d.body.trim()
+          }
           onClick={save}
         >
           {t("Save record", "保存记录")}
@@ -225,13 +333,22 @@ export function ProjectRecords({
       </fieldset>
       {data.items.map((r, i) => {
         const task = data.tasks.find((a) => a.id === r.source);
+        const report = reports.find(
+          (a) => a.id + "@" + a.revision === r.source,
+        );
         const latest = data.items.findIndex((a) => a.id === r.id) === i;
         return (
           <details key={r.id + r.version}>
             <summary>
               {r.title} · {kinds[r.kind]} · v{r.version}
             </summary>
-            <p>{task ? task.title + " · " + task.state : r.source}</p>
+            <p>
+              {task
+                ? task.title + " · " + task.state
+                : report
+                  ? report.title + " · v" + report.revision
+                  : r.source}
+            </p>
             {r.kind === "attachment" ? (
               <a
                 download={r.title}
@@ -240,18 +357,24 @@ export function ProjectRecords({
                 {t("Download file", "下载文件")}
               </a>
             ) : (
-              <p>{r.body}</p>
+              <p style={{ whiteSpace: "pre-wrap" }}>{r.body}</p>
             )}
             {latest &&
               !disabled &&
               !busy &&
               (r.kind === "candidate"
-                ? ["approved", "rejected"]
-                : r.kind === "approved"
-                  ? ["action"]
-                  : ["tool", "reference", "attachment"].includes(r.kind)
-                    ? [r.kind]
-                    : []
+                ? ["approved", "rejected", "deferred"]
+                : r.kind === "deferred"
+                  ? ["approved", "rejected"]
+                  : r.kind === "action"
+                    ? ["implemented"]
+                    : r.kind === "implemented" || observations.includes(r.kind)
+                      ? observations
+                      : r.kind === "approved"
+                        ? ["action"]
+                        : ["tool", "reference", "attachment"].includes(r.kind)
+                          ? [r.kind]
+                          : []
               ).map((k) => (
                 <button
                   type="button"
@@ -260,12 +383,19 @@ export function ProjectRecords({
                     edit({
                       ...r,
                       kind: k,
-                      source: k === "action" ? "" : r.source,
+                      source:
+                        k === "action" ||
+                        k === "implemented" ||
+                        observations.includes(k)
+                          ? ""
+                          : r.source,
                       body: k === r.kind && k !== "attachment" ? r.body : "",
                     })
                   }
                 >
-                  {k === r.kind ? t("New revision", "新增版本") : kinds[k]}
+                  {k === r.kind && !observations.includes(k)
+                    ? t("New revision", "新增版本")
+                    : kinds[k]}
                 </button>
               ))}
           </details>
