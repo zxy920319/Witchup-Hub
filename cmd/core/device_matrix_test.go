@@ -195,6 +195,39 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Changes: []db.AccessChange{delta}}))
 		status(t, old, p, native.String())
 	})
+	t.Run("cancel_archive", func(t *testing.T) {
+		for _, together := range []bool{false, true} {
+			id := uuid.New()
+			read := func() remote.Response {
+				return send(t, "context", a.Hub[p], remote.Request{Native: native.String(), Project: p, Ticket: id}, 200)
+			}
+			edit := func(v int64, data map[string]any, status int) {
+				body, _ := json.Marshal(data)
+				send(t, "manage", a.Hub[p], remote.Request{Native: native.String(), Project: p, Object: id, Kind: "task", Task: body, Version: v, Key: uuid.New()}, status)
+			}
+			task := map[string]any{"Title": "Unused integration", "Tags": []string{}, "Plan": map[string]any{"Type": "code"}}
+			edit(0, task, 200)
+			// Archiving alone cannot skip delivery for an open code task.
+			edit(read().Version, map[string]any{"Title": "Unused integration", "Tags": []string{}, "Archived": true}, 422)
+			task["State"] = "cancelled"
+			if together {
+				task["Archived"] = true
+			}
+			edit(read().Version, task, 200)
+			if !together {
+				edit(read().Version, map[string]any{"Archived": true}, 200)
+			}
+			archived := read()
+			if archived.State != "cancelled" || !bytes.Contains(archived.Context, []byte(`"board_archive":true`)) {
+				t.Fatal("cancelled task should be archived")
+			}
+			edit(archived.Version, map[string]any{"Archived": false}, 200)
+			restored := read()
+			if restored.State != "cancelled" || !bytes.Contains(restored.Context, []byte(`"board_archive":false`)) {
+				t.Fatal("unarchive must preserve cancellation")
+			}
+		}
+	})
 	t.Run("goal_lineage", func(t *testing.T) {
 		root, mid, leaf := uuid.New(), uuid.New(), uuid.New()
 		read := func(id uuid.UUID) remote.Response {
