@@ -22,7 +22,7 @@ import { AssistantReview } from "./assistant-review";
 import mark from "./assets/witchup.svg?raw";
 import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
 
 import { t, language } from "./pwa-language";
 import {
@@ -691,6 +691,15 @@ export function OwnerBoard({
     else setScope(byID.get(scope)?.Parent || "");
   }
 
+  // Popstate may fire before React has committed the restored task panes.
+  const restorePanes = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (!focus || !detail.current?.open) return;
+    const restore = restorePanes.current;
+    restorePanes.current = null;
+    restore?.();
+  }, [focus]);
+
   const chain: Card[] = [];
   for (let c = current; c?.Parent && byID.has(c.Parent); ) {
     c = byID.get(c.Parent);
@@ -738,7 +747,7 @@ export function OwnerBoard({
           compact(source.dense);
           setStage(source.stage);
           setActivityOpen(source.activityOpen);
-          requestAnimationFrame(() => {
+          restorePanes.current = () => {
             if (!detail.current?.open) return;
             window.scrollTo(0, source.scroll);
             trigger.current = document.querySelector<HTMLButtonElement>(
@@ -748,7 +757,7 @@ export function OwnerBoard({
             detail.current.querySelector(".task-main")?.scrollTo(0, source.mainScroll);
             detail.current.querySelector(".task-activity")?.scrollTo(0, source.activityScroll);
             detail.current.querySelector<HTMLButtonElement>(".subboard-link")?.focus({ preventScroll: true });
-          });
+          };
         }
       }
     }
