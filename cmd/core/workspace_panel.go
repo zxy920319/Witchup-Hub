@@ -96,6 +96,13 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				return
 			}
 			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.title),'[]') FROM (SELECT d.id,d.kind,v.title,d.published,d.archived FROM documents d JOIN document_revisions v ON (v.workspace_id,v.project_id,v.document_id,v.revision)=(d.workspace_id,d.project_id,d.id,d.published) WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.kind='spec' AND NOT d.archived)t`, ws, id).Scan(&result)
+		} else if strings.HasPrefix(path, "/timeline/") {
+			id, parse := uuid.Parse(strings.TrimPrefix(path, "/timeline/"))
+			if parse != nil {
+				w.WriteHeader(400)
+				return
+			}
+			err = pool.QueryRow(ctx, projectTimeline, ws, id).Scan(&result)
 		} else if strings.HasPrefix(path, "/activity/") {
 			id, parse := uuid.Parse(strings.TrimPrefix(path, "/activity/"))
 			if parse != nil {

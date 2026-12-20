@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { ProjectTimeline } from "./project-timeline";
 import {TaskMemory,MemoryDialog} from "./memory";
 import { TaskLink } from "./task-link";
 import { Modal } from "./modal";
@@ -143,6 +144,7 @@ export function OwnerBoard({
   const [synced, sync] = useState(0);
   const [draft, newDraft] = useState<Card | null>(null);
   const [memory,openMemory]=useState(false);
+  const [timeline, setTimeline] = useState(false);
   const [section, setSection]=useState("");
   const [panel, manage] = useState(initial.current.has("change"));
   const [outline, tree] = useState(initial.current.has("tree"));
@@ -1365,6 +1367,10 @@ export function OwnerBoard({
                   {t("Settings", "设置")}
                 </button>
                 <small>{t("Project", "项目")}</small>
+                <button disabled={!project || offline || busy || !!title}
+                  onClick={() => { toggle(false); setTimeline(true); }}>
+                  {t("Project activity", "项目动态")}
+                </button>
                 <button
                   disabled={offline || busy || !!title}
                   onClick={() => {
@@ -2060,6 +2066,10 @@ export function OwnerBoard({
         <strong>{projectName}</strong>
         {assistantOpen && <AssistantReview key={project} csrf={csrf} project={project} pairing={pairing}/>}
       </dialog>
+      {timeline && !offline && <ProjectTimeline key={project} project={project}
+        close={() => setTimeline(false)}
+        locate={id => { const card = byID.get(id); if (card) { setTimeline(false); show(card); } }}
+        label={id => byID.get(id)?.Title} />}
       <dialog closedby="any" ref={settings}
         className="settings-dialog"
         aria-labelledby="board-settings-title"
