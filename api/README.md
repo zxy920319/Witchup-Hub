@@ -185,6 +185,12 @@ then create only that approved action. The server must use
 `RecordOwnerDecision` only for authenticated owner decisions. Ordinary
 decisions cannot authorize a retrospective, even with the same author ID.
 
+Owner record commands accept optional AppliesTo on a candidate and TargetKind
+(Charter, Instructions, Skill, Spec, Memory, Project or Ticket) and TargetRef
+on approval. They are recorded as text in the immutable revision. Ticket
+references resolve only within this project. A deferred candidate can later
+be approved or rejected. The action references an existing project ticket.
+
 An approved follow-up creates an ordinary Todo ticket. Its action key makes
 identical retries safe. The ticket retains the approval link and its initial
 acceptance criteria through execution. Server adapters must persist the approved
