@@ -84,7 +84,7 @@ export function Install({ onPrompt }: { onPrompt?: () => void } = {}) {
           show(!open);
         }}
       >
-        {t("Install Witchup", "安装 Witchup")}
+        {t("Install WuMode Hub", "安装 WuMode Hub")}
       </button>
       {open && (
         <p className="steps" role="status">
@@ -94,8 +94,8 @@ export function Install({ onPrompt }: { onPrompt?: () => void } = {}) {
                 "用 Safari 打开，点分享 → 添加到主屏幕。如果看到“作为网页 App 打开”，请开启，再点添加。",
               )
             : t(
-                "Open the Chrome or Edge menu and choose Install Witchup or Add to Home screen. If missing, open this page in the full browser and check whether Witchup is already installed.",
-                "在 Chrome 或 Edge 菜单里选择“安装 Witchup”或“添加到主屏幕”。找不到时，请用系统浏览器打开，并检查是否已安装。",
+                "Open the Chrome or Edge menu and choose Install WuMode Hub or Add to Home screen. If missing, open this page in the full browser and check whether WuMode Hub is already installed.",
+                "在 Chrome 或 Edge 菜单里选择“安装 WuMode Hub”或“添加到主屏幕”。找不到时，请用系统浏览器打开，并检查是否已安装。",
               )}
         </p>
       )}
@@ -469,7 +469,7 @@ export function OwnerBoard({
   useEffect(() => {
     const old = document.title;
     document.title =
-      (projectName || t("Project board", "项目看板")) + " · Witchup";
+      (projectName || t("Project board", "项目看板")) + " · WuMode Hub";
     function key(e: KeyboardEvent) {
       if (e.key === "Escape") toggle(false);
       if (
@@ -1236,13 +1236,13 @@ export function OwnerBoard({
       }
     >
       <aside className="rail">
-        <div className="brand">{logo("rail")}witchup</div>
+        <div className="brand">{logo("rail")}WuMode Hub</div>
         <div className="rail-content">
           <div className="workspace">
             <span className="workspace-icon"><HubIcon name="Layers" /></span>
             <div>
               {t("Personal workspace", "个人工作区")}
-              <small>Witchup Hub</small>
+              <small>WuMode Hub</small>
             </div>
           </div>
           <nav>
@@ -1307,7 +1307,7 @@ export function OwnerBoard({
           {account}
         </nav>
         <div className="topbar">
-          <strong className="mobile-brand">{logo("mob")}Witchup</strong>
+          <strong className="mobile-brand">{logo("mob")}WuMode Hub</strong>
           <div className="crumb">
             <span>{t("Personal workspace", "个人工作区")} <HubIcon name="ChevronRight" /> <a href="#projects">{t("Projects","项目")}</a> <HubIcon name="ChevronRight" /></span>
             <select
@@ -1467,7 +1467,7 @@ export function OwnerBoard({
                     );
                     const a = document.createElement("a");
                     a.href = blob;
-                    a.download = "witchup-board.json";
+                    a.download = "wumode-board.json";
                     a.click();
                     setTimeout(() => URL.revokeObjectURL(blob), 1000);
                   }}

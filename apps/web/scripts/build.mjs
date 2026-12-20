@@ -20,4 +20,4 @@ await build({
   },
 });
 await import("./pwa.mjs");
-console.log("Built Witchup Hub PWA.");
+console.log("Built WuMode Hub PWA.");
