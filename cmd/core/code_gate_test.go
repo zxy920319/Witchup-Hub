@@ -171,7 +171,19 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	send("complete", token, req, 422)
 	req.Key = uuid.New()
 	plan(id)
+	req.Summary = "Production now required. Merge evidence retained. Agent to verify WebDAV return before release."
 	send("report", token, req, 200)
+	review := send("context", token, remote.Request{Ticket: id}, 200)
+	if review.LatestProgress != req.Summary || review.Snapshot == nil || *review.Snapshot != req.Snapshot {
+		t.Fatal("progress missing or changed requirements")
+	}
+	rr := httptest.NewRecorder()
+	h.board(rr, httptest.NewRequest("GET", boardPath+"/"+p.String()+"/"+id.String(), nil), actor)
+	var cards []boardCard
+	if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &cards) != nil || len(cards) != 1 || cards[0].Progress != review.LatestProgress {
+		t.Fatal("board and context disagree on delivery impact", rr.Code)
+	}
+	req.Summary = "Code delivery"
 	req.Key = uuid.New()
 	send("complete", token, req, 422)
 	original := http.DefaultTransport

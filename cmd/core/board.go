@@ -26,6 +26,11 @@ type boardProject struct {
 	ID                   uuid.UUID
 	Name                 string
 }
+// Display-only. A progress report must never change the requirements snapshot.
+const activeProgressSQL = `coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
+ WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
+ AND ex.state='active' ORDER BY pr.recorded_at DESC,pr.request_id DESC LIMIT 1),'')`
+
 type boardCard struct {
 	FileCount                                                       int
 	Cover                                                           json.RawMessage
@@ -396,9 +401,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  (w.session_id IS NULL OR w.state IN ('done','cancelled')) AND coalesce(r.record->'assignee'->>'kind','') IN ('agent','owner'),
  COALESCE((r.record->>'archived')::boolean,false) OR coalesce(ed.ticket->>'board_archive'='true',false),
  coalesce(r.record->'attention'->>'summary',''),coalesce((SELECT git->>'Result' FROM group_decisions WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND version=`+db.BoardResultVersion+`),res.payload->>'result_commit',done.record->'result'->>'result_commit',''),
- coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
- WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
- AND ex.state='active' ORDER BY pr.recorded_at DESC LIMIT 1),''),
+ `+activeProgressSQL+`,
  w.row_version, `+db.BoardContentEditable+`, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),`+db.EffectiveRank+`,EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`)),coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false),
  coalesce(r.record->>'manual_acceptance'='true',false) OR EXISTS(SELECT FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json) ac WHERE ac->>'verification'='human' AND ac->>'required'='true'),coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general')='general' AND w.state NOT IN ('done','cancelled') AND NOT EXISTS(SELECT FROM board_links l WHERE l.parent_ticket_id=w.id),
  CASE WHEN $3::uuid IS NOT NULL THEN coalesce(

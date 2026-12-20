@@ -472,6 +472,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			out.Context, err = q.WithTicketIdeas(ctx, workspace, in.Project, target.ID, in.Offset, out.Context)
 		}
+		if err == nil && (current.State == "in_progress" || current.State == "blocked") {
+			err = s.store.Pool.QueryRow(ctx, "SELECT "+activeProgressSQL+`
+ FROM ticket_work w WHERE (w.workspace_id,w.project_id,w.id,w.row_version)=($1,$2,$3,$4)`,
+				workspace, in.Project, target.ID, current.RowVersion).Scan(&out.LatestProgress)
+			if errors.Is(err, pgx.ErrNoRows) {
+				w.WriteHeader(409)
+				return
+			}
+		}
 		if err != nil {
 			w.WriteHeader(503)
 			return

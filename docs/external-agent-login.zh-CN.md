@@ -88,3 +88,9 @@ Owner 在当前对话明确授权强制关闭指定票时，具有 project:manag
 1. 发送 kind=force_close_preview、object_id、row_version、request_id。核对返回的 ticket_key 和 context.warnings。预览不改变状态。
 2. 在同一会话 15 分钟内发送 kind=force_close、相同 object_id、row_version、新 request_id。source 填 context.preview，summary 仅写必要授权内容，task 传入实际 ticket_key 和布尔值 owner_authorized=true。票号、版本、授权范围或风险变化后先重新核对。
 3. 强制关闭只改变指定票的状态，不级联、不终止外部进程、不补造验收。服务端验证权限和预览，聊天授权内容由 Agent 转述，服务端无法独立认证外部聊天原文。通过 context 回读状态，用 history 的 object_id 查询 chat_closures 和 parent_closures。送达未知时使用原请求和相同幂等键对账。
+
+## 方案变化与最新进度
+
+以用户原始目标检查方案是否正确、完整、必要并适合当前阶段。合并或部署前，比较当前要求与交付计划。保留旧证据，只重验受影响部分。核对新快照后按需 ack，更新适用的 Delivery 计划，用 report 记录差异、理由、决定、证据影响、负责方和下一步。确认已读不代表批准豁免。
+
+普通 context 响应的顶层可选字段 latest_progress 与看板当前进度共用最新一条活动执行汇报。它不参与快照摘要，不作为授权或验收依据。没有活动汇报或旧版本未返回此字段时，不推断已通过。上下文读取遇到并发版本冲突时重新读取。
