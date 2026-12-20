@@ -11,4 +11,4 @@ case "$IMAGE" in witchup:*) ;; *) exit 2 ;; esac
 test "$(docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "witchup.product"}} {{index .Config.Labels "witchup.purpose"}} {{index .Config.Labels "witchup.temporary"}} {{index .Config.Labels "witchup.run"}}' "$IMAGE")" = "$EXPECTED_ID $REVISION hub release true $RUN_ID"
 users=$(docker ps -aq --filter "ancestor=$EXPECTED_ID")
 test -z "$users" || { echo "Image still referenced" >&2; exit 1; }
-docker image rm "$IMAGE"
+docker image rm --no-prune "$IMAGE"

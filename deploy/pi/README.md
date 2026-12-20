@@ -1,12 +1,14 @@
 # Private ARM64 package (WU-057)
 
-From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=witchup:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. Record the commit and image ID. Transfer the saved image and matching PostgreSQL 17 Alpine ARM64 image over SSH. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, Hub PWA with board and calendar. The Owner login page links to the installable board at /app/#board and calendar at /app/#calendar. The legacy desktop app and preview credentials are excluded.
+From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=witchup:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. Record the commit and image ID. This default command only builds and smoke-tests. For authorized delivery include the transfer and verification command as described below. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, Hub PWA with board and calendar. The Owner login page links to the installable board at /app/#board and calendar at /app/#calendar. The legacy desktop app and preview credentials are excluded.
 
 ## Local image lifecycle
 
 Use a local Docker context and Buildx. The dedicated witchup-hub-builds builder uses periodic BuildKit garbage collection with a 4 GB target. It keeps shared Docker caches untouched. Use a unique witchup: tag. Save the build command, Git revision, image ID, tag and run ID with the delivery record. Stream the image with docker save over the existing SSH transfer to avoid a second copy.
 
-After transfer, activation and service verification, use the four assignments printed by the build on the developer machine followed by `sh deploy/pi/finish-image.sh`. Keep zero local historical release tags. The command checks the exact tag, ID, revision, run labels and container references. For interrupted builds review the prior runs listed at startup and finish only confirmed abandoned or verified runs. Never remove an active release on the Pi. Rebuild an older application from a clean checkout of its recorded commit using the matching build instructions. Restore database backups separately.
+For an authorized release run `IMAGE=witchup:$(git rev-parse --short HEAD) sh deploy/pi/build.sh ./your-delivery-command`. The command runs from the repository root with IMAGE, EXPECTED_ID, REVISION and RUN_ID exported. It must synchronously transfer the image, activate it and verify service health before returning. Without a command the build never deploys.
+
+The build automatically removes its local smoke container and release tag on success, failure and cancellation. The next build retries interrupted runs using local records in ~/.witchup/hub-builds, skipping live processes and referenced images. It never cleans up the Pi. No manual Docker removal or scheduled job is needed. Rebuild an older application from a clean checkout of its recorded commit using the matching build instructions. Restore database backups separately.
 
 ## Select optional integrations
 
