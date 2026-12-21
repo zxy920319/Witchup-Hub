@@ -6,10 +6,28 @@ import (
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
 )
+
+// Restrict query parameters to project index reads. Other owner routes
+// retain their existing query policy.
+func boardIndexQuery(r *http.Request) bool {
+	project, ok := strings.CutPrefix(r.URL.Path, boardPath+"/")
+	if !ok || len(project) != 36 || r.URL.RawQuery == "" {
+		return false
+	}
+	if _, err := uuid.Parse(project); err != nil {
+		return false
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(query["index"]) != 1 || query.Get("index") != "1" {
+		return false
+	}
+	return len(query) == 1 || len(query) == 2 && (len(query["q"]) == 1 || len(query["page"]) == 1)
+}
 
 // Keep hierarchy, filters and optimistic versions available even outside the
 // visible page. Never use an index entry as an editable ticket definition.

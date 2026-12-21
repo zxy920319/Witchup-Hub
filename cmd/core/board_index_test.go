@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"github.com/google/uuid"
 	db "github.com/zxy920319/witchup/internal/adapters/postgres"
@@ -121,5 +122,22 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 	s.board(rec, httptest.NewRequest("GET", boardPath+path+"?index=1&page="+strings.Repeat(hidden.String()+",", 10)+hidden.String(), nil), owner)
 	if rec.Code != 400 {
 		t.Fatal("oversize page", rec.Code)
+	}
+}
+
+func TestBoardIndexOwnerRoute(t *testing.T) {
+	server := ownerServer{host: "hub.test", origin: "https://hub.test"}
+	path := boardPath + "/" + uuid.NewString()
+	for suffix, want := range map[string]bool{"?index=1": true, "?index=1&q=word": true, "?page=" + uuid.NewString() + "&index=1": true, "?index=1&q=x&page=y": false, "?index=1&extra=x": false, "/delivery?index=1": false, "?index=1&index=1": false, "?q=x": false} {
+		req := httptest.NewRequest("GET", path+suffix, nil)
+		req.Host = server.host
+		req.TLS = &tls.ConnectionState{}
+		if server.trusted(req) != want {
+			t.Errorf("unexpected owner route decision %s", suffix)
+		}
+		req.Method = "POST"
+		if server.trusted(req) {
+			t.Error("board query allowed on write")
+		}
 	}
 }
