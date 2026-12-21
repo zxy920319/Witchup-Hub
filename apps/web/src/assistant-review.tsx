@@ -122,7 +122,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
          <p>{t("Allows review requests in this project. Sending a ticket to OpenAI requires a separate confirmation.","允许此设备接收本项目的审核请求。每次发送给 OpenAI 前会另行确认。")}</p>
          <button type="button" disabled={busy} onClick={()=>submit("pair",{deviceId:incoming,fingerprint})}>{t("Codes match, connect","短码一致，确认连接")}</button>
        </div> :
-       <p>{devices.some(d=>d.deviceId===incoming)?t("Already paired. Start Assistant to go online.","这台电脑已配对。启动 Assistant 即可上线。"):t("On the Windows PC, open Start → Witchup Assistant → Connect Hub. Compare the code in the browser to the code on the PC.","在要连接的电脑上打开「开始 → Witchup Assistant → 连接 Hub」，然后核对两边的短码。")}</p>}
+       <p>{devices.some(d=>d.deviceId===incoming)?t("Already paired. Start Assistant to go online.","这台电脑已配对。启动 Assistant 即可上线。"):t("Check Settings → Device connection in WuMode. Only legacy Witchup Assistant uses Start → Witchup Assistant → Connect Hub and code comparison.","使用 WuMode 时，请先在「设置 → 设备连接」检查这台电脑。这里只列出当前项目的助手设备。仅旧版 Witchup Assistant 使用「开始 → Witchup Assistant → 连接 Hub」核对短码。")}</p>}
      {current && <button type="button" disabled={busy} onClick={()=>{if(confirm(t("Revoke device?","撤销设备授权？")+" "+device))void submit("revoke",{deviceId:device})}}>{t("Revoke","撤权")}</button>}
    </>}
    {error && <p role="alert">{error}</p>}
