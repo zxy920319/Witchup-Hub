@@ -1296,7 +1296,18 @@ async function responsiveBoard(page, app) {
       i === 4 ? "Evidence submitted" : i === 6 ? "Waiting for connection" : "",
   }));
   rows[6].Parent = rows[4].ID;
-  await page.route(route, (r) => r.fulfill({ json: rows }));
+  await page.route(route, (r) => {
+    const params = new URL(r.request().url()).searchParams;
+    if (params.has("q")) {
+      const term = params.get("q").toLowerCase();
+      return r.fulfill({json:rows.filter(c => [c.Key,c.Title,c.Description]
+        .join(" ").toLowerCase().includes(term)).map(c => c.ID)});
+    }
+    if (params.has("page")) {
+      return r.fulfill({json:params.get("page").split(",").map(ID=>({ID,FileCount:0}))});
+    }
+    return r.fulfill({json:rows});
+  });
   await page.goto(app + "#board");
   await page.reload();
   await page.locator(".queue-row").first().waitFor();

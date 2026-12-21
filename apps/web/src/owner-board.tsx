@@ -871,8 +871,9 @@ export function OwnerBoard({
           : "level",
     },
   );
-  const results = useBoardSearch(project,query,synced,logout,offline);
-  const exact = cards.find((c) => c.Key === query.trim().toUpperCase() && results.ids?.has(c.ID));
+  // Exact ticket keys are already indexed, including unloaded history.
+  const exact = cards.find((c) => c.Key === query.trim().toUpperCase());
+  const results = useBoardSearch(project,exact ? "" : query,synced,logout,offline);
   const visible = exact ? [exact] : scoped.filter(
     (c) =>
       (!state || c.State === state) &&
