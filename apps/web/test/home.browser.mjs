@@ -136,12 +136,61 @@ try {
       }
       return r.fulfill({ json: visibleProjects });
     }
+    const params = new URL(req.url()).searchParams;
+    const projectRows = rows[projects.findIndex(p=>path==="/app/board/"+p.ID)] || [];
+    if(params.has("q")) return r.fulfill({json:projectRows.filter(c=>
+      [c.Key,c.Title,c.Description].join(" ").includes(params.get("q"))).map(c=>c.ID)});
+    if(params.has("page")) return r.fulfill({json:params.get("page").split(",").map(ID=>({ID,FileCount:0}))});
     return r.fulfill({
       json:
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
-  if (process.env.WITCHUP_WAZA_TEST === "1") {
+  if (process.env.WITCHUP_BOARD_LOADING_TEST === "1") {
+    const done = Array.from({length:25}, (_,i)=>({
+      ...rows[0][0], ID:crypto.randomUUID(), Key:"FIN-"+(101+i), Title:"Finish "+i,
+      CompletedAt:new Date(2026,0,i+1).toISOString(), State:"done",
+    }));
+    const pages = [];
+    const searches = [];
+    await page.route("**/app/board/"+projects[0].ID+"?*", r=>{
+      const params = new URL(r.request().url()).searchParams;
+      if(params.has("q")){
+        searches.push(params.get("q"));
+        return r.fulfill({json:[done[0].ID]});
+      }
+      if(params.has("page")){
+        const ids = params.get("page").split(",");
+        pages.push(ids);
+        return r.fulfill({json:ids.map(ID=>({ID,FileCount:2}))});
+      }
+      return r.fulfill({json:[...rows[0],...done.map((c,i)=>i<15?c:{...c,Preview:{ID:c.ID,FileCount:0}})]});
+    });
+    await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID);
+    const lane = page.locator('[data-lane="2"] .card-title');
+    await lane.first().waitFor({state:"attached"});
+    assert.equal(await lane.count(),10);
+    assert.equal(await lane.first().textContent(),"Finish 24");
+    await page.locator(".board-more").click();
+    await lane.nth(19).waitFor({state:"attached"});
+    const search=page.locator(".project-board .search input");
+    await search.fill("desc");
+    await search.fill("description-only");
+    await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
+    assert.equal(await lane.count(),1);
+    assert.deepEqual(searches,["description-only"]);
+    await search.fill("");
+    await lane.nth(19).waitFor({state:"attached"});
+    await page.locator(".board-more").click();
+    await lane.nth(24).waitFor({state:"attached"});
+    assert.equal(await page.locator(".board-more").count(),0);
+    assert.equal(pages[0].length,10);
+    assert.ok(pages.every(ids=>ids.length<=10));
+    assert.deepEqual(errors,[]);
+    console.log("Board pagination, search and restore passed");
+    await browser.close();
+    process.exit(0);
+  } else if (process.env.WITCHUP_WAZA_TEST === "1") {
     let rows = [], combos = [];
     await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied=text}}}));
     await page.route("**/app/board/waza", route => {

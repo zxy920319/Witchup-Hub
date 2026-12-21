@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type Card, url } from "./board-client";
+import { type Card, url, readBoard } from "./board-client";
 import { t } from "./pwa-language";
 
 type Label = { Name: string; Color: string; Description: string };
@@ -352,13 +352,15 @@ export function PropertiesPanel({
       for (const c of list) {
         const Tags = [...new Set(transform(c.Tags || []))];
         if (JSON.stringify(Tags) === JSON.stringify(c.Tags || [])) continue;
+        const [full]: Card[] = await readBoard("/"+project+"/"+c.ID,new AbortController().signal,()=>location.reload());
+        if (!full || full.ID !== c.ID || full.Version !== c.Version) throw Error("stale");
         await post("/edit", csrf, {
           ID: c.ID,
           Project: project,
           Request: crypto.randomUUID(),
           Version: c.Version,
           Title: c.Title,
-          Description: c.Description,
+          Description: full.Description,
           Priority: c.Priority,
           Tags,
         });

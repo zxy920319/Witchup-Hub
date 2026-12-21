@@ -1,0 +1,16 @@
+.board-skeleton {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 1rem;
+  padding: 1rem;
+}
+.board-skeleton span {
+  height: 7rem;
+  border-radius: .75rem;
+  background: linear-gradient(currentColor 0 0) 1rem 1rem / 62% .8rem no-repeat,
+              linear-gradient(currentColor 0 0) 1rem 3rem / 38% .6rem no-repeat,
+              color-mix(in srgb,currentColor 18%,transparent);
+  opacity: .14;
+}
+.project-board .board-more { width:100%; min-height:44px; margin-block:.5rem; }
+@media(max-width:640px){.board-skeleton{grid-template-columns:1fr}}

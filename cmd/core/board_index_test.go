@@ -1,0 +1,125 @@
+package main
+
+import (
+	"encoding/json"
+	"github.com/google/uuid"
+	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBoardIndexPostgres(t *testing.T) {
+	pool := migratedTestPool(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := db.New(pool)
+	ws, p, owner := uuid.New(), uuid.New(), uuid.New()
+	must(q.CreateWorkspace(ctx, ws))
+	_, err := q.CreateActor(ctx, db.CreateActorParams{WorkspaceID: ws, ID: owner, Role: "owner"})
+	must(err)
+	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: p, ProjectKey: "TEST", Name: "Hub", DefaultTicketType: "code"})
+	must(err)
+	s := ownerServer{store: db.Owners{Pool: pool, Workspace: ws}, app: &installedCalendar{project: p}}
+	read := func(path string) []byte {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.board(rec, httptest.NewRequest("GET", boardPath+path, nil), owner)
+		if rec.Code != 200 {
+			t.Fatal(rec.Code, path)
+		}
+		return rec.Body.Bytes()
+	}
+	path := "/" + p.String()
+	for _, n := range []int{10, 100} {
+		_, err = pool.Exec(ctx, `INSERT INTO ticket_work(workspace_id,project_id,id,state)
+ SELECT $1,$2,gen_random_uuid(),CASE WHEN i%10=0 THEN 'todo' ELSE 'done' END FROM generate_series(1,$3::int)i`, ws, p, n)
+		must(err)
+		_, err = pool.Exec(ctx, `INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title)
+ SELECT $1,$2,id,$3,'Example '||id::text FROM ticket_work WHERE project_id=$2 ON CONFLICT DO NOTHING`, ws, p, owner)
+		must(err)
+		_, err = pool.Exec(ctx, `INSERT INTO owner_board_moves(workspace_id,project_id,ticket_id,version,actor_id,previous_state,state,note,at)
+SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*interval '1 minute'
+ FROM ticket_work WHERE project_id=$2 AND state='done' ON CONFLICT DO NOTHING`, ws, p, owner)
+		must(err)
+		var entries []boardEntry
+		for _, suffix := range []string{"", "?index=1"} {
+			read(path + suffix)
+			start := time.Now()
+			var data []byte
+			for i := 0; i < 5; i++ {
+				data = read(path + suffix)
+			}
+			t.Logf("added=%d mode=%s bytes=%d mean=%v", n, suffix, len(data), time.Since(start)/5)
+			if suffix != "" {
+				must(json.Unmarshal(data, &entries))
+			}
+		}
+		if len(entries) < n {
+			t.Fatal(len(entries))
+		}
+		shown := 0
+		var oldest time.Time
+		for _, e := range entries {
+			if e.State != "done" {
+				if e.Preview == nil {
+					t.Fatal("missing active card")
+				}
+				continue
+			}
+			if e.CompletedAt == nil {
+				t.Fatal("missing completion")
+			}
+			if e.Preview != nil {
+				shown++
+				if oldest.IsZero() || e.CompletedAt.Before(oldest) {
+					oldest = *e.CompletedAt
+				}
+			}
+		}
+		if shown != min(10, len(entries)*9/10) {
+			t.Fatal(shown)
+		}
+		for _, e := range entries {
+			if e.Preview == nil && e.CompletedAt.After(oldest) {
+				t.Fatal("newer card omitted")
+			}
+		}
+		var ids []uuid.UUID
+		must(json.Unmarshal(read(path+"?index=1&q="+strings.ToLower(entries[0].Key)), &ids))
+		if len(ids) != 1 || ids[0] != entries[0].ID {
+			t.Fatal(ids)
+		}
+		var previews []cardPreview
+		must(json.Unmarshal(read(path+"?index=1&page="+ids[0].String()), &previews))
+		if len(previews) != 1 {
+			t.Fatal(previews)
+		}
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO legacy_imports VALUES($1,now(),repeat('0',64),'{}')`, ws)
+	must(err)
+	var hidden uuid.UUID
+	must(pool.QueryRow(ctx, `SELECT ticket_id FROM owner_board_moves WHERE project_id=$1 ORDER BY at LIMIT 1`, p).Scan(&hidden))
+	_, err = pool.Exec(ctx, `INSERT INTO legacy_records SELECT $1,'tickets',0,$2::uuid::text,x,encode(sha256(convert_to(x::text,'UTF8')),'hex') FROM (SELECT json_build_object('project_id',$3::uuid,'definition',json_build_object('description','Needle 100%')) x) src`, ws, hidden, p)
+	must(err)
+	var found []uuid.UUID
+	must(json.Unmarshal(read(path+"?index=1&q=needle%20100%25"), &found))
+	if len(found) != 1 || found[0] != hidden {
+		t.Fatal(found)
+	}
+	must(json.Unmarshal(read("/"+uuid.NewString()+"?index=1&q=needle"), &found))
+	if len(found) != 0 {
+		t.Fatal("cross-project match")
+	}
+	rec := httptest.NewRecorder()
+	s.board(rec, httptest.NewRequest("GET", boardPath+path+"?index=1&page="+strings.Repeat(hidden.String()+",", 10)+hidden.String(), nil), owner)
+	if rec.Code != 400 {
+		t.Fatal("oversize page", rec.Code)
+	}
+}

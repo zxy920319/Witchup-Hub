@@ -9,6 +9,8 @@ export type Project = {
   Name: string;
 };
 export type Card = {
+  CompletedAt?: string;
+  Preview?: {ID:string; FileCount:number; Cover?:import("./file-library").FileKey};
   FileCount?: number;
   Cover?: import("./file-library").FileKey;
   Type?: string;
