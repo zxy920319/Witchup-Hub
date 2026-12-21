@@ -161,7 +161,8 @@ func TestSkillInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rule := range []string{
-		"leave Goal empty", "Definition of Done", "explicit human acceptance",
+		"Goal is optional", "record the expected outcome", "specific contribution",
+		"leave Goal empty", "never blocks work", "Definition of Done", "explicit human acceptance",
 		"Example #138", "user-equivalent access", "HTTPS WebDAV", "goal.evidence",
 	} {
 		if !strings.Contains(string(guide), rule) {
