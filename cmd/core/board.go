@@ -352,6 +352,10 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		}
 		ticket = &id
 	}
+	if !detail && r.URL.Query().Has("index") {
+		s.boardIndex(w, r, project)
+		return
+	}
 	// Read state from Core, using the immutable archive for source metadata only.
 	rows, err := pool.Query(ctx, db.BoardView+` SELECT
  CASE WHEN $3::uuid IS NULL THEN ARRAY[]::text[] ELSE ARRAY(

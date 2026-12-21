@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import {useBoardSearch,useDonePage} from "./board-loading";
+import "./board-loading.css";
 import { ProjectTimeline } from "./project-timeline";
 import {TaskMemory,MemoryDialog} from "./memory";
 import { TaskLink } from "./task-link";
@@ -184,8 +186,10 @@ export function OwnerBoard({
     show(next);
     setEditing(true);
   }
+  const cache = useRef(new Map<string, Card[]>());
   const [cards, display] = useState<Card[]>([]);
   const [query, search] = useState("");
+  const beforeSearch = useRef<{stage:number;scroll:number;lanes:number[]} | null>(null);
   const [laterEdit, setLaterEdit] = useState("");
   const [activityOpen, setActivityOpen] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -203,6 +207,9 @@ export function OwnerBoard({
   const [updates, background] = useState(0);
   const props = useProperties(project,offline?"":csrf,updates);
   const [revision, reload] = useState(0);
+  useEffect(()=>{
+    cache.current.clear();
+  },[sessionID,csrf,revision,updates,offline]);
   const delivery = useDelivery(project, revision + updates, csrf);
   const pending = useRef<{
     ID: string;
@@ -250,13 +257,24 @@ export function OwnerBoard({
     const controller = new AbortController();
     const read = (path: string) =>
       readBoard(path, controller.signal, logout);
-    if (!synced || (requested && requested !== project)) wait(true);
+    const candidate = requested || project;
+    const cacheKey = sessionID + "/" + candidate;
+    const cached = cache.current.get(cacheKey);
+    if (!synced || (requested && requested !== project)) {
+      if (cached) display(cached);
+      wait(!cached);
+    }
     (async () => {
-      const rows: Project[] = await read("");
+      const load = (id:string) => read("/"+id+"?index=1");
+      // Settle speculative reads even if a project has just been archived.
+      const [rows, first]: [Project[], {items?:Card[];error?:Error}] = await Promise.all([
+        read(""), candidate ? load(candidate).then(items=>({items}),error=>({error})) : Promise.resolve({}),
+      ]);
       if (controller.signal.aborted) return;
       const previous = requested || project;
       const missing = !!previous && !rows.some((p) => p.ID === previous);
       if (missing) {
+        cache.current.delete(cacheKey);
         display([]);
         list(rows);
         reset();
@@ -285,7 +303,8 @@ export function OwnerBoard({
           return;
         }
       }
-      const items: Card[] = id ? await read("/" + id) : [];
+      if (id === candidate && first.error) throw first.error;
+      const items: Card[] = !id ? [] : id === candidate && first.items ? first.items : await load(id);
       if (controller.signal.aborted) return;
       if (id && hydrated.current !== id) {
         const saved =
@@ -304,13 +323,19 @@ export function OwnerBoard({
       }
       readWarn("");
       list(rows);
+      const key = sessionID + "/" + id;
+      cache.current.delete(key);
+      cache.current.set(key,items);
+      if (cache.current.size>5) cache.current.delete(cache.current.keys().next().value!);
       display(items);
       sync(Date.now());
       select(id);
     })()
       .catch((e) => {
-        if (!controller.signal.aborted)
-          readWarn(
+        if (controller.signal.aborted) return;
+        cache.current.clear();
+        if (e.message==="403" || e.message==="401") display([]);
+        readWarn(
             e.message === "401"
               ? t(
                   "Session expired. Copy your draft before signing in again.",
@@ -328,7 +353,7 @@ export function OwnerBoard({
         if (!controller.signal.aborted) wait(false);
       });
     return () => controller.abort();
-  }, [requested, offline, revision, updates, csrf]);
+  }, [requested, offline, revision, updates, csrf, sessionID]);
   function abandon() {
     if (
       !window.confirm(
@@ -387,6 +412,7 @@ export function OwnerBoard({
         const saved = rows.find((c) => c.ID === data.ID && c.Title === data.Title);
         if (!saved) return false;
         display(rows);
+        reload(v=>v+1);
         pending.current = null;
         uncertain(false);
         edit("");
@@ -506,6 +532,7 @@ export function OwnerBoard({
     };
   }, [projectName]);
   function reset() {
+    beforeSearch.current = null;
     setCapturing(false);
     setState("");
     tree(false);
@@ -548,7 +575,10 @@ export function OwnerBoard({
     const card = byID.get(id);
     return card ? card.Key + " · " + card.Title : id;
   }
-  const current = draft || byID.get(focus);
+  const [record, setRecord] = useState<Card | null>(null);
+  const indexed = byID.get(focus);
+  const loaded = record && record.ID === focus && record.Version === indexed?.Version ? record : null;
+  const current = draft || loaded || indexed;
   const trail:Card[]=[];
   const seen=new Set<string>();
   for(let node=byID.get(scope);node&&!seen.has(node.ID);node=byID.get(node.Parent||"")){
@@ -557,7 +587,8 @@ export function OwnerBoard({
   }
   function switchProject(id:string){
     reset();
-    display([]);
+    display(cache.current.get(sessionID+"/"+id) ?? []);
+    wait(!cache.current.has(sessionID+"/"+id));
     notify("");
     select(id);
     choose(id);
@@ -619,12 +650,12 @@ export function OwnerBoard({
   useLive("board projects", () => background(v => v + 1),
     !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline);
 
-  const [record, setRecord] = useState<Card | null>(null);
+
   const [ideaPage, setIdeaPage] = useState({ticket:"",offset:0});
   const ideaOffset = ideaPage.ticket === focus ? ideaPage.offset : 0;
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (draft || !focus || !project || offline) return;
+    if (draft || !focus || !project || offline) { setRecord(null); return; }
     const controller = new AbortController();
     setFailed(false);
     setRecord(old => old?.ID === focus ? old : null);
@@ -642,7 +673,7 @@ export function OwnerBoard({
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, [project, focus, offline, revision, updates, ideaOffset]);
+  }, [project, focus, offline, revision, updates, ideaOffset, indexed?.Version]);
   useEffect(() => {
     if (!title) return;
     const guard = (e: BeforeUnloadEvent) => {
@@ -840,17 +871,16 @@ export function OwnerBoard({
           : "level",
     },
   );
+  // Exact ticket keys are already indexed, including unloaded history.
   const exact = cards.find((c) => c.Key === query.trim().toUpperCase());
+  const results = useBoardSearch(project,exact ? "" : query,synced,logout,offline);
   const visible = exact ? [exact] : scoped.filter(
     (c) =>
       (!state || c.State === state) &&
       (!owner || name(c) === owner) &&
       props.accepts(c) && (!tag || c.Tags?.includes(tag)) &&
       (!priority || priority === c.Priority) &&
-      [c.Key, c.Title, c.Description]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+      (!query.trim() || !!results.ids?.has(c.ID)),
   );
   if(props.field) visible.sort(props.compare);
   const filterCount = [
@@ -1087,6 +1117,18 @@ export function OwnerBoard({
   const lanes = columns.map((group) =>
     visible.filter((c) => group.includes(c.State)),
   );
+  const donePage = useDonePage(project,scope,lanes[2],!!query.trim() || !!props.field, synced,logout,offline);
+  useLayoutEffect(()=>{
+    const saved = beforeSearch.current;
+    if (query.trim() || !saved) return;
+    beforeSearch.current = null;
+    setStage(saved.stage);
+    const frame = requestAnimationFrame(()=>{
+      document.querySelectorAll(".project-board .column .cards").forEach((el,i)=>el.scrollTop=saved.lanes[i] || 0);
+      window.scrollTo(0,saved.scroll);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[query]);
   function filter(
     label: string,
     values: string[],
@@ -1112,7 +1154,7 @@ export function OwnerBoard({
     if (!query.trim() && !owner && !priority && !tag && !state) return;
     const first = lanes.findIndex((lane) => lane.length > 0);
     if (first >= 0 && stage<3 && !lanes[stage].length) setStage(first);
-  }, [query, owner, priority, tag, scope, all, history, state]);
+  }, [query, results.ids, owner, priority, tag, scope, all, history, state]);
   const ready = !offline && !loading && !!project && !readError;
   const reviews=useReviews(project,projects,cards,scope,csrf,ready,panel,show);
   const reviewLink=<a href="#board?reviews=1" onClick={e=>{e.preventDefault();reviews.browse()}}><HubIcon name="AlignLeft"/>{reviews.title}</a>;
@@ -1567,8 +1609,12 @@ export function OwnerBoard({
             </p>
           )}
           {loading && !offline && (
-            <p role="status">{t("Loading…", "加载中…")}</p>
+            <div className="board-skeleton" role="status" aria-label={t("Loading…","加载中…")}>
+              <span/><span/><span/>
+            </div>
           )}
+          {results.pending && <p role="status">{t("Searching…","搜索中…")}</p>}
+          {(results.failed || donePage.failed) && <button onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button>}
           {notice && <p role="status">{notice}</p>}
           {readError && <p role="alert">{readError}</p>}
           {!project && !loading && !readError && (
@@ -1698,7 +1744,13 @@ export function OwnerBoard({
                         aria-label={t("Search tickets", "搜索票据")}
                         placeholder={t("Find a task…", "搜索任务…")}
                         value={query}
-                        onChange={(e) => search(e.target.value)}
+                        onChange={(e) => {
+                          if (!query.trim() && e.target.value.trim()) {
+                            beforeSearch.current = {stage,scroll:window.scrollY,
+                              lanes:Array.from(document.querySelectorAll(".project-board .column .cards"),el=>el.scrollTop)};
+                          }
+                          search(e.target.value);
+                        }}
                       />
                       <kbd>/</kbd>
                     </label>
@@ -1907,7 +1959,9 @@ export function OwnerBoard({
                       )}
                       <div className="cards">
                         {ready &&
-                          lane.map((c, index) => (
+                          (i===2 ? donePage.cards : lane).map((entry, index) => {
+                            const c = {...entry,...entry.Preview};
+                            return (
                             <button
                               className="card"
                               draggable={movable}
@@ -1949,7 +2003,7 @@ export function OwnerBoard({
                                   return;
                                 }
                                 const step = e.key === "ArrowUp" ? -1 : 1;
-                                const target = lane[index + step];
+                                const target = (i===2 ? donePage.cards : lane)[index + step];
                                 if (target)
                                   requestMove(
                                     c,
@@ -2050,8 +2104,13 @@ export function OwnerBoard({
                               {!!c.FileCount && <small>{t("Attachments","附件")} · {c.FileCount}</small>}
                               {meta(c)}
                             </button>
-                          ))}
-                        {ready && !lane.length && (
+                          );})}
+                        {ready && i===2 && donePage.more && (
+                          <button type="button" className="board-more" onClick={donePage.next}>
+                            ··· {t("Load more","加载更多")} · {donePage.cards.length} / {lane.length}
+                          </button>
+                        )}
+                        {ready && !lane.length && !results.pending && (
                           <p className="empty">
                             {filterCount
                               ? t("No matching tasks", "没有符合条件的任务")
@@ -2220,7 +2279,7 @@ export function OwnerBoard({
           <div className="task-tools">
 
             {(current.Editable || current.Restorable) && (
-              <button type="button" className="edit-open" disabled={!ready}
+              <button type="button" className="edit-open" disabled={!ready || !loaded}
                 aria-label={t("Edit task", "编辑任务")} onClick={() => setEditing(true)}>
                 <HubIcon name="Pencil" /><span>{t("Edit task", "编辑任务")}</span>
               </button>

@@ -836,3 +836,22 @@ requirements. The 512 KiB snapshot budget still applies to metadata.
 | 100 | 10402 → 602 | 8820 / 0 | 4862.6 → 625.9 | 4656.0 → 580.2 | 48.2 → 52.3 | 25.85 |
 
 锁查询往返包含网络与执行时间。独立竞争测试持有系列锁至 pg_locks 显示至少 25 ms 等待，释放后校验读取成功。线上负载与锁竞争未测。
+
+### Project board loading
+
+Owner GET `/app/board/{project}?index=1` returns the ordered project index.
+Keep IDs, keys, titles, parent links, tags, assignment, status, version and rank
+for filters, aggregate counts and optimistic moves. A nested Preview is supplied
+for active cards and up to ten recent non-archived root completions. Completion
+events sort newest first, with board order as tie breaker and undated legacy
+records last. Use `&page=id,id` for up to ten additional preview IDs in the
+current filtered order. Index size still grows with project size.
+`&q=term` returns matching IDs across keys, titles and descriptions using
+literal case-insensitive substring matching. Apply the same hierarchy and
+archive visibility rules to matches. Never submit the index as a full edit.
+Read the existing ticket endpoint and check its version first. The legacy
+GET without index is unchanged. No migration is required.
+
+Run `TestBoardIndexPostgres` with a disposable WITCHUP_TEST_POSTGRES database.
+Set WITCHUP_BOARD_LOADING_TEST=1 for the web test:home browser fixture after
+building the web app.

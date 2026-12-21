@@ -140,7 +140,7 @@ func single(r *http.Request, name, want string) bool {
 }
 
 func (s *ownerServer) trusted(r *http.Request) bool {
-	allowQuery := r.Method == "GET" && (strings.HasPrefix(r.URL.Path, memoryPrefix+"documents/") || strings.HasPrefix(r.URL.Path, memoryPrefix+"chunks/"))
+	allowQuery := r.Method == "GET" && (boardIndexQuery(r) || strings.HasPrefix(r.URL.Path, memoryPrefix+"documents/") || strings.HasPrefix(r.URL.Path, memoryPrefix+"chunks/"))
 	if r.Host != s.host || r.URL.IsAbs() || (r.URL.RawQuery != "" && !allowQuery) {
 		return false
 	}
