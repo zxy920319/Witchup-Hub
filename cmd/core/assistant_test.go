@@ -29,7 +29,11 @@ func TestAssistant(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pool, err := pgxpool.New(ctx, "postgres://postgres@wa-m2-pg/postgres?sslmode=disable")
+	dsn := "postgres://postgres@wa-m2-pg/postgres?sslmode=disable"
+	if addr := os.Getenv("WI_DISPOSABLE_PORT"); addr != "" {
+		dsn = "postgres://postgres@127.0.0.1:" + addr + "/postgres?sslmode=disable"
+	}
+	pool, err := pgxpool.New(ctx, dsn)
 	must(err)
 	defer pool.Close()
 	conn := stdlib.OpenDBFromPool(pool)
@@ -275,5 +279,43 @@ func TestAssistant(t *testing.T) {
 	if strings.TrimSpace(call("owner:presence", 200)) != "[]" {
 		t.Fatal("revoked device visible")
 	}
+	call("reconcile", 403)
+
+	// A new connection can opt into current and future projects. A revoked
+	// legacy connection never becomes a workspace grant.
+	input.RequestID = uuid.New()
+	input.Fingerprint = fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))
+	call("owner:pairWorkspace", 409)
+	d = uuid.New()
+	secret = fmt.Sprintf("%x", sha256.Sum256(d[:]))
+	input = assistantInput{ProjectID: p, DeviceID: d, RequestID: uuid.New(), Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))}
+	call("owner:pairWorkspace", 200)
+	input.InstanceID = uuid.New()
+	input.RequestID = uuid.New()
+	if !strings.Contains(call("projects", 200), p.String()) {
+		t.Fatal("root missing")
+	}
+	child := uuid.New()
+	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: child, ProjectKey: "NEXT", Name: "Next", DefaultTicketType: "general"})
+	must(err)
+	if !strings.Contains(call("projects", 200), child.String()) {
+		t.Fatal("future project missing")
+	}
+	input.ProjectID = child
+	original := secret
+	secret = strings.Repeat("0", 64)
+	call("reconcile", 403)
+	secret = original
+	call("reconcile", 200)
+	input.RequestID = uuid.New()
+	call("owner:revoke", 200)
+	call("reconcile", 403)
+	input.ProjectID = p
+	if strings.Contains(call("projects", 200), child.String()) {
+		t.Fatal("revocation lost")
+	}
+	input.RequestID = uuid.New()
+	call("owner:disconnect", 200)
+	call("projects", 403)
 	call("reconcile", 403)
 }

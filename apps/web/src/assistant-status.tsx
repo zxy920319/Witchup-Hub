@@ -34,7 +34,7 @@ export function AssistantStatus({csrf,project,manage}:{csrf?:string;project?:str
  const selected=scope?.find(r=>sessionStorage.getItem("assistant-device:"+r.project)===r.device);
  const online=project&&selected?selected.online:scope?.some(r=>r.online);
  const ready=project&&selected?selected.online&&selected.model:scope?.some(r=>r.online&&r.model);
- const label=!scope?t("Unknown","状态未知"):!scope.length?t("No Assistant linked","未连接助手"):!online?t("Offline","离线"):!ready?t("Model not ready","模型未就绪"):project&&!selected?t("Online · select","在线 · 未选择"):t("Connected","已连接");
+ const label=!scope?t("Unknown","状态未知"):!scope.length?t("No Assistant linked","未连接助手"):!online?t("Offline","离线"):!ready?t("Model not ready","模型未就绪"):project&&!selected&&scope.length>1?t("Online · select","在线 · 未选择"):t("Connected","已连接");
  return <>
    <button type="button" className="wa-presence" data-state={ready?"ready":online?"waiting":"off"} title={scope?.length===0?t("No Assistant linked in this view. Check the device connection in WuMode settings.","当前范围没有已连接的助手。请在 WuMode 设置中检查设备连接。"):"Assistant · "+label} aria-label={"Assistant · "+label} onClick={()=>{
      if(manage){manage();return}

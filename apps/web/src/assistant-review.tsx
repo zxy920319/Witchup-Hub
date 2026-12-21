@@ -2,24 +2,25 @@ import {useLive} from "./live";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { t } from "./pwa-language";
 
-type Device = {development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+type Device = {workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
 type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
 
 export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;project:string;ticket?:string;pairing?:string}){
- const [incoming,fingerprint]=(pairing||"").split(".");
+ const [incoming,fingerprint,mode]=(pairing||"").split(".");
  const [code,setCode]=useState("");
  useEffect(()=>{
    if(!/^[a-f0-9-]{36}$/.test(incoming)||!/^[a-f0-9]{64}$/.test(fingerprint))return;
-   const bytes=new TextEncoder().encode([location.origin,project,incoming,fingerprint].join("|"));
+   const bytes=new TextEncoder().encode([location.origin,project,incoming,fingerprint,...(mode==="workspace"?["workspace"]:[])].join("|"));
    void crypto.subtle.digest("SHA-256",bytes).then(hash=>{
      const text=Array.from(new Uint8Array(hash).slice(0,6),n=>n.toString(16).padStart(2,"0")).join("").toUpperCase();
      setCode(text.match(/.{4}/g)!.join(" "));
    });
- },[incoming,fingerprint,project]);
+ },[incoming,fingerprint,project,mode]);
  const key="assistant-device:"+project;
- const [device,select]=useState(()=>sessionStorage.getItem(key)||"");
+ const [choice,select]=useState({key,id:sessionStorage.getItem(key)||""});
+ const preferred=choice.key===key?choice.id:sessionStorage.getItem(key)||"";
  const [devices,setDevices]=useState<Device[]>([]);
  const [entries,setEntries]=useState<Entry[]>([]);
  const [dispatch,setDispatch]=useState<{id:string;device:string;state:string;tests:string;execution?:string}|null>(null);
@@ -58,15 +59,16 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
    return ()=>clearInterval(timer);
  },[dispatch?.state,busy,refresh]);
  useLive("assistant board",()=>void refresh(),busy);
+ const device=preferred || (devices.length===1 ? devices[0].deviceId : "");
  const current=devices.find(d=>d.deviceId===device);
- function choose(id:string){select(id);sessionStorage.setItem(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
+ function choose(id:string){select({key,id});sessionStorage.setItem(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
  async function submit(action:string,body:object){
    if(busy)return;
    setBusy(true);setError("");
    try{
      await api(action,{requestId:crypto.randomUUID(),...body});
-     if(action==="revoke")choose("");
-     if(action==="pair")choose((body as {deviceId:string}).deviceId);
+     if(action==="revoke"||action==="disconnect")choose("");
+     if(action==="pair"||action==="pairWorkspace")choose((body as {deviceId:string}).deviceId);
    }catch(err){
      const errors:Record<string,string>={
        offline:t("Device offline or permission revoked.","设备已离线、租约变化或授权已撤销。"),
@@ -119,11 +121,14 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
          <strong>{t("Connect this PC","连接这台电脑")}</strong>
          <p>{t("Only continue if you opened Assistant on this PC and the codes match.","请确认是你刚刚在这台电脑发起了配对，且两边的短码一致。")}</p>
          <output>{code}</output>
-         <p>{t("Allows review requests in this project. Sending a ticket to OpenAI requires a separate confirmation.","允许此设备接收本项目的审核请求。每次发送给 OpenAI 前会另行确认。")}</p>
-         <button type="button" disabled={busy} onClick={()=>submit("pair",{deviceId:incoming,fingerprint})}>{t("Codes match, connect","短码一致，确认连接")}</button>
+         {mode==="workspace" ? <>
+          <p>{t("Receive review requests for all current and future projects until you disconnect. This does not grant file access.","这台电脑将接收现有和未来所有项目的审核任务，直到你断开连接。不会开放本机文件。")}</p>
+          <button type="button" disabled={busy} onClick={()=>submit("pairWorkspace",{deviceId:incoming,fingerprint})}>{t("Connect this computer","连接这台电脑")}</button>
+         </> : <><p>{t("Allows review requests in this project. Sending a ticket to OpenAI requires a separate confirmation.","允许此设备接收本项目的审核请求。每次发送给 OpenAI 前会另行确认。")}</p>
+         <button type="button" disabled={busy} onClick={()=>submit("pair",{deviceId:incoming,fingerprint})}>{t("Codes match, connect","短码一致，确认连接")}</button></>}
        </div> :
        <p>{devices.some(d=>d.deviceId===incoming)?t("Already paired. Start Assistant to go online.","这台电脑已配对。启动 Assistant 即可上线。"):t("Check Settings → Device connection in WuMode. Only legacy Witchup Assistant uses Start → Witchup Assistant → Connect Hub and code comparison.","使用 WuMode 时，请先在「设置 → 设备连接」检查这台电脑。这里只列出当前项目的助手设备。仅旧版 Witchup Assistant 使用「开始 → Witchup Assistant → 连接 Hub」核对短码。")}</p>}
-     {current && <button type="button" disabled={busy} onClick={()=>{if(confirm(t("Revoke device?","撤销设备授权？")+" "+device))void submit("revoke",{deviceId:device})}}>{t("Revoke","撤权")}</button>}
+     {current && <button type="button" disabled={busy} onClick={()=>{if(current.workspace){if(confirm(t("Disconnect this computer from all projects?","断开这台电脑与所有项目的连接？")))void submit("disconnect",{deviceId:device});return}if(confirm(t("Disconnect this device from this project?","断开这台设备与当前项目的连接？")+" "+device))void submit("revoke",{deviceId:device})}}>{t("Disconnect","断开连接")}</button>}
    </>}
    {error && <p role="alert">{error}</p>}
    {entries.map(e=><details key={e.reviewId}>
