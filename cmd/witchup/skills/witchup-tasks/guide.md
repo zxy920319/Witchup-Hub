@@ -38,10 +38,13 @@ pause affected decisions. Never substitute a cached copy. Retain local rules.
 
 ## Plan from the user's Goal
 
-Preserve the user's words and source (plain text or a user story). Keep agent
-proposals separate. For a referenced Goal, state this ticket's contribution.
-Without a Goal or reference, keep the short path: use existing requirements
-and AC, leave Goal empty and skip extra planning fields.
+Goal is optional. A user can capture a ticket with just a title. When creating,
+splitting or preparing a ticket, record the expected outcome in Goal when the
+request or agreed scope makes it clear. Preserve the user's words and source.
+For a child, describe its specific contribution to the parent goal. Reuse a
+valid goal reference where appropriate. Keep the solution, steps, AC and
+Definition of Done in the agent's plan. If the outcome is unclear, leave Goal empty.
+Never invent requirements or overwrite an existing goal.
 
 Reuse the description and Plan where needed. A single sentence can suffice.
 Define scope and exclusions, the simplest viable solution and observable AC.
@@ -184,7 +187,10 @@ result and contribution. Read context again to verify completion. Keep local
 desktop tickets in their original system until the owner migrates them.
 
 At start and before completion inspect ticket.definition.goal and goal_reference.
-An empty goal without a reference needs no extra work. Never fill it automatically.
+If both are absent at start, consider the request once. An empty Goal alone
+never blocks work. If the outcome is clear and you can edit the plan, record
+it and refresh context before proceeding. Otherwise use the existing AC.
+If neither a goal nor a reference applies, skip the goal-specific evidence.
 For an explicit reference find the ancestor by ticket_id and verify applicability
 and task_version. Reconcile a stale reference before claiming success. Compare
 the actual user outcome against the current goal, including the contribution to
