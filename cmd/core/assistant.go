@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"github.com/google/uuid"
@@ -33,6 +36,7 @@ type assistantInput struct {
 	Capabilities                                        []string
 }
 type assistantDevice struct {
+	Workspace   bool      `json:"workspace"`
 	Development bool      `json:"development"`
 	DeviceID    uuid.UUID `json:"deviceId"`
 	LeaseID     uuid.UUID `json:"leaseId"`
@@ -86,7 +90,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		return
 	}
 	if !native && op == "list" {
-		rows, e := tx.Query(ctx, "SELECT coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
+		rows, e := tx.Query(ctx, "SELECT workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
 		if e != nil {
 			w.WriteHeader(503)
 			return
@@ -123,9 +127,23 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 			return
 		}
 		hash := sha256.Sum256([]byte(secret))
-		var valid bool
-		if tx.QueryRow(ctx, "SELECT fingerprint=$4 AND revoked_at IS NULL FROM assistant_devices WHERE "+key+" FOR UPDATE", ws, p, d, hash[:]).Scan(&valid) != nil || !valid {
+		if !assistantAccess(ctx, tx, ws, p, d, hash, op == "reconcile", op == "projects") {
 			w.WriteHeader(403)
+			return
+		}
+		if op == "projects" {
+			var projects json.RawMessage
+			// Only the original connection can discover projects. A legacy
+			// device cannot opt itself in, even with a valid bearer.
+			if err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(p.id ORDER BY p.id),'[]')
+            FROM projects p JOIN assistant_devices a ON a.workspace_id=p.workspace_id
+            LEFT JOIN assistant_devices b ON b.workspace_id=p.workspace_id AND b.project_id=p.id AND b.device_id=a.device_id
+            WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.device_id=$3 AND a.workspace_root=$2
+            AND NOT p.archived AND (b.device_id IS NULL OR (b.workspace_root=$2 AND b.revoked_at IS NULL))`, ws, p, d).Scan(&projects); err != nil {
+				w.WriteHeader(503)
+				return
+			}
+			respond(projects)
 			return
 		}
 		if op == "reserve" || op == "progress" || op == "dispatchStatus" {
@@ -139,20 +157,34 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 	} else if op == "review" {
 		s.assistantReviews(w, r, tx, in, op)
 		return
-	} else if op == "pair" {
+	} else if op == "pair" || op == "pairWorkspace" {
 		fp, e := hex.DecodeString(in.Fingerprint)
 		if e != nil || len(fp) != 32 {
 			w.WriteHeader(400)
 			return
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO assistant_devices(workspace_id,project_id,device_id,fingerprint,approved_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", ws, p, d, fp, owner)
+		_, err = tx.Exec(ctx, "INSERT INTO assistant_devices(workspace_id,project_id,device_id,fingerprint,approved_by,workspace_root) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN $2::uuid END) ON CONFLICT DO NOTHING", ws, p, d, fp, owner, op == "pairWorkspace")
 		var ok bool
-		if err != nil || tx.QueryRow(ctx, "SELECT fingerprint=$4 AND revoked_at IS NULL FROM assistant_devices WHERE "+key+" FOR UPDATE", ws, p, d, fp).Scan(&ok) != nil || !ok {
+		if err != nil || tx.QueryRow(ctx, "SELECT fingerprint=$4 AND revoked_at IS NULL AND (workspace_root IS NOT NULL)=$5 FROM assistant_devices WHERE "+key+" FOR UPDATE", ws, p, d, fp, op == "pairWorkspace").Scan(&ok) != nil || !ok {
 			w.WriteHeader(409)
 			return
 		}
+	} else if op == "disconnect" {
+		var root uuid.UUID
+		if tx.QueryRow(ctx, "SELECT workspace_root FROM assistant_devices WHERE "+key, ws, p, d).Scan(&root) != nil {
+			w.WriteHeader(409)
+			return
+		}
+		if _, err = tx.Exec(ctx, "SELECT 1 FROM assistant_devices WHERE "+key+" FOR UPDATE", ws, root, d); err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		if _, err = tx.Exec(ctx, "UPDATE assistant_devices SET revoked_at=coalesce(revoked_at,clock_timestamp()),model='' WHERE workspace_id=$1 AND workspace_root=$2 AND device_id=$3", ws, root, d); err != nil {
+			w.WriteHeader(503)
+			return
+		}
 	} else if op == "revoke" {
-		if _, err = tx.Exec(ctx, "UPDATE assistant_devices SET revoked_at=coalesce(revoked_at,clock_timestamp()),model='' WHERE "+key, ws, p, d); err != nil {
+		if tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET revoked_at=coalesce(revoked_at,clock_timestamp()),model='' WHERE "+key+" AND workspace_root IS DISTINCT FROM project_id", ws, p, d); e != nil || tag.RowsAffected() != 1 {
 			w.WriteHeader(503)
 			return
 		}
@@ -229,4 +261,35 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		return
 	}
 	respond(out)
+}
+
+// Lock the root before a child so disconnect serializes with admission.
+func assistantAccess(ctx context.Context, tx pgx.Tx, ws, p, d uuid.UUID, hash [32]byte, create, discovery bool) bool {
+	var root, owner uuid.UUID
+	var fp []byte
+	err := tx.QueryRow(ctx, `SELECT project_id,approved_by,fingerprint FROM assistant_devices
+ WHERE workspace_id=$1 AND device_id=$2 AND project_id=workspace_root AND revoked_at IS NULL AND fingerprint=$3 FOR UPDATE`, ws, d, hash[:]).Scan(&root, &owner, &fp)
+	if err == pgx.ErrNoRows {
+		if discovery {
+			return false
+		}
+		return tx.QueryRow(ctx, `SELECT fingerprint FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND revoked_at IS NULL AND workspace_root IS NULL FOR UPDATE`, ws, p, d).Scan(&fp) == nil && subtle.ConstantTimeCompare(fp, hash[:]) == 1
+	}
+	if err != nil {
+		return false
+	}
+	if discovery {
+		return root == p
+	}
+	if create && root != p {
+		var nonce [32]byte
+		rand.Read(nonce[:])
+		if _, err = tx.Exec(ctx, `INSERT INTO assistant_devices(workspace_id,project_id,device_id,approved_by,fingerprint,workspace_root)
+    SELECT workspace_id,id,$3,$4,$5,$6 FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived ON CONFLICT DO NOTHING`, ws, p, d, owner, nonce[:], root); err != nil {
+			return false
+		}
+	}
+	var live bool
+	return tx.QueryRow(ctx, `SELECT NOT p.archived FROM assistant_devices a JOIN projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id
+ WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.device_id=$3 AND a.workspace_root=$4 AND a.revoked_at IS NULL FOR UPDATE OF a`, ws, p, d, root).Scan(&live) == nil && live
 }
