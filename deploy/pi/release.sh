@@ -22,14 +22,14 @@ case "${1:-}" in
     tmp=$(mktemp ./.env.candidate.XXXXXX)
     trap 'rm -f -- "$tmp"' EXIT
     sed "s|^IMAGE=.*|IMAGE=$IMAGE|" .env >"$tmp"
-    (unset IMAGE; docker compose --env-file "$tmp" config --images | grep -Fxq "$IMAGE")
+    (env -u IMAGE docker compose --env-file "$tmp" config --images | grep -Fxq "$IMAGE")
     printf 'previous=%s candidate=%s revision=%s\n' "$previous_id" "$EXPECTED_ID" "$REVISION"
     docker compose up -d --wait --no-deps --pull never core
     cid=$(docker compose ps -q core)
     [[ $(docker inspect --format '{{.Image}} {{.State.Health.Status}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.NetworkMode}}' "$cid") == "$EXPECTED_ID healthy true host" ]]
     docker exec "$cid" /core healthcheck
     mv -- "$tmp" .env
-    (unset IMAGE; docker compose config --images | grep -Fxq "$IMAGE")
+    (env -u IMAGE docker compose config --images | grep -Fxq "$IMAGE")
     printf 'healthy=%s revision=%s\n' "$cid" "$REVISION"
     ;;
   *) echo "Use inspect or activate" >&2; exit 2 ;;
