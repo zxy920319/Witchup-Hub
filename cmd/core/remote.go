@@ -96,7 +96,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
-		case "force_close_preview", "force_close":
+		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
 		case "delivery":
 			scope = authority.ExecutionReport
@@ -497,7 +497,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	if action == "manage" && (in.Kind == "task" || in.Kind == "discussion_task") {
 		cmd.Operation += "/task/" + in.Object.String()
 	}
-	if action == "manage" && (in.Kind == "force_close_preview" || in.Kind == "force_close") {
+	delegateWork := in.Kind == "continue_work_preview" || in.Kind == "continue_work"
+	chatMove := delegateWork || in.Kind == "force_close_preview" || in.Kind == "force_close"
+	if action == "manage" && chatMove {
 		cmd.Operation += "/" + in.Kind + "/" + in.Object.String()
 	}
 	var check deliveryCheck
@@ -511,13 +513,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return db.Reply{}, nil, err
 		}
 		if action == "manage" {
-			if in.Kind == "force_close_preview" || in.Kind == "force_close" {
-				extra := op
-				extra.Scope = authority.ExecutionComplete
-				if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), extra, id.Grant, in.Project, sid); err != nil {
-					return db.Reply{}, nil, err
+			if chatMove {
+				required := []authority.Scope{authority.ExecutionComplete}
+				if delegateWork {
+					required = []authority.Scope{authority.Claim, authority.ExecutionStart}
 				}
-				return q.ChatClose(ctx, cmd, in)
+				for _, scope := range required {
+					extra := op
+					extra.Scope = scope
+					if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), extra, id.Grant, in.Project, sid); err != nil {
+						return db.Reply{}, nil, err
+					}
+				}
+				return q.ChatMove(ctx, cmd, in)
 			}
 			if in.Kind == "set_labels" {
 				var catalog boardProperties

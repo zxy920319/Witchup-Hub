@@ -218,8 +218,8 @@ include result and evidence. Runtime needs the matching Delivery observation.
 Use waived only for a matching owner exemption. Never self-approve mixed or
 human checks. Keep plain evidence for ordinary AC.
 
-Two explicit status changes are available on supported Hubs. Read current history
-and context first. Neither operation verifies a PR, deployment or human acceptance.
+Three explicit status changes are available on supported Hubs. Read current history
+and context first. None of these operations verifies a PR, deployment or human acceptance.
 
 - For status-only parent closure send complete kind=close_parent,
   ticket_id, snapshot_id, row_version, request_id and a summary. Omit execution_id
@@ -230,6 +230,22 @@ and context first. Neither operation verifies a PR, deployment or human acceptan
   The server compares the Goal and mandatory criteria (excluding IDs) with
   the sibling's completion snapshot and evidence. Never infer a transfer
   from titles or change cancellations to done. Verify parent_closures in history.
+- When the owner explicitly asks to continue a specific done ticket or take
+  over manual In progress work (本人), use manage kind=continue_work_preview
+  with object_id, row_version and fresh request_id. Requires project:manage,
+  claim and execution:start. A normal claim can return 409 in both cases.
+  Check ticket_key and warnings. If context.ancestors is nonempty, show the
+  affected titles, IDs and versions and obtain explicit consent to return
+  those ancestors to In progress and make prior acceptance historical.
+  Otherwise reuse the explicit request. Never self-authorize.
+  Within 15 minutes in the same session send manage kind=continue_work with
+  the same object_id and row_version, new request_id, source=context.preview,
+  summary of the authorization and task={"ticket_key":"EXACT-KEY","owner_authorized":true}.
+  Reconcile uncertain delivery via history with object_id (chat_continuations)
+  and retry the identical request. Refresh a stale preview and review changes.
+  Read context, verify assigned_to_caller and in_progress, skip claim and
+  perform normal start with fresh workspace evidence. Verify the new execution.
+  Do not move to Todo, open a duplicate or take over live work with this action.
 - Only if the owner explicitly authorizes forced closure of this exact ticket in
   the current chat, use manage kind=force_close_preview with object_id, row_version
   and a fresh request_id. Requires project:manage and execution:complete. Check

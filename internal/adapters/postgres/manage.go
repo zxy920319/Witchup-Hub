@@ -33,6 +33,8 @@ func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (js
  FROM group_decisions g WHERE g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=$4 AND g.git IS NULL),
  'chat_closures',(SELECT coalesce(json_agg(json_build_object('session',cr.session_id,'actor',cr.actor_id,'at',cr.recorded_at,'decision',convert_from(cr.response,'UTF8')::json->'context')),'[]')
  FROM command_receipts cr WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND cr.operation='POST /remote/v1/manage/force_close/'||$4::uuid::text),
+ 'chat_continuations',(SELECT coalesce(json_agg(json_build_object('session',cr.session_id,'actor',cr.actor_id,'at',cr.recorded_at,'decision',convert_from(cr.response,'UTF8')::json->'context')),'[]')
+ FROM command_receipts cr WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND cr.operation='POST /remote/v1/manage/continue_work/'||$4::uuid::text),
  'reopen_confirmations',(SELECT coalesce(json_agg(json_build_object('session',cr.session_id,'actor',cr.actor_id,'at',cr.recorded_at,'decision',convert_from(cr.response,'UTF8')::json->'context')),'[]')
  FROM command_receipts cr WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND cr.session_id IS NOT NULL
  AND cr.operation='POST /remote/v1/manage/task/'||$4::uuid::text

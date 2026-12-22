@@ -316,7 +316,7 @@ func (q *Queries) recordOwnerMove(ctx context.Context, w, actor uuid.UUID, e Boa
 		return err
 	}
 	// The move and release share one version. A manual In progress card
-	// still requires an owner move to Todo before a new agent can claim it.
+	// blocks ordinary claims. Explicit chat delegation uses ChatMove.
 	_, err = q.db.Exec(ctx, `WITH move AS (
  SELECT id, $4 IN ('todo','in_progress') AND session_id IS NOT NULL AND completed_assignment(t) AS release_assignment
  FROM ticket_work t WHERE workspace_id=$1 AND project_id=$2 AND id=$3
