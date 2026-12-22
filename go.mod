@@ -10,6 +10,7 @@ require (
 
 require (
 	github.com/google/go-github/v93 v93.0.0
+	github.com/golang-jwt/jwt/v5 v5.3.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/pressly/goose/v3 v3.24.3

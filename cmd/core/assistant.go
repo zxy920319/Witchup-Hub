@@ -260,6 +260,12 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		w.WriteHeader(409)
 		return
 	}
+	if native && (op == "register" || op == "renew") {
+		if grant := monitorForDevice(ws, d, r.Host); grant != nil {
+			w.Header().Set("Cache-Control", "no-store")
+			out["hostMonitor"] = grant
+		}
+	}
 	respond(out)
 }
 
