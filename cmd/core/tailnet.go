@@ -90,6 +90,7 @@ func (s *ownerServer) serveTailnet(ctx context.Context, local net.Listener, pair
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	s.monitor = startMonitorGateway(ctx, s.host, t, cfg)
 	done := make(chan error, 2)
 	// The loopback socket is for Compose health checks only.
 	go func() { done <- serve(ctx, tls.NewListener(local, cfg), core.Handler(s.store.Pool)) }()

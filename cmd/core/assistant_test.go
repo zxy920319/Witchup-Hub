@@ -89,6 +89,8 @@ func TestAssistant(t *testing.T) {
 		}
 		return rec.Body.String()
 	}
+	configureTestMonitor(t)
+	t.Setenv("WITCHUP_MONITOR_ADDRESS", "mqtts://core.test:8883")
 	call("owner:pair", 200)
 	input = assistantInput{ProjectID: p, DeviceID: d, InstanceID: uuid.New(), RequestID: uuid.New(), Provider: "local", Version: 1}
 	call("reconcile", 200)
@@ -97,7 +99,16 @@ func TestAssistant(t *testing.T) {
 		LeaseID    uuid.UUID
 		Generation int64
 	}
-	must(json.Unmarshal([]byte(call("register", 200)), &lease))
+	registered := call("register", 200)
+	must(json.Unmarshal([]byte(registered), &lease))
+	if !strings.Contains(registered, "hostMonitor") || strings.Contains(call("owner:list", 200), "hostMonitor") {
+		t.Fatal("device grant scope")
+	}
+	var leaked bool
+	must(pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM assistant_events WHERE response::text LIKE '%hostMonitor%')").Scan(&leaked))
+	if leaked {
+		t.Fatal("grant in event log")
+	}
 	if lease.Generation != 1 || lease.LeaseID == uuid.Nil {
 		t.Fatal("missing lease")
 	}
@@ -113,7 +124,9 @@ func TestAssistant(t *testing.T) {
 	input.Model = "fixture"
 	input.Capabilities = []string{"ticket.review"}
 	input.RequestID = uuid.New()
-	call("renew", 200)
+	if !strings.Contains(call("renew", 200), "hostMonitor") {
+		t.Fatal("missing renewal grant")
+	}
 	if !strings.Contains(call("owner:list", 200), "\"available\":true") {
 		t.Fatal("ready")
 	}

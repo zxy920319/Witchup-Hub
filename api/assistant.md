@@ -6,3 +6,17 @@ Codex opt-in: select Assistant under Project tools or board settings to pair. Fo
 Windows opens #board?project=PROJECT&assistant=DEVICE.FINGERPRINT on the paired origin. These are public identifiers only. Both sides display the first 12 uppercase hex digits of SHA256(origin|project|device|fingerprint) in groups of four. No permission is granted until the owner compares the codes and confirms. Never share the dedicated bearer.
 Owner presence returns non-revoked devices of visible workspace projects. Navigation shows connection state, computed from the server lease independently of model readiness. An unavailable status request means unknown.
 Custom model clients use provider api and model API · origin · model. A matching confirmEndpoint is required on each review. The same field minimization applies as for Codex.
+
+## Optional host monitoring
+
+Native register and renew can return hostMonitor with address, topic, username and password. Provision the server once. Set WITCHUP_MONITOR_ADDRESS to an mqtts URL on the public Hub hostname, WITCHUP_MONITOR_TOPIC to a single non-retained host telemetry topic ending in /state, and WITCHUP_MONITOR_SIGNING_KEY to an access-restricted dedicated RSA private key file of at least 2048 bits. Leave unset to disable. Enable only if all paired workspace devices may read these aggregate metrics.
+
+The broker must enforce TLS and verify RS256 with the dedicated public key. Require issuer witchup-monitor, audience equal to the broker hostname, username equal to the username claim and expiry disconnect. Enforce an exact subscription-only JWT ACL and deny all other reads and writes. See [ACL format](https://docs.emqx.com/en/emqx/latest/access-control/authn/acl.html) and [expiry settings](https://docs.emqx.com/en/emqx/latest/access-control/authn/jwt.html). Restrict upstream publication separately. Verify rejection of publishes and other subscriptions before enabling. The existing private Smart Home broker needs a compatible gateway or broker configuration for this mode.
+
+A token is scoped to the workspace and device and expires within 150 seconds. The client discards access on loss of its 30-second registration or unbinding. Revoking a device stops renewal. An already issued token can remain valid until expiry. Never log response bodies or persist the grant in assistant_events. Clients on older Hubs retain local monitoring.
+
+### Local Messenger adapter
+
+A private deployment may instead mount a dedicated host-monitor.json under /run/messenger, readable only by Core. Set Topic to the exact state topic, Username and Password to a dedicated read-only broker account, and CA to the PEM trust anchor for the Messenger TLS listener on loopback port 8883. Keep this file and backups outside Git. Restart Core after rotating the credential or trust anchor. No second broker is needed.
+
+This mode binds port 9444 only to tailscale0, applies the same owner check and TLS certificate as the Hub and signs device grants with an ephemeral monitor-only key. Restarting invalidates those grants. Clients re-register or renew for a new grant. The adapter forwards only a single exact clean-session subscription, acknowledgements and pings. No publication or arbitrary upstream destination is allowed. Removing this optional config and restarting Core disables the adapter.

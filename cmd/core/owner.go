@@ -52,6 +52,7 @@ var dialogDismissJS []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	monitor          *monitorGateway
 	liveTabs         atomic.Int32
 	launches         launchStore
 	messengerRunning atomic.Bool
