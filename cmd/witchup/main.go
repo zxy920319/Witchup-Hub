@@ -416,6 +416,9 @@ func boundCommand(args []string, dir, native string, stdin io.Reader, stdout io.
 			if fresh.Version != in.Version || fresh.Snapshot == nil || *fresh.Snapshot != in.Snapshot {
 				return fmt.Errorf("%w: refreshed %s version %d; compare current requirements and assignment before retrying", err, fresh.State, fresh.Version)
 			}
+			if action == "claim" && (fresh.State == "done" || fresh.State == "in_progress" && !fresh.Assigned && fresh.Execution == nil) {
+				return fmt.Errorf("%w: check history and assignment. For completed or manually started owner work, use manage kind=continue_work_preview and continue_work only with explicit owner authorization", err)
+			}
 			if action == "complete" {
 				var req struct {
 					Ticket struct {

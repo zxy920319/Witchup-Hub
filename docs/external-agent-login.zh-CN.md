@@ -114,3 +114,11 @@ Owner 在当前对话明确授权强制关闭指定票时，具有 project:manag
 ```
 
 automated 使用约定的测试环境及版本，不填 product。runtime 还须与 Delivery 产品的环境、版本、已交付状态和验证证据匹配。仅已记录的适用豁免可以填 waived，不能冒充 passed。mixed 涉及本人确认，Agent 不得自批，交由本人决定。Owner 手动结束保持原有语义。服务器可核对绑定和记录一致性，不能从自述证明用户确实操作过。提交证据时只写可分享的结果或受控引用。
+
+## 授权 Agent 继续原票
+
+当用户明确要求继续某张已完成的票，或接手手动移到「进行中」且显示「本人」的票时，普通 claim 仍可能返回 409。无需退回待办或另开票。使用具有 project:manage、claim 和 execution:start 的同一会话。
+
+1. 读取 context，向 manage 发送 kind=continue_work_preview、object_id、row_version 和新 request_id。核对 context.ticket_key、previous_state 和 warnings。若 context.ancestors 有内容，一次列出所有受影响祖先的标题、ID 和版本，说明它们会回到进行中，原验收保留为历史，取得明确确认。无额外影响时沿用用户对本票的明确授权。
+2. 15 分钟内向 manage 发送 kind=continue_work、同一 object_id 和 row_version、新 request_id、source=context.preview、summary 授权摘要及 task={"ticket_key":"实际票号","owner_authorized":true}。这是 Agent 转述的授权，禁止自批。版本或风险变化后刷新预览并核对差异。存在活跃执行或未结束的归属时禁止抢占。
+3. 成功后原票已在进行中且已认领。回读 context 核对 assigned_to_caller，再用最新快照和工作区报告执行 start 并核对新 execution。原完成证据保留。送达不明时按 object_id 查询 history 的 context.chat_continuations，必要时使用原请求和原键重试。

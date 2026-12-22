@@ -380,6 +380,18 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		if count != 1 {
 			t.Fatal("expected one status-only decision")
 		}
+		preview.Kind, preview.Version, preview.Key = "continue_work_preview", current(grandchild).Version, uuid.New()
+		impact := send(t, "manage", token, preview, 200)
+		if bytes.Count(impact.Context, []byte(":reopen_ancestor:")) != 2 {
+			t.Fatal("missing affected parents")
+		}
+		grant.Kind, grant.Version, grant.Key, grant.Source = "continue_work", preview.Version, uuid.New(), preview.Key.String()
+		grant.Summary = "Owner confirmed both affected ancestors"
+		send(t, "manage", token, grant, 200)
+		if current(parent).State != "in_progress" || current(child).State != "in_progress" {
+			t.Fatal("ancestors not reopened")
+		}
+
 	})
 	t.Run("consolidated_children", func(t *testing.T) {
 		token := a.Hub[p]
@@ -511,6 +523,72 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			proof[k] = old
 		}
 		send(t, "complete", a.Hub[p], in, 200)
+	})
+	t.Run("continue_work", func(t *testing.T) {
+		manager := connect(authority.ProjectManage)
+		token := manager.Hub[p]
+		for _, manual := range []bool{false, true} {
+			in := start(t, a, p)
+			read := remote.Request{Native: uuid.NewString(), Project: p, Ticket: in.Ticket}
+			req := remote.Request{Native: read.Native, Project: p, Object: in.Ticket, Kind: "continue_work_preview", Version: in.Version, Key: uuid.New()}
+			send(t, "manage", token, req, 409)
+			in.Evidence = map[string]string{"AC-1": "initial check"}
+			done := send(t, "complete", a.Hub[p], in, 200)
+			if manual {
+				// Reproduce a confirmed owner placement, including the immutable marker.
+				_, err := pool.Exec(ctx, `WITH moved AS (
+ UPDATE ticket_work SET state='in_progress',session_id=NULL,assignment_epoch=assignment_epoch+1,row_version=row_version+1
+ WHERE workspace_id=$1 AND project_id=$2 AND id=$3 RETURNING row_version)
+ INSERT INTO owner_board_moves(workspace_id,project_id,ticket_id,version,actor_id,previous_state,state,note)
+ SELECT $1,$2,$3,row_version,$4,'done','in_progress','manual' FROM moved`, w, p, in.Ticket, actor)
+				must(err)
+				done.Version++
+			}
+			current := send(t, "context", token, read, 200)
+			claim := read
+			claim.Snapshot, claim.Version, claim.Key = *current.Snapshot, current.Version, uuid.New()
+			send(t, "claim", token, claim, 409)
+			req.Version, req.Key = done.Version, uuid.New()
+			send(t, "manage", a.Hub[p], req, 403)
+			preview := send(t, "manage", token, req, 200)
+			req.Kind, req.Source, req.Key = "continue_work", req.Key.String(), uuid.New()
+			req.Summary = "Owner asked to continue this ticket"
+			send(t, "manage", token, req, 400)
+			req.Task, _ = json.Marshal(map[string]any{"owner_authorized": true, "ticket_key": preview.TicketKey})
+			req.Key = uuid.New()
+			other := req
+			other.Native = uuid.NewString()
+			send(t, "manage", token, other, 409)
+			for range 2 {
+				result := send(t, "manage", token, req, 200)
+				if !result.Assigned || result.State != "in_progress" {
+					t.Fatal("not delegated")
+				}
+			}
+			req.Key = uuid.New()
+			send(t, "manage", token, req, 409)
+			after := send(t, "context", token, read, 200)
+			if !after.Assigned || after.Execution != nil {
+				t.Fatal("expected assignment only")
+			}
+			read.Snapshot, read.Version, read.Key, read.Workspace = *after.Snapshot, after.Version, uuid.New(), json.RawMessage(`{"checkout":"isolated"}`)
+			run := send(t, "start", token, read, 200)
+			if run.Execution == nil || *run.Execution == in.Execution {
+				t.Fatal("missing fresh execution")
+			}
+			read.Execution, read.Version, read.Key = *run.Execution, run.Version, uuid.New()
+			read.Summary, read.Evidence = "Fixed", map[string]string{"AC-1": "verified again"}
+			send(t, "complete", token, read, 200)
+			var results int
+			must(pool.QueryRow(ctx, "SELECT count(*) FROM executions WHERE ticket_id=$1 AND state='completed'", in.Ticket).Scan(&results))
+			if results != 2 {
+				t.Fatal("expected both completed runs")
+			}
+			history := send(t, "history", token, remote.Request{Native: req.Native, Project: p, Object: req.Object}, 200)
+			if bytes.Count(history.Context, []byte(req.Summary)) != 1 {
+				t.Fatal("missing or duplicate authorization")
+			}
+		}
 	})
 	t.Run("verify_goal_before_completion", func(t *testing.T) {
 		for _, goal := range []string{"", "Family can read files", "Participants know the meeting time"} {
