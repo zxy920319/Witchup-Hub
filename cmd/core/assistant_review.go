@@ -135,13 +135,13 @@ func (s *ownerServer) assistantReviews(w http.ResponseWriter, r *http.Request, t
 			return
 		}
 		var dispatch json.RawMessage
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT jsonb_build_object('id',a.request_id,'device',a.device_id,'tests',a.tests,'execution',a.execution,'state',
- CASE WHEN a.state='claimed' AND (a.updated_at<clock_timestamp()-interval '60 seconds' OR d.lease_id IS DISTINCT FROM a.lease_id OR d.expires_at<=clock_timestamp() OR d.revoked_at IS NOT NULL) THEN 'unknown' WHEN a.phase<>'' THEN a.phase WHEN a.state='queued' AND (a.expires_at<=clock_timestamp() OR a.snapshot_id<>$4 OR a.ticket_version<>$5 OR NOT d.development OR d.revoked_at IS NOT NULL OR d.expires_at IS NULL OR d.expires_at<=clock_timestamp() OR d.lease_id IS DISTINCT FROM a.lease_id) THEN 'expired' ELSE a.state END)
- FROM assistant_dispatches a JOIN assistant_devices d USING(workspace_id,project_id,device_id) WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.ticket_id=$3 ORDER BY a.created_at DESC LIMIT 1),'null')`, ws, p, id, current.SnapshotID, current.RowVersion).Scan(&dispatch); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT jsonb_build_object('id',a.request_id,'device',a.device_id,'tests',a.tests,'execution',a.execution,'codexThread',a.codex_thread,'sequence',a.seq,'question',a.question,'state',
+ CASE WHEN $6='done' THEN 'done' WHEN a.phase IN ('needs_input','answered','waiting') AND (d.revoked_at IS NOT NULL OR a.snapshot_id<>$4) THEN 'unknown' WHEN a.phase IN ('needs_input','answered','waiting') THEN a.phase WHEN a.state='claimed' AND (a.updated_at<clock_timestamp()-interval '60 seconds' OR d.lease_id IS DISTINCT FROM a.lease_id OR d.expires_at<=clock_timestamp() OR d.revoked_at IS NOT NULL) THEN 'unknown' WHEN a.phase<>'' THEN a.phase WHEN a.state='queued' AND (a.expires_at<=clock_timestamp() OR a.snapshot_id<>$4 OR a.ticket_version<>$5 OR NOT d.development OR d.revoked_at IS NOT NULL OR d.expires_at IS NULL OR d.expires_at<=clock_timestamp() OR d.lease_id IS DISTINCT FROM a.lease_id) THEN 'expired' ELSE a.state END)
+ FROM assistant_dispatches a JOIN assistant_devices d USING(workspace_id,project_id,device_id) WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.ticket_id=$3 ORDER BY a.created_at DESC LIMIT 1),'null')`, ws, p, id, current.SnapshotID, current.RowVersion, current.State).Scan(&dispatch); err != nil {
 			w.WriteHeader(503)
 			return
 		}
-		finish(map[string]any{"version": current.SnapshotID, "reviews": rows, "ticketVersion": current.RowVersion, "dispatch": dispatch, "ready": current.State == "todo" && developmentReady(current.CanonicalJson)})
+		finish(map[string]any{"version": current.SnapshotID, "reviews": rows, "ticketVersion": current.RowVersion, "dispatch": dispatch, "code": codeDelivery(current.CanonicalJson), "ready": current.State == "todo" && developmentReady(current.CanonicalJson)})
 	case "review":
 		if current.SnapshotID != in.SnapshotID {
 			w.WriteHeader(409)
