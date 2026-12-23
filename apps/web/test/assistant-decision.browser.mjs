@@ -28,6 +28,7 @@ try{
    const body=route.request().postDataJSON();
    const json={presence:[{project:"p",device:"computer",name:"Test",model:"Codex",online:true,needs:["WI-057"]}],list:[{deviceId:"computer",computer:"Office PC",development:true,available:true,model:"Codex"}],history:{version:"v1",reviews:[],dispatch}}[body.action];
    if(body.action==="answerDevelopment"){answers.push(body);dispatch.state="answered"}
+   if(body.action==="controlDevelopment"){answers.push(body);dispatch.state=body.control==="pause"?"paused":"resuming"}
    return route.fulfill({json:json??{}});
  });
  await page.goto("http://localhost/fixture");
@@ -51,5 +52,13 @@ try{
  await page.getByText(/回答已保存/).waitFor();
  assert.doesNotMatch(await page.locator("main").textContent(),/unverified|测试未核实/);
  assert.deepEqual(answers.map(a=>[a.requestId,a.sequence,a.ticketId,a.reply]),[["dispatch",7,"t","保留，只隐藏入口"]]);
+ dispatch.state="running";
+ dispatch.events=[{action:"answer",text:"保留",at:new Date().toISOString()}];
+ await page.reload();
+ await page.getByText(/电脑已收到回答并继续/).waitFor();
+ await page.getByText("本轮结束后暂停").click();
+ await page.getByRole("button",{name:"继续原任务"}).click();
+ await page.getByText("等待电脑恢复原任务").waitFor();
+ assert.deepEqual(answers.slice(1).map(a=>[a.requestId,a.sequence,a.control]),[["dispatch",7,"pause"],["dispatch",7,"resume"]]);
  console.log("Assistant decision browser flow passed");
 }finally{await browser.close()}

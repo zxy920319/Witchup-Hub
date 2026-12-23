@@ -246,6 +246,39 @@ func TestAssistant(t *testing.T) {
 			t.Fatal("repeated reply")
 		}
 		input.Sequence++
+		input.Control = "note"
+		input.Reply = "Keep layout"
+		input.Sequence--
+		call("owner:controlDevelopment", 200)
+		call("owner:controlDevelopment", 409)
+		input.Sequence++
+		if !strings.Contains(call("progress", 200), "Keep layout") {
+			t.Fatal("note lost")
+		}
+		input.Control = "ack"
+		input.Sequence++
+		call("progress", 200)
+		input.Reply = ""
+		input.Control = "pause"
+		call("owner:controlDevelopment", 200)
+		input.Control = ""
+		input.Sequence++
+		input.Phase = "paused"
+		call("progress", 200)
+		call("progress", 200)
+		for _, phase := range []string{"retryable", "running"} {
+			input.Control = "resume"
+			call("owner:controlDevelopment", 200)
+			call("owner:controlDevelopment", 409)
+			if !strings.Contains(call("reserve", 200), input.Dispatch.String()) {
+				t.Fatal("resume lost")
+			}
+			input.Control = ""
+			input.Sequence++
+			input.Phase = phase
+			call("progress", 200)
+		}
+		input.Sequence++
 		input.Phase = "waiting"
 		call("progress", 200)
 		if !strings.Contains(call("reserve", 200), "idle") {
@@ -256,9 +289,19 @@ func TestAssistant(t *testing.T) {
 			t.Fatal("retry lost")
 		}
 		input.Sequence++
-		input.Phase = "failed"
+		input.Phase = "retryable"
 		call("progress", 200)
-		if !strings.Contains(call("dispatchStatus", 200), "failed") || !strings.Contains(call("owner:history", 200), "failed") {
+		input.Control = "stop"
+		call("owner:controlDevelopment", 200)
+		call("owner:controlDevelopment", 409)
+		if !strings.Contains(call("dispatchStatus", 200), "stopped") {
+			t.Fatal("stop lost")
+		}
+		input.Control = ""
+		input.Sequence++
+		input.Phase = "running"
+		call("progress", 409)
+		if !strings.Contains(call("dispatchStatus", 200), "stopped") || !strings.Contains(call("owner:history", 200), "stopped") {
 			t.Fatal("missing progress")
 		}
 		input = original

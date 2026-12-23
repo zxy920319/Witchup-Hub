@@ -18,6 +18,8 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	Control                                             string               `json:",omitempty"`
+	Result                                              *developmentResult   `json:",omitempty"`
 	Delivery                                            bool                 `json:",omitempty"`
 	Computer, Reply                                     string               `json:",omitempty"`
 	Question                                            *developmentQuestion `json:",omitempty"`
@@ -84,7 +86,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		var rows json.RawMessage
 		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object(
    'project',p.id,'name',p.name,'device',d.device_id,'model',d.model,
-   'needs', (SELECT coalesce(jsonb_agg(n.ticket_key ORDER BY a.updated_at),'[]') FROM assistant_dispatches a JOIN ticket_numbers n USING(workspace_id,project_id,ticket_id) JOIN executions e ON e.workspace_id=a.workspace_id AND e.project_id=a.project_id AND e.id=a.execution AND e.state='active' WHERE a.workspace_id=d.workspace_id AND a.project_id=d.project_id AND a.device_id=d.device_id AND a.state='claimed' AND a.phase='needs_input'),
+   'needs', (SELECT coalesce(jsonb_agg(n.ticket_key ORDER BY a.updated_at),'[]') FROM assistant_dispatches a JOIN ticket_numbers n USING(workspace_id,project_id,ticket_id) JOIN executions e ON e.workspace_id=a.workspace_id AND e.project_id=a.project_id AND e.id=a.execution AND e.state='active' WHERE a.workspace_id=d.workspace_id AND a.project_id=d.project_id AND a.device_id=d.device_id AND a.state='claimed' AND a.phase IN ('needs_input','retryable','paused')),
    'online',coalesce(d.expires_at>clock_timestamp(),false)) ORDER BY p.name,d.device_id),'[]')
    FROM assistant_devices d JOIN projects p ON p.workspace_id=d.workspace_id AND p.id=d.project_id
    WHERE d.workspace_id=$1 AND d.revoked_at IS NULL AND NOT p.archived`, ws).Scan(&rows)
@@ -109,7 +111,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		respond(list)
 		return
 	}
-	if !native && (op == "develop" || op == "cancelDevelopment" || op == "answerDevelopment") {
+	if !native && (op == "develop" || op == "cancelDevelopment" || op == "answerDevelopment" || op == "controlDevelopment") {
 		s.dispatch(w, r, tx, in, owner)
 		return
 	}

@@ -31,7 +31,7 @@ export function AssistantStatus({csrf,project,manage}:{csrf?:string;project?:str
    return ()=>{active=false;clearTimeout(timer);events.forEach(name=>window.removeEventListener(name,load))};
  },[csrf]);
  const scope=project?rows?.filter(r=>r.project===project):rows;
- const selected=scope?.find(r=>sessionStorage.getItem("assistant-device:"+r.project)===r.device);
+ const selected=scope?.find(r=>localStorage.getItem("assistant-device:"+r.project)===r.device);
  const online=project&&selected?selected.online:scope?.some(r=>r.online);
  const ready=project&&selected?selected.online&&selected.model:scope?.some(r=>r.online&&r.model);
  const needs=scope?.flatMap(row=>(row.needs??[]).map(key=>({project:row.project,key})))??[];
