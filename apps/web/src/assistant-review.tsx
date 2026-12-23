@@ -8,12 +8,12 @@ function Decision({question:q,busy,answer}:{question:Question;busy:boolean;answe
  const [later,setLater]=useState(false);
  if(later)return <button type="button" onClick={()=>setLater(false)}>{t("View question","查看问题")}</button>;
  return <form className="development-question" onSubmit={e=>{e.preventDefault();if(!busy&&reply.trim())answer(reply.trim())}}>
-   <strong>{q.text}</strong>
-   {q.context && <p>{q.context}</p>}
+   <strong>{q.text==="请补充这项需求，再重新评审"?t("What should the assistant do?","你希望怎么处理？"):q.text}</strong>
+   {q.context && <p>{q.context.replace(/^ticket-rubric · [DFTUBIX] · Codex · 需要你处理 · 0 个文件有变化。/,"")}</p>}
    {q.options?.map(option=><button type="button" disabled={busy} key={option} aria-pressed={reply===option} onClick={()=>setReply(option)}>
      {option}{option===q.recommended?t(" · Recommended"," · 推荐"):""}
    </button>)}
-   <textarea aria-label={t("Your answer","你的回答")} disabled={busy} maxLength={1000} value={reply} onChange={e=>setReply(e.target.value)} placeholder={t("Choose or type an answer","选择上方选项或输入回答，请勿填写密钥或密码")}/>
+   <textarea aria-label={t("Your answer","你的回答")} disabled={busy} maxLength={1000} value={reply} onChange={e=>setReply(e.target.value)} placeholder={q.options?.length?t("Choose or type an answer","可点选后修改，也可以直接输入回答"):t("Type your answer. Do not include secrets.","请输入回答，请勿填写密码或密钥")}/>
    <div><button disabled={busy||!reply.trim()}>{t("Answer and continue","回答并继续")}</button>
    <button type="button" disabled={busy} onClick={()=>setLater(true)}>{t("Later","稍后处理")}</button></div>
  </form>
@@ -106,7 +106,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      <strong>Assistant</strong>{current?.available && <small>{external?t("Custom API","自定义接口"):codex?t("New Codex session · OpenAI","新建 Codex 会话 · OpenAI"):t("Local only","仅本地")}</small>}
      <select aria-label={t("Paired device","已配对设备")} value={current?device:""} onChange={e=>choose(e.target.value)}>
        <option value="">{t("Select device","选择设备")}</option>
-       {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.computer||d.deviceId.slice(0,8)} · {d.available?d.model:t("Unavailable","不可用")}</option>)}
+       {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.computer||d.deviceId.slice(0,8)} · {d.available?d.model:d.development?t("Codex development","Codex 开发可用"):t("Unavailable","不可用")}</option>)}
      </select>
      {current?.available && version && <button type="button" disabled={busy||pending} onClick={()=>{
        if(external&&!confirm(t("Send only the ticket and criteria to ","仅将本票内容与验收条件发送至 ")+current.model+" ?"))return;
@@ -122,7 +122,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
        <button type="button" disabled={busy} onClick={()=>void submit("cancelDevelopment",{ticketId:ticket,requestId:dispatch.id})}>{t("Cancel request","取消派发")}</button>
-     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.execution?.slice(0,8)} {dispatch.tests && t("Tests","测试")+" · "+dispatch.tests}</span>}
+     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.tests==="passed"?t("Tests passed","测试通过"):dispatch.tests==="failed"?t("Tests failed","测试失败"):dispatch.state==="review"?t("Tests not verified","测试未核实"):null}</span>}
    </div>}
    {ticket && dispatch?.state==="needs_input" && dispatch.question &&
      <Decision key={dispatch.id+":"+dispatch.sequence} question={dispatch.question} busy={busy} answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>}
