@@ -1560,3 +1560,10 @@
 .properties-dialog input:not([type=checkbox],[type=color]),.properties-dialog select {min-width:0;max-width:100%;padding:7px}
 .property-list {max-height:14rem;overflow:auto;display:flex;gap:6px;flex-wrap:wrap}
 .property-list button[aria-pressed=true] {outline:2px solid currentColor;outline-offset:-2px}
+
+.assistant-review .development-start {margin-top:12px;padding-top:12px;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent)}
+.assistant-review .development-question {display:grid;align-items:stretch;margin-top:12px;padding:12px;border-inline-start:3px solid #d9901b;background:color-mix(in srgb,#d9901b 8%,transparent)}
+.development-question textarea {font:inherit;min-height:5em;width:100%;box-sizing:border-box}
+.development-question button {white-space:normal;overflow-wrap:anywhere;min-height:40px}
+.development-question button[aria-pressed=true] {outline:2px solid currentColor}
+.development-question button[type=submit],.assistant-review .development-start button:enabled,.development-question button:not([type]):enabled {background:#17634f;color:white}

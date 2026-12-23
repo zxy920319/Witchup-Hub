@@ -2,7 +2,23 @@ import {useLive} from "./live";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { t } from "./pwa-language";
 
-type Device = {workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+type Question={text:string;context?:string;options?:string[];recommended?:string};
+function Decision({question:q,busy,answer}:{question:Question;busy:boolean;answer:(value:string)=>void}){
+ const [reply,setReply]=useState("");
+ const [later,setLater]=useState(false);
+ if(later)return <button type="button" onClick={()=>setLater(false)}>{t("View question","查看问题")}</button>;
+ return <form className="development-question" onSubmit={e=>{e.preventDefault();if(!busy&&reply.trim())answer(reply.trim())}}>
+   <strong>{q.text}</strong>
+   {q.context && <p>{q.context}</p>}
+   {q.options?.map(option=><button type="button" disabled={busy} key={option} aria-pressed={reply===option} onClick={()=>setReply(option)}>
+     {option}{option===q.recommended?t(" · Recommended"," · 推荐"):""}
+   </button>)}
+   <textarea aria-label={t("Your answer","你的回答")} disabled={busy} maxLength={1000} value={reply} onChange={e=>setReply(e.target.value)} placeholder={t("Choose or type an answer","选择上方选项或输入回答，请勿填写密钥或密码")}/>
+   <div><button disabled={busy||!reply.trim()}>{t("Answer and continue","回答并继续")}</button>
+   <button type="button" disabled={busy} onClick={()=>setLater(true)}>{t("Later","稍后处理")}</button></div>
+ </form>
+}
+type Device = {computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
 type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
@@ -23,9 +39,11 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
  const preferred=choice.key===key?choice.id:sessionStorage.getItem(key)||"";
  const [devices,setDevices]=useState<Device[]>([]);
  const [entries,setEntries]=useState<Entry[]>([]);
- const [dispatch,setDispatch]=useState<{id:string;device:string;state:string;tests:string;execution?:string}|null>(null);
+ const [dispatch,setDispatch]=useState<{id:string;device:string;state:string;sequence:number;question?:Question;tests:string;execution?:string}|null>(null);
  const [ticketVersion,setTicketVersion]=useState(0);
  const [ready,setReady]=useState(false);
+ const [codeTicket,setCodeTicket]=useState(false);
+ const [delivery,setDelivery]=useState(false);
  const [agent,setAgent]=useState("");
  const [version,setVersion]=useState("");
  const [error,setError]=useState("");
@@ -44,24 +62,25 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      if(seq!==sequence.current)return;
      if(!Array.isArray(list??[])||!Array.isArray(history?.reviews)||typeof history.version!=="string")throw Error();
      setDevices(list??[]);setEntries(history.reviews);setVersion(history.version);
-     setTicketVersion(history.ticketVersion);setReady(history.ready);setDispatch(history.dispatch);
+     setCodeTicket(history.code===true);setTicketVersion(history.ticketVersion);setReady(history.ready);setDispatch(history.dispatch);
    }catch{
      if(seq===sequence.current){setDevices([]);setEntries([]);setVersion("");setReady(false);setDispatch(null)}
    }
  },[api,ticket]);
  useEffect(()=>{
+   setDelivery(false);
    void refresh();
    return ()=>{sequence.current++};
  },[refresh]);
  useEffect(()=>{
-   if(!dispatch||!["queued","reserved","running","unknown"].includes(dispatch.state)||busy)return;
+   if(!dispatch||!["queued","reserved","running","needs_input","answered","waiting","review","unknown"].includes(dispatch.state)||busy)return;
    const timer=setInterval(()=>void refresh(),10000);
    return ()=>clearInterval(timer);
  },[dispatch?.state,busy,refresh]);
  useLive("assistant board",()=>void refresh(),busy);
  const device=preferred || (devices.length===1 ? devices[0].deviceId : "");
  const current=devices.find(d=>d.deviceId===device);
- function choose(id:string){select({key,id});sessionStorage.setItem(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
+ function choose(id:string){setDelivery(false);select({key,id});sessionStorage.setItem(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
  async function submit(action:string,body:object){
    if(busy)return;
    setBusy(true);setError("");
@@ -87,32 +106,35 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      <strong>Assistant</strong>{current?.available && <small>{external?t("Custom API","自定义接口"):codex?t("New Codex session · OpenAI","新建 Codex 会话 · OpenAI"):t("Local only","仅本地")}</small>}
      <select aria-label={t("Paired device","已配对设备")} value={current?device:""} onChange={e=>choose(e.target.value)}>
        <option value="">{t("Select device","选择设备")}</option>
-       {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.deviceId.slice(0,8)} · {d.available?d.model:t("Unavailable","不可用")}</option>)}
+       {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.computer||d.deviceId.slice(0,8)} · {d.available?d.model:t("Unavailable","不可用")}</option>)}
      </select>
      {current?.available && version && <button type="button" disabled={busy||pending} onClick={()=>{
        if(external&&!confirm(t("Send only the ticket and criteria to ","仅将本票内容与验收条件发送至 ")+current.model+" ?"))return;
        if(codex&&!confirm(t("Start a new Codex session? This sends the ticket title, description, scope and acceptance criteria to OpenAI. Project instructions and linked specs are excluded.","新建 Codex 会话？本次将把任务标题、描述、范围和验收条件发送至 OpenAI。不发送项目指令或关联 Spec。")))return;
        void submit("review",{deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
-     }}>{t("Review ticket","审核该 Ticket")}</button>}
+     }}>{t("Review only","仅评审工单")}</button>}
    </div>
    {ticket && dispatch && <div className="assistant-bar">
      <strong>{t("Development","开发请求")} · Codex</strong>
-     <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {dispatch.device.slice(0,8)}</small>
+     <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
        <button type="button" disabled={busy} onClick={()=>void submit("cancelDevelopment",{ticketId:ticket,requestId:dispatch.id})}>{t("Cancel request","取消派发")}</button>
-     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.execution?.slice(0,8)} {dispatch.tests && t("Tests","测试")+" · "+dispatch.tests}</span>}
+     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.execution?.slice(0,8)} {dispatch.tests && t("Tests","测试")+" · "+dispatch.tests}</span>}
    </div>}
-   {ticket && version && current?.development && !["queued","reserved","running","unknown"].includes(dispatch?.state??"") && <div className="assistant-bar">
+   {ticket && dispatch?.state==="needs_input" && dispatch.question &&
+     <Decision key={dispatch.id+":"+dispatch.sequence} question={dispatch.question} busy={busy} answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>}
+   {ticket && version && current?.development && !["queued","reserved","running","needs_input","answered","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
      <select aria-label={t("Development agent","开发 Agent")} value={agent} onChange={e=>setAgent(e.target.value)}>
        <option value="">{t("Select development agent","选择开发 Agent")}</option>
        <option value="codex">Codex</option>
      </select>
-     <button type="button" disabled={busy||!agent||!ready} onClick={()=>{
-       if(!confirm([t("Dispatch development to Codex?","确认派发给 Codex 开发？"),ticket,device,
+     {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>setDelivery(e.target.checked)}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
+     <button type="button" disabled={busy||!agent||!ready||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
+       if(!confirm([t("Dispatch development to Codex?","确认派发给 Codex 开发？"),ticket,current.computer||device,delivery?t("Authorize draft PR and closure after merge. No release.","允许推送新分支、创建草稿 PR 和合并后验收关票，不发布。"):"",
          t("This permits editing the isolated task workspace. Ticket, instructions and specs may go to OpenAI. Expires in two minutes if unclaimed.","允许修改任务隔离工作区，任务、指令和 Spec 可能发送至 OpenAI。两分钟未领取自动失效。")].join("\n")))return;
-       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent,confirmDevelopment:true});
-     }}>{t("Dispatch development","派发开发任务")}</button>
+       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent,delivery,confirmDevelopment:true});
+     }}>{t("Run on computer","派发到电脑执行")}</button>
      {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
    </div>}
    {!ticket && <>

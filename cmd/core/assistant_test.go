@@ -196,6 +196,62 @@ func TestAssistant(t *testing.T) {
 		input.Sequence = 3
 		input.Phase = "review"
 		call("progress", 409)
+		exec := func(query string, args ...any) { t.Helper(); _, err := pool.Exec(ctx, query, args...); must(err) }
+		agent, device, profile, session := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+		_, err = q.CreateActor(ctx, db.CreateActorParams{WorkspaceID: ws, ID: agent, Role: "agent"})
+		must(err)
+		exec("INSERT INTO execution_devices(workspace_id,id,label,public_id) VALUES($1,$2,'test',gen_random_uuid())", ws, device)
+		exec("INSERT INTO agent_instances(workspace_id,device_id,id,actor_id,provider,profile_label) VALUES($1,$2,$3,$4,'test','test')", ws, device, profile, agent)
+		binding := uuid.New()
+		exec("INSERT INTO workspace_bindings(workspace_id,project_id,device_id,id,local_path,branch,worktree) VALUES($1,$2,$3,$4,'/test','main',true)", ws, p, device, binding)
+		exec("INSERT INTO collaboration_sessions(workspace_id,project_id,id,actor_id,device_id,profile_id,native_id,binding_id) VALUES($1,$2,$3,$4,$5,$6,'review',$7)", ws, p, session, agent, device, profile, binding)
+
+		input.Execution = uuid.New()
+		exec("INSERT INTO executions(workspace_id,project_id,id,ticket_id,session_id,assignment_epoch,snapshot_id,workspace_report) VALUES($1,$2,$3,$4,$5,1,$6,'{}')", ws, p, input.Execution, ticket, session, snap)
+		input.Phase = "needs_input"
+		call("progress", 400)
+		input.Question = &developmentQuestion{Text: "Fruit?", Options: []string{"Pear", "Plum"}, Recommended: "Pear"}
+		call("progress", 200)
+		call("progress", 200)
+		input.Question = nil
+		exec("UPDATE assistant_dispatches SET updated_at=now()-interval '2 hours' WHERE request_id=$1", input.Dispatch)
+		if !strings.Contains(call("owner:history", 200), "needs_input") || !strings.Contains(call("reserve", 200), "idle") {
+			t.Fatal("lost waiting state")
+		}
+		if !strings.Contains(call("owner:presence", 200), "TEST-") {
+			t.Fatal("missing attention badge")
+		}
+		input.Sequence++
+		input.Phase = "running"
+		call("progress", 409)
+		input.RequestID = input.Dispatch
+		input.Reply = "Plum"
+		call("owner:answerDevelopment", 409)
+		input.Sequence--
+		call("owner:answerDevelopment", 200)
+		call("owner:answerDevelopment", 409)
+		input.Reply = ""
+		for range 2 {
+			if !strings.Contains(call("reserve", 200), "Plum") {
+				t.Fatal("reply lost before ack")
+			}
+		}
+		input.Sequence++
+		call("progress", 200)
+		if !strings.Contains(call("reserve", 200), "idle") {
+			t.Fatal("repeated reply")
+		}
+		input.Sequence++
+		input.Phase = "waiting"
+		call("progress", 200)
+		if !strings.Contains(call("reserve", 200), "idle") {
+			t.Fatal("early retry")
+		}
+		exec("UPDATE assistant_dispatches SET updated_at=now()-interval '31 seconds' WHERE request_id=$1", input.Dispatch)
+		if !strings.Contains(call("reserve", 200), input.Dispatch.String()) {
+			t.Fatal("retry lost")
+		}
+		input.Sequence++
 		input.Phase = "failed"
 		call("progress", 200)
 		if !strings.Contains(call("dispatchStatus", 200), "failed") || !strings.Contains(call("owner:history", 200), "failed") {
