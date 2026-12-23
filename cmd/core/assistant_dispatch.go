@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+type developmentResult struct {
+	Summary string `json:"summary"`
+	Changes string `json:"changes"`
+	Commit  string `json:"commit"`
+	PR      string `json:"pr"`
+	Stage   string `json:"stage"`
+}
 type developmentQuestion struct {
 	Text        string   `json:"text"`
 	Options     []string `json:"options,omitempty"`
@@ -60,6 +67,35 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		w.WriteHeader(400)
 		return
 	}
+	if in.Action == "controlDevelopment" {
+		note := strings.TrimSpace(in.Reply)
+		if in.Sequence < 1 || (in.Control != "pause" && in.Control != "stop" && in.Control != "resume" && in.Control != "note") || (in.Control == "note") != (note != "") || len(note) > 4000 {
+			w.WriteHeader(400)
+			return
+		}
+		current, err := db.New(tx).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: ws, ProjectID: p, ID: t})
+		if err != nil {
+			fail("changed")
+			return
+		}
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET
+        control=CASE WHEN $7='resume' THEN control ELSE $7 END, note=CASE WHEN $7='resume' THEN note ELSE $8 END,
+        phase=CASE WHEN $7='resume' THEN 'resuming' WHEN $7='stop' AND phase IN ('paused','retryable','waiting','needs_input') THEN 'stopped' ELSE phase END,
+        state=CASE WHEN $7='stop' AND phase IN ('paused','retryable','waiting','needs_input') THEN 'reported' ELSE state END,
+        events=events||jsonb_build_array(jsonb_build_object('action',$7::text,'text',$8::text,'at',clock_timestamp())),
+        updated_at=clock_timestamp()
+        WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND requested_by=$5 AND seq=$6 AND state='claimed'
+          AND (control='' OR ($7='stop' AND control IN ('pause','note')) OR ($7='resume' AND control='note'))
+          AND (($7='resume' AND phase IN ('paused','retryable')) OR ($7 IN ('note','pause','stop') AND phase='running') OR ($7='stop' AND phase IN ('paused','retryable','waiting','needs_input')))
+          AND ($7='stop' OR snapshot_id=$9)
+          AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL)`, ws, p, t, in.RequestID, owner, in.Sequence, in.Control, note, current.SnapshotID)
+		if err != nil || tag.RowsAffected() != 1 {
+			fail("changed")
+			return
+		}
+		done(in.Control)
+		return
+	}
 	if in.Action == "answerDevelopment" {
 		current, err := db.New(tx).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: ws, ProjectID: p, ID: t})
 		if err != nil {
@@ -71,7 +107,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 			w.WriteHeader(400)
 			return
 		}
-		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET phase='answered',reply=$7,updated_at=clock_timestamp()
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET phase='answered',reply=$7,events=events||jsonb_build_array(jsonb_build_object('action','answer','question',question->>'text','text',$7::text,'at',clock_timestamp())),updated_at=clock_timestamp()
  WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND requested_by=$5 AND seq=$6 AND snapshot_id=$8 AND state='claimed' AND phase='needs_input' AND reply IS NULL
  AND EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$3 AND e.id=a.execution AND e.snapshot_id=a.snapshot_id AND e.state='active')
  AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL)`, ws, p, t, in.RequestID, owner, in.Sequence, reply, current.SnapshotID)
@@ -144,17 +180,17 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 	ctx := r.Context()
 	ws, p, d := s.store.Workspace, in.ProjectID, in.DeviceID
 	var valid bool
-	if tx.QueryRow(ctx, `SELECT development AND instance_id=$4 AND generation=$5 AND lease_id=$6 AND expires_at>clock_timestamp() FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3`, ws, p, d, in.InstanceID, in.Generation, in.LeaseID).Scan(&valid) != nil || !valid {
+	if tx.QueryRow(ctx, `SELECT development AND revoked_at IS NULL AND instance_id=$4 AND generation=$5 AND lease_id=$6 AND expires_at>clock_timestamp() FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3`, ws, p, d, in.InstanceID, in.Generation, in.LeaseID).Scan(&valid) != nil || !valid {
 		w.WriteHeader(409)
 		return
 	}
 	if op == "reserve" {
 		// Reoffer until the same computer acknowledges the saved checkpoint.
 		var resume json.RawMessage
-		errResume := tx.QueryRow(ctx, `SELECT jsonb_build_object('ticket',ticket_id,'request',request_id,'snapshot',snapshot_id,'version',ticket_version,'sequence',seq,'reply',reply)
+		errResume := tx.QueryRow(ctx, `SELECT jsonb_build_object('ticket',ticket_id,'request',request_id,'snapshot',snapshot_id,'version',ticket_version,'sequence',seq,'reply',reply,'delivery',delivery)
  FROM assistant_dispatches a WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND state='claimed'
- AND (phase='answered' OR (phase='waiting' AND updated_at<=clock_timestamp()-interval '30 seconds'))
- AND EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=a.ticket_id AND e.id=a.execution AND e.snapshot_id=a.snapshot_id AND e.state='active')
+ AND (phase IN ('answered','resuming') OR (phase='waiting' AND updated_at<=clock_timestamp()-interval '30 seconds'))
+ AND ((phase='resuming' AND execution IS NULL) OR EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=a.ticket_id AND e.id=a.execution AND e.snapshot_id=a.snapshot_id AND e.state='active'))
  ORDER BY updated_at LIMIT 1 FOR UPDATE`, ws, p, d).Scan(&resume)
 		if errResume == nil {
 			finish(resume)
@@ -190,37 +226,47 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 		return
 	}
 	if op == "progress" {
+		if v := in.Result; v != nil && (len(v.Summary) > 1600 || len(v.Changes) > 4096 || len(v.Commit) > 40 || len(v.PR) > 512 || len(v.Stage) > 100) {
+			w.WriteHeader(400)
+			return
+		}
 		if (in.Phase == "needs_input" && !in.Question.valid()) || (in.Phase != "needs_input" && in.Question != nil) {
 			w.WriteHeader(400)
 			return
 		}
-		if in.Phase != "needs_input" && in.Phase != "waiting" && in.Phase != "running" && in.Phase != "review" && in.Phase != "failed" && in.Phase != "stopped" && in.Phase != "unknown" || in.Tests != "passed" && in.Tests != "failed" && in.Tests != "unverified" || in.Sequence <= 0 {
+		if in.Phase != "paused" && in.Phase != "retryable" && in.Phase != "publishing" && in.Phase != "needs_input" && in.Phase != "waiting" && in.Phase != "running" && in.Phase != "review" && in.Phase != "failed" && in.Phase != "stopped" && in.Phase != "unknown" || in.Tests != "passed" && in.Tests != "failed" && in.Tests != "unverified" || in.Sequence <= 0 {
 			w.WriteHeader(400)
 			return
 		}
-		if in.Phase == "needs_input" || in.Phase == "waiting" {
+		if in.Phase == "needs_input" || in.Phase == "waiting" || in.Phase == "paused" || in.Phase == "retryable" || in.Phase == "review" || in.Phase == "stopped" || in.Phase == "failed" {
 			var recorded bool
-			if tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND request_id=$4 AND seq=$5 AND execution=$6 AND phase=$7 AND question IS NOT DISTINCT FROM $8::jsonb)`, ws, p, d, in.Dispatch, in.Sequence, in.Execution, in.Phase, in.Question).Scan(&recorded) == nil && recorded {
+			if tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND request_id=$4 AND seq=$5 AND execution IS NOT DISTINCT FROM nullif($6::uuid,'00000000-0000-0000-0000-000000000000'::uuid) AND phase=$7 AND question IS NOT DISTINCT FROM $8::jsonb)`, ws, p, d, in.Dispatch, in.Sequence, in.Execution, in.Phase, in.Question).Scan(&recorded) == nil && recorded {
 				finish(map[string]bool{"ok": true})
 				return
 			}
 		}
-		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET codex_thread=coalesce(a.codex_thread,nullif($12::uuid,$10)),lease_id=$5,question=$11,reply=NULL,phase=$6,seq=$7,tests=$8,execution=nullif($9::uuid,$10),updated_at=clock_timestamp(),
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET result=coalesce($13::jsonb,a.result),control=CASE WHEN $6 IN ('paused','stopped') OR $14='ack' THEN '' ELSE control END,note=CASE WHEN $14='ack' OR $6='stopped' THEN '' ELSE note END,codex_thread=coalesce(a.codex_thread,nullif($12::uuid,$10)),lease_id=$5,question=$11,reply=NULL,phase=$6,seq=$7,tests=$8,execution=nullif($9::uuid,$10),updated_at=clock_timestamp(),
  state=CASE WHEN $6 IN ('review','failed','stopped') THEN 'reported' ELSE 'claimed' END
  WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND request_id=$4 AND state='claimed' AND seq<$7
- AND phase<>'needs_input' AND ((phase NOT IN ('answered','waiting') AND (lease_id=$5 OR (phase='running' AND $6 IN ('needs_input','waiting') AND seq=$7-1)))
- OR (phase IN ('answered','waiting') AND seq=$7-1 AND $6 IN ('running','failed') AND (phase='answered' OR updated_at<=clock_timestamp()-interval '30 seconds')))
+ AND (control='' OR (control='pause' AND $6 IN ('running','paused')) OR (control='stop' AND $6 IN ('running','stopped')) OR (control='note' AND $6 IN ('running','retryable') AND ($14<>'ack' OR note=$15)))
+ AND phase NOT IN ('needs_input','paused','retryable') AND ((phase NOT IN ('answered','waiting','resuming') AND (lease_id=$5 OR (phase IN ('running','publishing','reserved') AND $6 IN ('needs_input','waiting','paused','retryable','review','stopped','failed') AND seq=$7-1)))
+ OR (phase IN ('answered','waiting','resuming') AND seq=$7-1 AND $6 IN ('running','failed','retryable') AND (phase IN ('answered','resuming') OR updated_at<=clock_timestamp()-interval '30 seconds')))
  AND (execution IS NULL OR execution=$9) AND ($12::uuid=$10::uuid OR ($9::uuid<>$10::uuid AND (codex_thread IS NULL OR codex_thread=$12)))
- AND (($9=$10 AND $6 IN ('failed','unknown') AND $8='unverified') OR EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=a.ticket_id AND e.id=$9 AND e.snapshot_id=a.snapshot_id AND e.state='active'))`, ws, p, d, in.Dispatch, in.LeaseID, in.Phase, in.Sequence, in.Tests, in.Execution, uuid.Nil, in.Question, in.CodexThread)
+ AND (($9=$10 AND $6 IN ('failed','unknown','retryable','running','stopped') AND $8='unverified') OR EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=a.ticket_id AND e.id=$9 AND e.snapshot_id=a.snapshot_id AND e.state='active'))`, ws, p, d, in.Dispatch, in.LeaseID, in.Phase, in.Sequence, in.Tests, in.Execution, uuid.Nil, in.Question, in.CodexThread, in.Result, in.Control, in.Reply)
 		if err != nil || tag.RowsAffected() != 1 {
 			w.WriteHeader(409)
 			return
 		}
-		finish(map[string]bool{"ok": true})
+		var command json.RawMessage
+		if tx.QueryRow(ctx, `SELECT jsonb_build_object('ok',true,'control',control,'note',note) FROM assistant_dispatches WHERE request_id=$1`, in.Dispatch).Scan(&command) != nil {
+			w.WriteHeader(503)
+			return
+		}
+		finish(command)
 		return
 	}
 	var status json.RawMessage
-	if tx.QueryRow(ctx, `SELECT jsonb_build_object('phase',phase,'sequence',seq,'execution',execution,'currentLease',lease_id=$5) FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND request_id=$4`, ws, p, d, in.Dispatch, in.LeaseID).Scan(&status) != nil {
+	if tx.QueryRow(ctx, `SELECT jsonb_build_object('phase',phase,'control',control,'note',note,'sequence',seq,'execution',execution,'currentLease',lease_id=$5) FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND request_id=$4`, ws, p, d, in.Dispatch, in.LeaseID).Scan(&status) != nil {
 		w.WriteHeader(404)
 		return
 	}

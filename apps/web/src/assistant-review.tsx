@@ -18,6 +18,34 @@ function Decision({question:q,busy,answer}:{question:Question;busy:boolean;answe
    <button type="button" disabled={busy} onClick={()=>setLater(true)}>{t("Later","稍后处理")}</button></div>
  </form>
 }
+type Dispatch={id:string;device:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;
+ updated?:string;control?:string;events?:{action:string;question?:string;text:string;at:string}[];
+ result?:{stage?:string;summary?:string;changes?:string;commit?:string;pr?:string}};
+function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(action:string,reply?:string)=>void}){
+ const [note,setNote]=useState("");
+ const working=run.state==="running", parked=["paused","retryable"].includes(run.state);
+ const result=run.result, pr=result?.pr;
+ const labels:Record<string,string>={answer:t("Answer","回答"),pause:t("Pause","暂停"),resume:t("Resume","继续原任务"),stop:t("Stop","停止"),note:t("Add instructions","补充指示")};
+ return <div className="run-details">
+  {run.updated&&<small>{t("Updated ","更新于 ")}{new Date(run.updated).toLocaleString()}</small>}
+  {working&&<span role="status">{run.events?.some(e=>e.action==="answer")&&t("Answer received · resumed · ","电脑已收到回答并继续 · ")}{result?.stage}</span>}
+  {working&&run.control&&<small role="status">{labels[run.control]} · {t("Waiting for computer","等待电脑确认")}</small>}
+  {result?.summary&&<p>{result.summary}</p>}
+  {result?.changes&&<details><summary>{t("Changed files","变更摘要")}</summary><pre>{result.changes}</pre></details>}
+  {result?.commit&&<code>{result.commit.slice(0,12)}</code>}
+  {pr&&/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr)&&<a target="_blank" rel="noopener noreferrer" href={pr}>{run.state==="done"?t("View merged PR","查看合并记录"):t("Review PR · closes after verified merge","审核 PR · 合并后自动核验关票")}</a>}
+  {!!run.events?.length&&<details><summary>{t("Decisions and controls","回答与操作记录")} · {run.events.length}</summary>
+    {run.events.map((event,i)=><p key={i}><small>{new Date(event.at).toLocaleString()} · {labels[event.action]}</small><br/>{event.question} {event.text}</p>)}</details>}
+  {working&&!run.control&&<details><summary>{labels.note}</summary>
+   <textarea aria-label={labels.note} value={note} maxLength={1000} placeholder={t("Applied at the next safe step. No secrets.","下一步生效，请勿填写密码或密钥。")} onChange={e=>setNote(e.target.value)}/>
+   <button type="button" disabled={busy||!note.trim()} onClick={()=>command("note",note.trim())}>{t("Send","发送指示")}</button></details>}
+  <div className="assistant-bar">
+   {working&&!run.control&&<button type="button" disabled={busy} onClick={()=>command("pause")}>{t("Pause after this step","本轮结束后暂停")}</button>}
+   {parked&&<button type="button" disabled={busy} onClick={()=>command("resume")}>{labels.resume}</button>}
+   {(working||parked||["waiting","needs_input"].includes(run.state))&&run.control!=="stop"&&<button type="button" disabled={busy} onClick={()=>{if(confirm(t("Stop and keep local changes?","停止本次执行并保留本机修改？")))command("stop")}}>{labels.stop}</button>}
+  </div>
+ </div>
+}
 type Device = {computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
 type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
@@ -35,17 +63,18 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
    });
  },[incoming,fingerprint,project,mode]);
  const key="assistant-device:"+project;
- const [choice,select]=useState({key,id:sessionStorage.getItem(key)||""});
- const preferred=choice.key===key?choice.id:sessionStorage.getItem(key)||"";
+ const [choice,select]=useState({key,id:localStorage.getItem(key)||""});
+ const preferred=choice.key===key?choice.id:localStorage.getItem(key)||"";
  const [devices,setDevices]=useState<Device[]>([]);
  const [entries,setEntries]=useState<Entry[]>([]);
- const [dispatch,setDispatch]=useState<{id:string;device:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string}|null>(null);
+ const [dispatch,setDispatch]=useState<Dispatch|null>(null);
  const [ticketVersion,setTicketVersion]=useState(0);
  const [ready,setReady]=useState(false);
  const [codeTicket,setCodeTicket]=useState(false);
  const [delivery,setDelivery]=useState(false);
- const [agent,setAgent]=useState("");
+ const [agent,setAgent]=useState("codex");
  const [version,setVersion]=useState("");
+ const [offline,setOffline]=useState(false);
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
  const sequence=useRef(0);
@@ -61,28 +90,30 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      const [list,history]=await Promise.all([api("list"),ticket?api("history",{ticketId:ticket}):{reviews:[],version:""}]);
      if(seq!==sequence.current)return;
      if(!Array.isArray(list??[])||!Array.isArray(history?.reviews)||typeof history.version!=="string")throw Error();
-     setDevices(list??[]);setEntries(history.reviews);setVersion(history.version);
+     setOffline(false);setDevices(list??[]);setEntries(history.reviews);setVersion(history.version);
      setCodeTicket(history.code===true);setTicketVersion(history.ticketVersion);setReady(history.ready);setDispatch(history.dispatch);
    }catch{
-     if(seq===sequence.current){setDevices([]);setEntries([]);setVersion("");setReady(false);setDispatch(null)}
+     if(seq===sequence.current){setReady(false);setOffline(true)}
    }
  },[api,ticket]);
  useEffect(()=>{
-   setDelivery(false);
+   setReady(false);setDispatch(null);setVersion("");setError("");
    void refresh();
    return ()=>{sequence.current++};
  },[refresh]);
  useEffect(()=>{
-   if(!dispatch||!["queued","reserved","running","needs_input","answered","waiting","review","unknown"].includes(dispatch.state)||busy)return;
+   if(!offline&&(!dispatch||!["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","review","unknown"].includes(dispatch.state))||busy)return;
    const timer=setInterval(()=>void refresh(),10000);
    return ()=>clearInterval(timer);
- },[dispatch?.state,busy,refresh]);
+ },[dispatch?.state,busy,refresh,offline]);
  useLive("assistant board",()=>void refresh(),busy);
  const device=preferred || (devices.length===1 ? devices[0].deviceId : "");
  const current=devices.find(d=>d.deviceId===device);
- function choose(id:string){setDelivery(false);select({key,id});sessionStorage.setItem(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
+ const deliveryKey="assistant-delivery:"+project+":"+device;
+ useEffect(()=>{setDelivery(!!(codeTicket&&current?.canDeliver&&localStorage.getItem(deliveryKey)==="true"))},[deliveryKey,codeTicket,current?.canDeliver,ticket]);
+ function choose(id:string){select({key,id});localStorage.setItem(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
  async function submit(action:string,body:object){
-   if(busy)return;
+   if(busy||offline)return;
    setBusy(true);setError("");
    try{
      await api(action,{requestId:crypto.randomUUID(),...body});
@@ -122,19 +153,19 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
        <button type="button" disabled={busy} onClick={()=>void submit("cancelDevelopment",{ticketId:ticket,requestId:dispatch.id})}>{t("Cancel request","取消派发")}</button>
-     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.tests==="passed"?t("Tests passed","测试通过"):dispatch.tests==="failed"?t("Tests failed","测试失败"):dispatch.state==="review"?t("Tests not verified","测试未核实"):null}</span>}
+     </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{paused:t("Paused","已暂停"),resuming:t("Waiting to resume","等待电脑恢复原任务"),retryable:t("Can resume","可恢复"),publishing:t("Preparing PR","正在交付"),needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.tests==="passed"?t("Tests passed","测试通过"):dispatch.tests==="failed"?t("Tests failed","测试失败"):["review","done"].includes(dispatch.state)?t("Tests unverified","测试未核实"):null}</span>}
    </div>}
+   {ticket&&dispatch&&<RunDetails key={dispatch.id} run={dispatch} busy={busy||offline} command={(control,reply)=>void submit("controlDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,control,reply})}/>}
    {ticket && dispatch?.state==="needs_input" && dispatch.question &&
-     <Decision key={dispatch.id+":"+dispatch.sequence} question={dispatch.question} busy={busy} answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>}
-   {ticket && version && current?.development && !["queued","reserved","running","needs_input","answered","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
+     <Decision key={dispatch.id+":"+dispatch.sequence} question={dispatch.question} busy={busy||offline} answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>}
+   {ticket && version && current?.development && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
      <select aria-label={t("Development agent","开发 Agent")} value={agent} onChange={e=>setAgent(e.target.value)}>
        <option value="">{t("Select development agent","选择开发 Agent")}</option>
        <option value="codex">Codex</option>
      </select>
-     {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>setDelivery(e.target.checked)}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
+     {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>{setDelivery(e.target.checked);localStorage.setItem(deliveryKey,String(e.target.checked))}}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
+     <small>{t("Codex may send the ticket, instructions and specs to OpenAI and edit an isolated workspace. Unclaimed requests expire in 2 minutes.","派发即允许 Codex 将任务、指令和 Spec 发送至 OpenAI，并修改隔离工作区。两分钟未领取自动失效。")}</small>
      <button type="button" disabled={busy||!agent||!ready||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
-       if(!confirm([t("Dispatch development to Codex?","确认派发给 Codex 开发？"),ticket,current.computer||device,delivery?t("Authorize draft PR and closure after merge. No release.","允许推送新分支、创建草稿 PR 和合并后验收关票，不发布。"):"",
-         t("This permits editing the isolated task workspace. Ticket, instructions and specs may go to OpenAI. Expires in two minutes if unclaimed.","允许修改任务隔离工作区，任务、指令和 Spec 可能发送至 OpenAI。两分钟未领取自动失效。")].join("\n")))return;
        void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent,delivery,confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
      {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
@@ -154,6 +185,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
        <p>{devices.some(d=>d.deviceId===incoming)?t("Already paired. Start Assistant to go online.","这台电脑已配对。启动 Assistant 即可上线。"):t("Check Settings → Device connection in WuMode. Only legacy Witchup Assistant uses Start → Witchup Assistant → Connect Hub and code comparison.","使用 WuMode 时，请先在「设置 → 设备连接」检查这台电脑。这里只列出当前项目的助手设备。仅旧版 Witchup Assistant 使用「开始 → Witchup Assistant → 连接 Hub」核对短码。")}</p>}
      {current && <button type="button" disabled={busy} onClick={()=>{if(current.workspace){if(confirm(t("Disconnect this computer from all projects?","断开这台电脑与所有项目的连接？")))void submit("disconnect",{deviceId:device});return}if(confirm(t("Disconnect this device from this project?","断开这台设备与当前项目的连接？")+" "+device))void submit("revoke",{deviceId:device})}}>{t("Disconnect","断开连接")}</button>}
    </>}
+   {offline&&<p role="status">{t("Offline · retrying. Your text is preserved.","同步中断，正在重试。已保留当前输入。")}</p>}
    {error && <p role="alert">{error}</p>}
    {entries.map(e=><details key={e.reviewId}>
      <summary>{e.model} · {e.report?t("Review report","审核报告"):statuses[e.state]||e.state}
