@@ -18,7 +18,7 @@ const browser=await chromium.launch({channel:"chrome",headless:true});
 try{
  const page=await browser.newPage({locale:"zh-CN",viewport:{width:390,height:820}});
  page.setDefaultTimeout(4500);
- const dispatch={id:"dispatch",device:"computer",codexThread:"01901234-abcd-4567-89ab-0123456789ab",state:"needs_input",sequence:7,question:{text:"保留历史记录吗？",context:"旧记录仍在使用",options:["保留","删除"],recommended:"保留"}};
+ const dispatch={id:"dispatch",device:"computer",codexThread:"01901234-abcd-4567-89ab-0123456789ab",state:"needs_input",tests:"unverified",sequence:7,question:{text:"保留历史记录吗？",context:"旧记录仍在使用",options:["保留","删除"],recommended:"保留"}};
  const answers=[];
  page.on("pageerror",err=>console.error(err.message));
  await page.route("**/*",route=>{
@@ -34,6 +34,7 @@ try{
  await page.getByText("保留历史记录吗？").waitFor();
  assert.equal(await page.getByText("在本机 Codex 打开会话").getAttribute("href"),"codex://threads/"+dispatch.codexThread);
  assert.match(await page.locator("main").textContent(),/Office PC/);
+ assert.doesNotMatch(await page.locator("main").textContent(),/unverified|测试未核实/);
  assert.equal(await page.getByText("派发到电脑执行").count(),0);
  await page.getByRole("button",{name:"Assistant · 需要你处理 · 1"}).click();
  assert.match(await page.getByRole("link",{name:/WI-057/}).getAttribute("href"),/ticket=WI-057/);
@@ -48,6 +49,7 @@ try{
  await page.locator("textarea").fill("保留，只隐藏入口");
  await send.click();
  await page.getByText(/回答已保存/).waitFor();
+ assert.doesNotMatch(await page.locator("main").textContent(),/unverified|测试未核实/);
  assert.deepEqual(answers.map(a=>[a.requestId,a.sequence,a.ticketId,a.reply]),[["dispatch",7,"t","保留，只隐藏入口"]]);
  console.log("Assistant decision browser flow passed");
 }finally{await browser.close()}
