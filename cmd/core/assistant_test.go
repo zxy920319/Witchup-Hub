@@ -210,9 +210,13 @@ func TestAssistant(t *testing.T) {
 		exec("INSERT INTO executions(workspace_id,project_id,id,ticket_id,session_id,assignment_epoch,snapshot_id,workspace_report) VALUES($1,$2,$3,$4,$5,1,$6,'{}')", ws, p, input.Execution, ticket, session, snap)
 		input.Phase = "needs_input"
 		call("progress", 400)
+		input.CodexThread = uuid.New()
 		input.Question = &developmentQuestion{Text: "Fruit?", Options: []string{"Pear", "Plum"}, Recommended: "Pear"}
 		call("progress", 200)
 		call("progress", 200)
+		if !strings.Contains(call("owner:history", 200), input.CodexThread.String()) {
+			t.Fatal("missing thread")
+		}
 		input.Question = nil
 		exec("UPDATE assistant_dispatches SET updated_at=now()-interval '2 hours' WHERE request_id=$1", input.Dispatch)
 		if !strings.Contains(call("owner:history", 200), "needs_input") || !strings.Contains(call("reserve", 200), "idle") {

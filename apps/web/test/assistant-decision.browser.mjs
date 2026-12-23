@@ -18,7 +18,7 @@ const browser=await chromium.launch({channel:"chrome",headless:true});
 try{
  const page=await browser.newPage({locale:"zh-CN",viewport:{width:390,height:820}});
  page.setDefaultTimeout(4500);
- const dispatch={id:"dispatch",device:"computer",state:"needs_input",sequence:7,question:{text:"保留历史记录吗？",context:"旧记录仍在使用",options:["保留","删除"],recommended:"保留"}};
+ const dispatch={id:"dispatch",device:"computer",codexThread:"01901234-abcd-4567-89ab-0123456789ab",state:"needs_input",sequence:7,question:{text:"保留历史记录吗？",context:"旧记录仍在使用",options:["保留","删除"],recommended:"保留"}};
  const answers=[];
  page.on("pageerror",err=>console.error(err.message));
  await page.route("**/*",route=>{
@@ -32,6 +32,7 @@ try{
  });
  await page.goto("http://localhost/fixture");
  await page.getByText("保留历史记录吗？").waitFor();
+ assert.equal(await page.getByText("在本机 Codex 打开会话").getAttribute("href"),"codex://threads/"+dispatch.codexThread);
  assert.match(await page.locator("main").textContent(),/Office PC/);
  assert.equal(await page.getByText("派发到电脑执行").count(),0);
  await page.getByRole("button",{name:"Assistant · 需要你处理 · 1"}).click();

@@ -1567,3 +1567,4 @@
 .development-question button {white-space:normal;overflow-wrap:anywhere;min-height:40px}
 .development-question button[aria-pressed=true] {outline:2px solid currentColor}
 .development-question button[type=submit],.assistant-review .development-start button:enabled,.development-question button:not([type]):enabled {background:#17634f;color:white}
+.assistant-review .open-codex-session {display:inline-flex;align-items:center;padding:7px 10px;border:1px solid currentColor;border-radius:8px;color:inherit;text-decoration:none}

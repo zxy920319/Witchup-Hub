@@ -39,7 +39,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
  const preferred=choice.key===key?choice.id:sessionStorage.getItem(key)||"";
  const [devices,setDevices]=useState<Device[]>([]);
  const [entries,setEntries]=useState<Entry[]>([]);
- const [dispatch,setDispatch]=useState<{id:string;device:string;state:string;sequence:number;question?:Question;tests:string;execution?:string}|null>(null);
+ const [dispatch,setDispatch]=useState<{id:string;device:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string}|null>(null);
  const [ticketVersion,setTicketVersion]=useState(0);
  const [ready,setReady]=useState(false);
  const [codeTicket,setCodeTicket]=useState(false);
@@ -117,6 +117,8 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
    {ticket && dispatch && <div className="assistant-bar">
      <strong>{t("Development","开发请求")} · Codex</strong>
      <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
+     {dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
+       <a className="open-codex-session" href={"codex://threads/"+dispatch.codexThread} title={t("Use on the computer running this task","请在执行任务的电脑上打开")}>{t("Open in local Codex","在本机 Codex 打开会话")}</a>}
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
        <button type="button" disabled={busy} onClick={()=>void submit("cancelDevelopment",{ticketId:ticket,requestId:dispatch.id})}>{t("Cancel request","取消派发")}</button>

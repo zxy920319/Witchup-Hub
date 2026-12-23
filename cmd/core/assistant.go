@@ -21,7 +21,7 @@ type assistantInput struct {
 	Delivery                                            bool                 `json:",omitempty"`
 	Computer, Reply                                     string               `json:",omitempty"`
 	Question                                            *developmentQuestion `json:",omitempty"`
-	Dispatch, Execution                                 uuid.UUID            `json:",omitzero"`
+	Dispatch, Execution, CodexThread                    uuid.UUID            `json:",omitzero"`
 	Phase, Tests                                        string               `json:",omitempty"`
 	Sequence                                            int64                `json:",omitempty"`
 	Agent                                               string               `json:",omitempty"`

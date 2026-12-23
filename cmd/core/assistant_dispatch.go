@@ -205,13 +205,13 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 				return
 			}
 		}
-		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET lease_id=$5,question=$11,reply=NULL,phase=$6,seq=$7,tests=$8,execution=nullif($9::uuid,$10),updated_at=clock_timestamp(),
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET codex_thread=coalesce(a.codex_thread,nullif($12::uuid,$10)),lease_id=$5,question=$11,reply=NULL,phase=$6,seq=$7,tests=$8,execution=nullif($9::uuid,$10),updated_at=clock_timestamp(),
  state=CASE WHEN $6 IN ('review','failed','stopped') THEN 'reported' ELSE 'claimed' END
  WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND request_id=$4 AND state='claimed' AND seq<$7
  AND phase<>'needs_input' AND ((phase NOT IN ('answered','waiting') AND (lease_id=$5 OR (phase='running' AND $6 IN ('needs_input','waiting') AND seq=$7-1)))
  OR (phase IN ('answered','waiting') AND seq=$7-1 AND $6 IN ('running','failed') AND (phase='answered' OR updated_at<=clock_timestamp()-interval '30 seconds')))
- AND (execution IS NULL OR execution=$9)
- AND (($9=$10 AND $6 IN ('failed','unknown') AND $8='unverified') OR EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=a.ticket_id AND e.id=$9 AND e.snapshot_id=a.snapshot_id AND e.state='active'))`, ws, p, d, in.Dispatch, in.LeaseID, in.Phase, in.Sequence, in.Tests, in.Execution, uuid.Nil, in.Question)
+ AND (execution IS NULL OR execution=$9) AND ($12::uuid=$10::uuid OR ($9::uuid<>$10::uuid AND (codex_thread IS NULL OR codex_thread=$12)))
+ AND (($9=$10 AND $6 IN ('failed','unknown') AND $8='unverified') OR EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=a.ticket_id AND e.id=$9 AND e.snapshot_id=a.snapshot_id AND e.state='active'))`, ws, p, d, in.Dispatch, in.LeaseID, in.Phase, in.Sequence, in.Tests, in.Execution, uuid.Nil, in.Question, in.CodexThread)
 		if err != nil || tag.RowsAffected() != 1 {
 			w.WriteHeader(409)
 			return
