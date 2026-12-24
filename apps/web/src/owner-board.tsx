@@ -578,7 +578,8 @@ export function OwnerBoard({
   const [record, setRecord] = useState<Card | null>(null);
   const indexed = byID.get(focus);
   const loaded = record && record.ID === focus && record.Version === indexed?.Version ? record : null;
-  const current = draft || loaded || indexed;
+  // Index rows omit Criteria and may omit Tags. Never edit from that stub.
+  const current = draft || loaded || (editing && record?.ID === focus ? record : null) || indexed;
   const trail:Card[]=[];
   const seen=new Set<string>();
   for(let node=byID.get(scope);node&&!seen.has(node.ID);node=byID.get(node.Parent||"")){
@@ -2332,6 +2333,7 @@ export function OwnerBoard({
               </button>
             )}
             {editing ? (
+              draft || loaded || record?.ID === current.ID ? (
               <EditTicket
                 labelNames={props.data.Labels.map(x=>x.Name)}
                 ref={editor}
@@ -2382,6 +2384,9 @@ export function OwnerBoard({
                   setEditing(false);
                 }}
               />
+              ) : (
+                <p role="status">{t("Loading task…", "正在加载任务…")}</p>
+              )
             ) : (
               <>
                 {laterEdit && <p role="status">{laterEdit}</p>}
