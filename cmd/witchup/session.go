@@ -131,11 +131,36 @@ func resolveSession(args []string, getenv func(string) string) (sessionIdentity,
 		id, err := identityFrom("agy", source, raw)
 		return id, rest, err
 	}
-	if source, raw := firstEnv(getenv, "WITCHUP_DSH_SESSION", "DSH_SESSION_ID"); raw != "" {
-		id, err := identityFrom("dsh", source, raw)
-		return id, rest, err
-	}
+	// DSH stays on the dedicated `dsh` subcommand and resolveDSHSession.
 	return sessionIdentity{}, rest, nil
+}
+
+func sessionlessCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "desktop":
+		return true
+	case "idea-draft", "doctor":
+		return len(args) == 1
+	case "skill":
+		return len(args) == 2 || len(args) == 3
+	default:
+		return false
+	}
+}
+
+func selectDSHSession(flag string, getenv func(string) string) (string, error) {
+	if flag != "" {
+		label, ok := dshLabel(flag)
+		if !ok {
+			return "", invalid
+		}
+		return label, nil
+	}
+	label, _, err := resolveDSHSession(nil, getenv)
+	return label, err
 }
 
 func resolveDSHSession(args []string, getenv func(string) string) (string, []string, error) {

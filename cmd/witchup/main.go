@@ -223,14 +223,7 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 	}
 	args = rest
 	if len(args) > 0 && args[0] == "dsh" {
-		session, _, err := resolveDSHSession(append([]string{}, args...), os.Getenv)
-		if flag != "" {
-			label, ok := dshLabel(flag)
-			if !ok {
-				return invalid
-			}
-			session = label
-		}
+		session, err := selectDSHSession(flag, os.Getenv)
 		if err != nil {
 			return err
 		}
@@ -239,6 +232,10 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 			activeSession = id
 		}
 		return dshCommand(args[1:], dir, session, stdin, stdout)
+	}
+	if sessionlessCommand(args) {
+		native = optionalSessionNative(flag, native)
+		return boundCommand(args, dir, native, stdin, stdout)
 	}
 	if flag != "" {
 		id, err := identityFrom("generic", "--session", flag)
@@ -262,6 +259,27 @@ func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) e
 	}
 	return boundCommand(args, dir, native, stdin, stdout)
 }
+
+func optionalSessionNative(flag, native string) string {
+	if flag != "" {
+		id, err := identityFrom("generic", "--session", flag)
+		if err != nil || strings.HasPrefix(id.Native, "dsh:") {
+			return ""
+		}
+		activeSession = id
+		return id.Native
+	}
+	if native != "" && !strings.HasPrefix(native, "dsh:") {
+		return native
+	}
+	id, _, err := resolveSession(nil, os.Getenv)
+	if err != nil || id.Native == "" || strings.HasPrefix(id.Native, "dsh:") {
+		return ""
+	}
+	activeSession = id
+	return id.Native
+}
+
 func boundCommand(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) > 0 && args[0] == "desktop" {
 		return desktopCommand(args[1:], dir, stdin, stdout)
@@ -522,7 +540,7 @@ func writeStatus(stdout io.Writer, id sessionIdentity, out any, authorization st
 	}
 	payload["agent"] = id.Agent
 	payload["session_source"] = id.Source
-	payload["session_id"] = id.Raw
+	payload["agent_session_id"] = id.Raw
 	payload["native_id"] = id.Native
 	payload["authorization"] = authorization
 	return json.NewEncoder(stdout).Encode(payload)
