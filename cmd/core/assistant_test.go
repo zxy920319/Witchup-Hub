@@ -187,6 +187,13 @@ func TestAssistant(t *testing.T) {
 		}
 		call("owner:cancelDevelopment", 200)
 		input.RequestID = uuid.New()
+		input.Agent = "grok"
+		call("owner:develop", 200)
+		if !strings.Contains(call("owner:history", 200), `"agent":"grok"`) {
+			t.Fatal("missing Grok dispatch agent")
+		}
+		call("owner:cancelDevelopment", 200)
+		input.RequestID = uuid.New()
 		input.Agent = "dsh"
 		call("owner:develop", 200)
 		if !strings.Contains(call("owner:history", 200), `"agent":"dsh"`) {

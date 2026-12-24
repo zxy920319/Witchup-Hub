@@ -127,7 +127,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		done("cancelled")
 		return
 	}
-	if !in.ConfirmDevelopment || (in.Agent != "codex" && in.Agent != "dsh" && in.Agent != "agy") || in.LeaseID == uuid.Nil || in.DeviceID == uuid.Nil || in.SnapshotID == uuid.Nil {
+	if !in.ConfirmDevelopment || (in.Agent != "codex" && in.Agent != "dsh" && in.Agent != "agy" && in.Agent != "grok") || in.LeaseID == uuid.Nil || in.DeviceID == uuid.Nil || in.SnapshotID == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
