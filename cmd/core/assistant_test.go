@@ -85,7 +85,7 @@ func TestAssistant(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, r)
 		if rec.Code != want {
-			t.Fatalf("%s got %d want %d", op, rec.Code, want)
+			t.Fatalf("%s got %d want %d body=%s", op, rec.Code, want, rec.Body.String())
 		}
 		return rec.Body.String()
 	}
@@ -178,7 +178,13 @@ func TestAssistant(t *testing.T) {
 			t.Fatal("replayed cancelled dispatch")
 		}
 		input.RequestID = uuid.New()
+		input.Agent = "other"
+		call("owner:develop", 400)
+		input.Agent = "dsh"
 		call("owner:develop", 200)
+		if !strings.Contains(call("owner:history", 200), `"agent":"dsh"`) {
+			t.Fatal("missing DSH dispatch agent")
+		}
 		input.Dispatch = input.RequestID
 		if !strings.Contains(call("reserve", 200), input.Dispatch.String()) {
 			t.Fatal("missing reservation")
