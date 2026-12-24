@@ -6,10 +6,12 @@ ALTER TABLE assistant_dispatches ADD CONSTRAINT assistant_dispatches_agent_check
 -- +goose Down
 -- Rewriting a recorded tool would invent history; keep this migration while
 -- DSH dispatches exist.
+-- +goose StatementBegin
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM assistant_dispatches WHERE agent='dsh') THEN
   RAISE EXCEPTION 'DSH dispatches exist; keep migration 76 applied';
  END IF;
 END $$;
+-- +goose StatementEnd
 ALTER TABLE assistant_dispatches DROP CONSTRAINT assistant_dispatches_agent_check;
 ALTER TABLE assistant_dispatches ADD CONSTRAINT assistant_dispatches_agent_check CHECK(agent='codex');
