@@ -180,6 +180,13 @@ func TestAssistant(t *testing.T) {
 		input.RequestID = uuid.New()
 		input.Agent = "other"
 		call("owner:develop", 400)
+		input.Agent = "agy"
+		call("owner:develop", 200)
+		if !strings.Contains(call("owner:history", 200), `"agent":"agy"`) {
+			t.Fatal("missing Antigravity dispatch agent")
+		}
+		call("owner:cancelDevelopment", 200)
+		input.RequestID = uuid.New()
 		input.Agent = "dsh"
 		call("owner:develop", 200)
 		if !strings.Contains(call("owner:history", 200), `"agent":"dsh"`) {
