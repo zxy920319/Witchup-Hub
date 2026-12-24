@@ -127,7 +127,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		done("cancelled")
 		return
 	}
-	if !in.ConfirmDevelopment || in.Agent != "codex" || in.LeaseID == uuid.Nil || in.DeviceID == uuid.Nil || in.SnapshotID == uuid.Nil {
+	if !in.ConfirmDevelopment || (in.Agent != "codex" && in.Agent != "dsh") || in.LeaseID == uuid.Nil || in.DeviceID == uuid.Nil || in.SnapshotID == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
@@ -163,10 +163,11 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 	}
 	var state string
 	err = tx.QueryRow(ctx, `INSERT INTO assistant_dispatches AS a(request_id,workspace_id,project_id,ticket_id,device_id,lease_id,snapshot_id,ticket_version,requested_by,agent,delivery)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,'codex',$10 FROM assistant_devices WHERE workspace_id=$2 AND project_id=$3 AND device_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp() AND development AND revoked_at IS NULL
+ SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$11,$10 FROM assistant_devices WHERE workspace_id=$2 AND project_id=$3 AND device_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp() AND development AND revoked_at IS NULL
  ON CONFLICT(request_id) DO UPDATE SET request_id=a.request_id
  WHERE (a.workspace_id,a.project_id,a.ticket_id,a.device_id,a.lease_id,a.snapshot_id,a.ticket_version,a.requested_by,a.delivery) = ($2,$3,$4,$5,$6,$7,$8,$9,$10)
- RETURNING state`, in.RequestID, ws, p, t, in.DeviceID, in.LeaseID, in.SnapshotID, version, owner, in.Delivery).Scan(&state)
+ AND a.agent=$11
+	RETURNING state`, in.RequestID, ws, p, t, in.DeviceID, in.LeaseID, in.SnapshotID, version, owner, in.Delivery, in.Agent).Scan(&state)
 	if err != nil {
 		fail("duplicate")
 		return
@@ -187,7 +188,7 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 	if op == "reserve" {
 		// Reoffer until the same computer acknowledges the saved checkpoint.
 		var resume json.RawMessage
-		errResume := tx.QueryRow(ctx, `SELECT jsonb_build_object('ticket',ticket_id,'request',request_id,'snapshot',snapshot_id,'version',ticket_version,'sequence',seq,'reply',reply,'delivery',delivery)
+		errResume := tx.QueryRow(ctx, `SELECT jsonb_build_object('ticket',ticket_id,'request',request_id,'snapshot',snapshot_id,'version',ticket_version,'sequence',seq,'reply',reply,'delivery',delivery,'agent',agent)
  FROM assistant_dispatches a WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND state='claimed'
  AND (phase IN ('answered','resuming') OR (phase='waiting' AND updated_at<=clock_timestamp()-interval '30 seconds'))
  AND ((phase='resuming' AND execution IS NULL) OR EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=a.ticket_id AND e.id=a.execution AND e.snapshot_id=a.snapshot_id AND e.state='active'))
@@ -203,7 +204,8 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 		var t, id, snap uuid.UUID
 		var version int64
 		var delivery bool
-		err := tx.QueryRow(ctx, `SELECT ticket_id,request_id,snapshot_id,ticket_version,delivery FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND lease_id=$4 AND expires_at>clock_timestamp() AND state='queued' ORDER BY created_at LIMIT 1 FOR UPDATE`, ws, p, d, in.LeaseID).Scan(&t, &id, &snap, &version, &delivery)
+		var agent string
+		err := tx.QueryRow(ctx, `SELECT ticket_id,request_id,snapshot_id,ticket_version,delivery,agent FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND lease_id=$4 AND expires_at>clock_timestamp() AND state='queued' ORDER BY created_at LIMIT 1 FOR UPDATE`, ws, p, d, in.LeaseID).Scan(&t, &id, &snap, &version, &delivery, &agent)
 		if err == pgx.ErrNoRows {
 			finish(map[string]bool{"idle": true})
 			return
@@ -222,7 +224,7 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 			w.WriteHeader(409)
 			return
 		}
-		finish(map[string]any{"request": id, "ticket": t, "snapshot": snap, "version": version, "delivery": delivery})
+		finish(map[string]any{"request": id, "ticket": t, "snapshot": snap, "version": version, "delivery": delivery, "agent": agent})
 		return
 	}
 	if op == "progress" {

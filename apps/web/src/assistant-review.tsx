@@ -18,7 +18,7 @@ function Decision({question:q,busy,answer}:{question:Question;busy:boolean;answe
    <button type="button" disabled={busy} onClick={()=>setLater(true)}>{t("Later","稍后处理")}</button></div>
  </form>
 }
-type Dispatch={id:string;device:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;
+type Dispatch={id:string;device:string;agent?:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;
  updated?:string;control?:string;events?:{action:string;question?:string;text:string;at:string}[];
  result?:{stage?:string;summary?:string;changes?:string;commit?:string;pr?:string}};
 function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(action:string,reply?:string)=>void}){
@@ -137,7 +137,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      <strong>Assistant</strong>{current?.available && <small>{external?t("Custom API","自定义接口"):codex?t("New Codex session · OpenAI","新建 Codex 会话 · OpenAI"):t("Local only","仅本地")}</small>}
      <select aria-label={t("Paired device","已配对设备")} value={current?device:""} onChange={e=>choose(e.target.value)}>
        <option value="">{t("Select device","选择设备")}</option>
-       {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.computer||d.deviceId.slice(0,8)} · {d.available?d.model:d.development?t("Codex development","Codex 开发可用"):t("Unavailable","不可用")}</option>)}
+        {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.computer||d.deviceId.slice(0,8)} · {d.available?d.model:d.development?t("Development available","开发可用"):t("Unavailable","不可用")}</option>)}
      </select>
      {current?.available && version && <button type="button" disabled={busy||pending} onClick={()=>{
        if(external&&!confirm(t("Send only the ticket and criteria to ","仅将本票内容与验收条件发送至 ")+current.model+" ?"))return;
@@ -146,9 +146,9 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      }}>{t("Review only","仅评审工单")}</button>}
    </div>
    {ticket && dispatch && <div className="assistant-bar">
-     <strong>{t("Development","开发请求")} · Codex</strong>
+      <strong>{t("Development","开发请求")} · {dispatch.agent==="dsh"?"DeepSeek Harness":"Codex"}</strong>
      <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
-     {dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
+      {dispatch.agent!=="dsh" && dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
        <a className="open-codex-session" href={"codex://threads/"+dispatch.codexThread} title={t("Use on the computer running this task","请在执行任务的电脑上打开")}>{t("Open in local Codex","在本机 Codex 打开会话")}</a>}
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
@@ -160,11 +160,12 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      <Decision key={dispatch.id+":"+dispatch.sequence} question={dispatch.question} busy={busy||offline} answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>}
    {ticket && version && current?.development && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
      <select aria-label={t("Development agent","开发 Agent")} value={agent} onChange={e=>setAgent(e.target.value)}>
-       <option value="">{t("Select development agent","选择开发 Agent")}</option>
-       <option value="codex">Codex</option>
+        <option value="">{t("Select development agent","选择开发 Agent")}</option>
+        <option value="codex">Codex</option>
+        <option value="dsh">DeepSeek Harness</option>
      </select>
      {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>{setDelivery(e.target.checked);localStorage.setItem(deliveryKey,String(e.target.checked))}}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
-     <small>{t("Codex may send the ticket, instructions and specs to OpenAI and edit an isolated workspace. Unclaimed requests expire in 2 minutes.","派发即允许 Codex 将任务、指令和 Spec 发送至 OpenAI，并修改隔离工作区。两分钟未领取自动失效。")}</small>
+      <small>{t("The chosen agent may send the ticket, instructions and specs to its provider and edit an isolated workspace. Unclaimed requests expire in 2 minutes.","派发即允许所选 Agent 将任务、指令和 Spec 发送至对应服务商，并修改隔离工作区。两分钟未领取自动失效。")}</small>
      <button type="button" disabled={busy||!agent||!ready||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
        void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent,delivery,confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
