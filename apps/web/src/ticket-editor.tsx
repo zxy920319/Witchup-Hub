@@ -39,7 +39,7 @@ export function EditTicket({
   const [limits, setLimits] = useState(initialLimits);
   const [resources, setResources] = useState(card.Resources || ""),
     [tools, setTools] = useState(card.Tools || "");
-  const [criteria, requireText] = useState(card.Criteria.join("\n")),
+  const [criteria, requireText] = useState((card.Criteria || []).join("\n")),
     [prepared, prepare] = useState(!!card.Prepared),
     [refs, link] = useState(card.Specs || []),
     [deps, depend] = useState(card.Dependencies || []),
@@ -74,7 +74,7 @@ export function EditTicket({
     [goal, setGoal] = useState(card.Goal ?? ""),
     [description, setDescription] = useState(card.Description),
     [priority, setPriority] = useState(card.Priority),
-    [tags, setTags] = useState(card.Tags.join("\n"));
+    [tags, setTags] = useState((card.Tags || []).join("\n"));
   const [busy, setBusy] = useState(false),
     [message, notify] = useState(""),
     [pending, keep] = useState("");
@@ -178,14 +178,14 @@ export function EditTicket({
       goal !== (card.Goal ?? "") ||
       description !== card.Description ||
       priority !== card.Priority ||
-      tags !== card.Tags.join("\n") ||
+      tags !== (card.Tags || []).join("\n") ||
       pending ||
       source !== (card.GoalSource ?? "") ||
       parent !== (card.Parent || "") ||
       state !== card.State ||
       due !== card.Due ||
       rank !== card.Rank ||
-      criteria !== card.Criteria.join("\n") ||
+      criteria !== (card.Criteria || []).join("\n") ||
       JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
       resources !== (card.Resources || "") ||
       tools !== (card.Tools || "") ||
@@ -251,7 +251,7 @@ export function EditTicket({
     if (busy) return;
     const planChanged = creating || kind !== (card.Type || "general") ||
       branch !== (card.WorkBranch || "") || target !== (card.TargetBranch || "") ||
-      criteria !== card.Criteria.join("\n") || JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
+      criteria !== (card.Criteria || []).join("\n") || JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
       resources !== (card.Resources || "") || tools !== (card.Tools || "") ||
       prepared !== !!card.Prepared || refs.join() !== (card.Specs || []).join() ||
       deps.join() !== (card.Dependencies || []).join();
@@ -267,7 +267,7 @@ export function EditTicket({
     const moving = !creating && parent !== (card.Parent || "");
     const moveOnly = moving && source === (card.GoalSource ?? "") && !planChanged && title === card.Title &&
       goal === (card.Goal ?? "") && description === card.Description && priority === card.Priority &&
-      tags === card.Tags.join("\n") && due === card.Due && state === card.State &&
+      tags === (card.Tags || []).join("\n") && due === card.Due && state === card.State &&
       rank === card.Rank && archived === card.Archived;
     if (!pending && moving && !moveOnly && (!structural || Object.keys(descendants).length)) {
       notify(t("Save other edits separately from the move.", "请将父任务调整与其他修改分开保存。"));

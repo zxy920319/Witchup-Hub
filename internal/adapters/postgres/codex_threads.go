@@ -32,6 +32,8 @@ func (g Grants) resolveThread(ctx context.Context, tx pgx.Tx, grant uuid.UUID, n
 		}
 		return sid, false, nil
 	}
+	// Shared grants still require a canonical UUID. The CLI maps non-UUID and
+	// non-Codex identities onto a deterministic namespaced UUID before authorize.
 	if id, e := uuid.Parse(native); e != nil || id == uuid.Nil || id.String() != native {
 		return uuid.Nil, false, pgx.ErrNoRows
 	}

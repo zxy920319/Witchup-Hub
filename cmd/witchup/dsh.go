@@ -18,10 +18,11 @@ func dshCommand(args []string, dir, session string, in io.Reader, out io.Writer)
 		return invalid
 	}
 	project, e := uuid.Parse(args[0])
-	id, bad := uuid.Parse(strings.TrimPrefix(session, "session-"))
-	if e != nil || project == uuid.Nil || project.String() != args[0] || bad != nil || id == uuid.Nil || session != "session-"+id.String() {
+	label, ok := dshLabel(session)
+	if e != nil || project == uuid.Nil || project.String() != args[0] || !ok {
 		return invalid
 	}
+	session = label
 	native := "dsh:" + session
 	root := filepath.Join(dir, "Witchup", "dsh", project.String())
 	path := profilePath(root, native)

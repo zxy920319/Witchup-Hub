@@ -217,14 +217,69 @@ func threadProfile(dir, native string) (profile, error) {
 }
 
 func run(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
+	flag, rest, err := takeSessionFlag(args)
+	if err != nil {
+		return err
+	}
+	args = rest
 	if len(args) > 0 && args[0] == "dsh" {
-		return dshCommand(args[1:], dir, os.Getenv("WITCHUP_DSH_SESSION"), stdin, stdout)
+		session, err := selectDSHSession(flag, os.Getenv)
+		if err != nil {
+			return err
+		}
+		id, idErr := identityFrom("dsh", "dsh", session)
+		if idErr == nil {
+			activeSession = id
+		}
+		return dshCommand(args[1:], dir, session, stdin, stdout)
+	}
+	if sessionlessCommand(args) {
+		native = optionalSessionNative(flag, native)
+		return boundCommand(args, dir, native, stdin, stdout)
+	}
+	if flag != "" {
+		id, err := identityFrom("generic", "--session", flag)
+		if err != nil {
+			return err
+		}
+		native = id.Native
+		activeSession = id
+	} else if native == "" {
+		id, _, err := resolveSession(args, os.Getenv)
+		if err != nil {
+			return err
+		}
+		native = id.Native
+		activeSession = id
+	} else if activeSession.Native != native {
+		activeSession = currentIdentity(native)
 	}
 	if strings.HasPrefix(native, "dsh:") {
 		return invalid
 	}
 	return boundCommand(args, dir, native, stdin, stdout)
 }
+
+func optionalSessionNative(flag, native string) string {
+	if flag != "" {
+		id, err := identityFrom("generic", "--session", flag)
+		if err != nil || strings.HasPrefix(id.Native, "dsh:") {
+			return ""
+		}
+		activeSession = id
+		return id.Native
+	}
+	if native != "" && !strings.HasPrefix(native, "dsh:") {
+		return native
+	}
+	id, _, err := resolveSession(nil, os.Getenv)
+	if err != nil || id.Native == "" || strings.HasPrefix(id.Native, "dsh:") {
+		return ""
+	}
+	activeSession = id
+	return id.Native
+}
+
 func boundCommand(args []string, dir, native string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) > 0 && args[0] == "desktop" {
 		return desktopCommand(args[1:], dir, stdin, stdout)
@@ -312,7 +367,7 @@ func boundCommand(args []string, dir, native string, stdin io.Reader, stdout io.
 		return manageSkill(home, args[1], stdout)
 	}
 	if len(args) == 0 || dir == "" || native == "" {
-		return errors.New("set CODEX_THREAD_ID and supply a command")
+		return missingSession()
 	}
 	path := profilePath(dir, native)
 	action := args[0]
@@ -468,11 +523,32 @@ func boundCommand(args []string, dir, native string, stdin io.Reader, stdout io.
 			return err
 		}
 	}
+	if args[0] == "status" || args[0] == "login" {
+		return writeStatus(stdout, currentIdentity(native), out, "authorized")
+	}
 	return json.NewEncoder(stdout).Encode(out)
 }
+
+func writeStatus(stdout io.Writer, id sessionIdentity, out any, authorization string) error {
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	var payload map[string]any
+	if json.Unmarshal(raw, &payload) != nil {
+		return json.NewEncoder(stdout).Encode(out)
+	}
+	payload["agent"] = id.Agent
+	payload["session_source"] = id.Source
+	payload["agent_session_id"] = id.Raw
+	payload["native_id"] = id.Native
+	payload["authorization"] = authorization
+	return json.NewEncoder(stdout).Encode(payload)
+}
+
 func main() {
 	dir, _ := os.UserConfigDir()
-	if err := run(os.Args[1:], dir, os.Getenv("CODEX_THREAD_ID"), os.Stdin, os.Stdout); err != nil {
+	if err := run(os.Args[1:], dir, "", os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
