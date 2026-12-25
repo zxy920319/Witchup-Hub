@@ -1,12 +1,12 @@
 # Memory 兼容性基线（MI-01）
 
-上游 [Witchup Memory](https://github.com/zxy920319/Witchup-Memory) 的 standard/ 与 contracts/openapi.yaml 定义标准和接口。upstream.json 仅记录审核过的版本和摘要。P13 以 [Hub 设备授权协议](../device-consent.md) 为准。Memory 读取走统一 Skill 与现有 Windows CLI：日常 PATH 在 Desktop 采用新版本前仍可能是 witchup.exe，源码构建使用 WuMode-Cli 的 wumode.exe，不另设客户端。
+上游 [Witchup Memory](https://github.com/zxy920319/WuMode-Memory) 的 standard/ 与 contracts/openapi.yaml 定义标准和接口。upstream.json 仅记录审核过的版本和摘要。P13 以 [Hub 设备授权协议](../device-consent.md) 为准。Memory 读取走统一 Skill 与现有 Windows CLI：日常 PATH 在 Desktop 采用新版本前仍可能是 witchup.exe，源码构建使用 WuMode-Cli 的 wumode.exe，不另设客户端。
 
 使用 Python 3.10+、PyYAML 6 和 Git。下列检查不访问网络，不导入上游代码，不依赖生产服务。第一条仅检查 Hub 本地基线和测试样例，第二条需要有权读取的上游本地仓库，默认检查其 HEAD。
 
 ```sh
 python -B api/memory/test_baseline.py
-python -B api/memory/audit.py ../Witchup-Memory --ref main
+python -B api/memory/audit.py ../WuMode-Memory --ref main
 ```
 
 审查新版本时先在上游更新本地引用，再传入候选提交。脚本固定解析一次提交，按 Git 原始字节核对契约摘要、五个操作、目录树、提交身份及 27 份基线文档的 ID 和归属。任一变化须核对差异及兼容性后在同一 PR 更新锁和相关断言。固定清单只用于兼容性审查，运行时同步不应限制知识库增长。

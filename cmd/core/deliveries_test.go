@@ -64,14 +64,14 @@ func TestDeliveryPostgres(t *testing.T) {
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: p, ProjectKey: "TEST", Name: "Hub", DefaultTicketType: "code"})
 	must(err)
-	_, err = pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,1478474222,'zxy920319/Witchup-Hub','main','merge')", ws, p, uuid.New())
+	_, err = pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,1478474222,'zxy920319/WuMode-Hub','main','merge')", ws, p, uuid.New())
 	must(err)
 	server := ownerServer{store: db.Owners{Pool: pool, Workspace: ws}}
-	link := "https://github.com/zxy920319/Witchup-Hub/pull/72"
+	link := "https://github.com/zxy920319/WuMode-Hub/pull/72"
 	cmd := panelCommand{Action: "import", Body: link, ID: uuid.New(), Project: p}
 	now := time.Now().UTC().Truncate(time.Second)
 	pull := githubapp.Pull{Number: 72, URL: link, State: "closed", Merged: true, MergedAt: &now, Updated: now, SHA: strings.Repeat("a", 40), Title: "Example"}
-	pull.Base.Repo = githubapp.RepoInfo{ID: 1478474222, FullName: "zxy920319/Witchup-Hub"}
+	pull.Base.Repo = githubapp.RepoInfo{ID: 1478474222, FullName: "zxy920319/WuMode-Hub"}
 	if path := os.Getenv("WITCHUP_PR72_FIXTURE"); path != "" {
 		raw, e := os.ReadFile(path)
 		must(e)
@@ -421,7 +421,7 @@ func TestDeliveryPostgres(t *testing.T) {
 	if validRemote("https://user:pass@example.org/repo") || saveRepo("", "bad..branch", 0) == nil {
 		t.Fatal("invalid configuration accepted")
 	}
-	must(saveRepo("https://github.com/zxy920319/Witchup-Hub.git", "release/test", 0))
+	must(saveRepo("https://github.com/zxy920319/WuMode-Hub.git", "release/test", 0))
 	if saveRepo("git@example.org:team/project.git", "main", 0) == nil {
 		t.Fatal("stale edit accepted")
 	}
