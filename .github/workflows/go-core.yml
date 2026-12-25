@@ -101,7 +101,7 @@ jobs:
       - run: npm test -w @wumode/web
       - run: node --test integrations/magicmirror/agenda.test.mjs
       - name: Exercise home navigation and quick capture in Chrome
-        run: npm run test:home -w @witchup/web
+        run: npm run test:home -w @wumode/web
       - name: Exercise owner and calendar flows in Chrome
         env:
           WUMODE_TEST_OWNER_BROWSER: '1'

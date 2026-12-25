@@ -475,11 +475,13 @@ The Witchup grant is independently checked with remote status when a profile
 exists. An unverified response can indicate either lost access or connectivity.
 No Core-side Codex executable, background task or model credential is needed.
 
-Vault runs `witchup skill sync` using the installed Windows CLI. The CLI
-embeds WuMode-Cli `cmd/wumode/SKILL.md` and `cmd/wumode/skills/*/*.md`. Full sync writes
-the base and five independent modules under ~/.agents/skills. Hosts may use
-each SKILL.md or load its adjacent guide.md only when needed. Run
-`witchup skill list` for relative path, bundled SHA-256 and local status.
+Vault runs `witchup skill sync` using the installed Windows CLI until Desktop
+adopts the WuMode binary. Source builds from WuMode-Cli use `wumode skill sync`.
+The CLI embeds WuMode-Cli `cmd/wumode/SKILL.md` and `cmd/wumode/skills/*/*.md`.
+Full sync writes the base and five independent modules under ~/.agents/skills.
+Hosts may use each SKILL.md or load its adjacent guide.md only when needed. Run
+`witchup skill list` on the installed PATH client, or `wumode skill list` from a
+source build, for relative path, bundled SHA-256 and local status.
 Supply an exact directory name to list, install, update or sync only that
 entry. Unknown contents are preserved. Sync can stop after installing some
 files, so check the inventory and reconcile protected files before retrying.
