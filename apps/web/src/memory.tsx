@@ -411,7 +411,7 @@ function Browser({
         <>
           <a
             href={
-              "https://github.com/zxy920319/Witchup-Memory/blob/" +
+              "https://github.com/zxy920319/WuMode-Memory/blob/" +
               source.commit +
               "/" +
               item.Path.split("/").map(encodeURIComponent).join("/")

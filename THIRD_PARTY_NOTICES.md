@@ -4,10 +4,10 @@ The root MIT license applies to original project code and documentation. It does
 
 The following assets are preserved in the archived prototype.
 
-- Instrument Sans: SIL Open Font License, preserved in [archived notice](https://github.com/zxy920319/Witchup-Hub/blob/witchup-legacy-final/prototypes/collaboration-hifi/assets/fonts/instrumentsans-OFL.txt).
-- DM Mono: SIL Open Font License, preserved in [archived notice](https://github.com/zxy920319/Witchup-Hub/blob/witchup-legacy-final/prototypes/collaboration-hifi/assets/fonts/dmmono-OFL.txt).
-- UI icons: original source and license metadata are preserved in [archived notice](https://github.com/zxy920319/Witchup-Hub/blob/witchup-legacy-final/prototypes/collaboration-hifi/assets/icons/icons-credits.json).
-- Photographs: credited to Tobias Keller, sayid he, Adriel Kloppenburg, Corey Serravite and KC Shum. See [photograph sources and license links](https://github.com/zxy920319/Witchup-Hub/blob/witchup-legacy-final/prototypes/collaboration-hifi/assets/backgrounds/SOURCES.md) and per-image provenance files.
+- Instrument Sans: SIL Open Font License, preserved in [archived notice](https://github.com/zxy920319/WuMode-Hub/blob/witchup-legacy-final/prototypes/collaboration-hifi/assets/fonts/instrumentsans-OFL.txt).
+- DM Mono: SIL Open Font License, preserved in [archived notice](https://github.com/zxy920319/WuMode-Hub/blob/witchup-legacy-final/prototypes/collaboration-hifi/assets/fonts/dmmono-OFL.txt).
+- UI icons: original source and license metadata are preserved in [archived notice](https://github.com/zxy920319/WuMode-Hub/blob/witchup-legacy-final/prototypes/collaboration-hifi/assets/icons/icons-credits.json).
+- Photographs: credited to Tobias Keller, sayid he, Adriel Kloppenburg, Corey Serravite and KC Shum. See [photograph sources and license links](https://github.com/zxy920319/WuMode-Hub/blob/witchup-legacy-final/prototypes/collaboration-hifi/assets/backgrounds/SOURCES.md) and per-image provenance files.
 
 Retain relevant attribution and license notices when redistributing these assets. Example project references are design material, not evidence of access to an external project or device.
 

@@ -28,7 +28,7 @@ With no owner configuration the development server exposes a memory-backed previ
 
 ## Reference the former desktop product
 
-[witchup-legacy-final](https://github.com/zxy920319/Witchup-Hub/tree/witchup-legacy-final) preserves the complete tree at `9a44915`, including the Node API, Electron installer, CLI, design prototypes and historical tests. Inspect files without changing branches.
+[witchup-legacy-final](https://github.com/zxy920319/WuMode-Hub/tree/witchup-legacy-final) preserves the complete tree at `9a44915`, including the Node API, Electron installer, CLI, design prototypes and historical tests. Inspect files without changing branches.
 
 ```sh
 git fetch origin tag witchup-legacy-final
