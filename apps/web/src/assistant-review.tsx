@@ -146,9 +146,9 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      }}>{t("Review only","仅评审工单")}</button>}
    </div>
    {ticket && dispatch && <div className="assistant-bar">
-      <strong>{t("Development","开发请求")} · {dispatch.agent==="dsh"?"DeepSeek Harness":dispatch.agent==="agy"?"Antigravity":dispatch.agent==="grok"?"Grok":"Codex"}</strong>
+      <strong>{t("Development","开发请求")} · {dispatch.agent==="dsh"?"DeepSeek Harness":dispatch.agent==="agy"?"Antigravity":dispatch.agent==="grok"?"Grok":dispatch.agent==="codebuddy"?"CodeBuddy":"Codex"}</strong>
      <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
-      {dispatch.agent!=="dsh" && dispatch.agent!=="agy" && dispatch.agent!=="grok" && dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
+      {dispatch.agent!=="dsh" && dispatch.agent!=="agy" && dispatch.agent!=="grok" && dispatch.agent!=="codebuddy" && dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
        <a className="open-codex-session" href={"codex://threads/"+dispatch.codexThread} title={t("Use on the computer running this task","请在执行任务的电脑上打开")}>{t("Open in local Codex","在本机 Codex 打开会话")}</a>}
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
@@ -165,6 +165,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
         <option value="dsh">DeepSeek Harness</option>
         <option value="agy">Antigravity</option>
         <option value="grok">Grok</option>
+        <option value="codebuddy">CodeBuddy</option>
      </select>
      {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>{setDelivery(e.target.checked);localStorage.setItem(deliveryKey,String(e.target.checked))}}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
       <small>{t("The chosen agent may send the ticket, instructions and specs to its provider and edit an isolated workspace. Unclaimed requests expire in 2 minutes.","派发即允许所选 Agent 将任务、指令和 Spec 发送至对应服务商，并修改隔离工作区。两分钟未领取自动失效。")}</small>
