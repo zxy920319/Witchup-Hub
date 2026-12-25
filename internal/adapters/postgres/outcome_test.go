@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/core/fulfillment"
+	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
 )
 
 func TestRuntimeOutcome(t *testing.T) {

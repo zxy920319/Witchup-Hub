@@ -5,9 +5,9 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/zxy920319/witchup/internal/core/repository"
-	"github.com/zxy920319/witchup/internal/desktop"
-	"github.com/zxy920319/witchup/internal/remote"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/desktop"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"strings"
 )
 

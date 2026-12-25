@@ -1,8 +1,8 @@
-# Witchup Hub PWA
+# WuMode Hub PWA
 
-From the repository root run `npm ci --ignore-scripts`, then `npm run build -w @witchup/web`. Vite builds the React entry in `src/calendar.tsx` and the service worker into `calendar-dist/`. Core serves the owner board at `/app/`. Run `npm test -w @witchup/web` for model tests.
+From the repository root run `npm ci --ignore-scripts`, then `npm run build -w @wumode/web`. Vite builds the React entry in `src/calendar.tsx` and the service worker into `calendar-dist/`. Core serves the owner board at `/app/`. Run `npm test -w @wumode/web` for model tests.
 
-Browser tests exercise the Go handler with disposable PostgreSQL. Set `WITCHUP_TEST_POSTGRES`, `WITCHUP_TEST_OWNER_BROWSER=1` and `WITCHUP_TEST_CALENDAR_BROWSER=1`, then run `go test -count=1 ./cmd/core`. Install Edge on Windows or Chrome on Linux.
+Browser tests exercise the Go handler with disposable PostgreSQL. Set `WUMODE_TEST_POSTGRES`, `WUMODE_TEST_OWNER_BROWSER=1` and `WUMODE_TEST_CALENDAR_BROWSER=1`, then run `go test -count=1 ./cmd/core`. Matching `WITCHUP_*` names remain accepted during upgrade. Install Edge on Windows or Chrome on Linux.
 
 The [archived desktop web client](https://github.com/zxy920319/WuMode-Hub/tree/witchup-legacy-final/apps/web) includes the old host and prototype build instructions.
 

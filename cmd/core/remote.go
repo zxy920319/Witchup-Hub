@@ -6,10 +6,11 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/core/fulfillment"
-	"github.com/zxy920319/witchup/internal/remote"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"net/http"
 	"strings"
 )
@@ -20,8 +21,8 @@ const resolveTicketSQL = `SELECT t.id FROM ticket_numbers n JOIN ticket_work t
  WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_key=$3`
 
 func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Witchup-Version", remote.Version)
-	if !single(r, "Witchup-Version", remote.Version) {
+	w.Header().Set(compat.VersionHeader, remote.Version)
+	if !compat.SingleHeader(r, compat.VersionHeader, compat.LegacyVersionHeader, remote.Version) {
 		w.WriteHeader(426)
 		return
 	}

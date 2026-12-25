@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
 // SyncAccess redeems only deltas explicitly addressed to this live grant.

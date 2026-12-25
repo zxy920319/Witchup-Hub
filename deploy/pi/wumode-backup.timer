@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily WuMode NAS backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Europe/London
+Persistent=true
+Unit=wumode-backup.service
+
+[Install]
+WantedBy=timers.target

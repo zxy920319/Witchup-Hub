@@ -5,14 +5,15 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/zxy920319/witchup/internal/core"
-	"github.com/zxy920319/witchup/migrations"
+	"github.com/zxy920319/WuMode-Hub/internal/core"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
 // Migration is an explicit operator step, never a side effect of serving HTTP.
@@ -35,12 +36,12 @@ func migrateOwner(ctx context.Context) error {
 // Probe the local TLS listener with the canonical HTTPS Host and SNI. Never
 // follow redirects or consult an outbound proxy for an internal health check.
 func ready(ctx context.Context) error {
-	addr := os.Getenv("WITCHUP_CORE_ADDR")
-	origin := os.Getenv("WITCHUP_OWNER_ORIGIN")
+	addr := compat.Getenv("WUMODE_CORE_ADDR")
+	origin := compat.Getenv("WUMODE_OWNER_ORIGIN")
 	if _, err := core.Address(addr); err != nil {
 		return err
 	}
-	pem, err := os.ReadFile(os.Getenv("WITCHUP_OWNER_CERT"))
+	pem, err := os.ReadFile(compat.Getenv("WUMODE_OWNER_CERT"))
 	if err != nil {
 		return err
 	}

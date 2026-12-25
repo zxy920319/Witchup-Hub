@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"unicode/utf8"
 
-	"github.com/zxy920319/witchup/internal/core/canonical"
+	"github.com/zxy920319/WuMode-Hub/internal/core/canonical"
 )
 
 // Canonical context JSON sorts object keys by code point, preserves array order,

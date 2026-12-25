@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/knowledge"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 	"unicode/utf8"
 )
 

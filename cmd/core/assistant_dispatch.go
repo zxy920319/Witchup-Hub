@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"net/http"
 	"strings"
 )
@@ -175,7 +175,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 	done(state)
 }
 
-// The device credential only reserves a dispatch. Witchup claim/start remains
+// The device credential only reserves a dispatch. WuMode claim/start remains
 // mandatory and uses the separately authorized execution identity.
 func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx.Tx, in assistantInput, op string, finish func(any)) {
 	ctx := r.Context()

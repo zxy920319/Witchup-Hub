@@ -24,9 +24,9 @@ func TestPackageHealth(t *testing.T) {
 	if err := os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WITCHUP_OWNER_CERT", cert)
-	t.Setenv("WITCHUP_CORE_ADDR", server.Listener.Addr().String())
-	t.Setenv("WITCHUP_OWNER_ORIGIN", "https://example.com:9443")
+	t.Setenv("WUMODE_OWNER_CERT", cert)
+	t.Setenv("WUMODE_CORE_ADDR", server.Listener.Addr().String())
+	t.Setenv("WUMODE_OWNER_ORIGIN", "https://example.com:9443")
 	if err := ready(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestPackageHealth(t *testing.T) {
 	if ready(t.Context()) == nil {
 		t.Fatal("unready database accepted")
 	}
-	t.Setenv("WITCHUP_CORE_ADDR", "0.0.0.0:29457")
+	t.Setenv("WUMODE_CORE_ADDR", "0.0.0.0:29457")
 	if ready(t.Context()) == nil {
 		t.Fatal("non-loopback probe")
 	}

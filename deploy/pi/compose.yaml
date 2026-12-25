@@ -1,4 +1,4 @@
-name: witchup-pi
+name: wumode-pi
 x-logging: &logs
   driver: json-file
   options:
@@ -13,7 +13,7 @@ services:
     logging: *logs
     command: ["postgres", "-c", "listen_addresses=", "-c", "max_connections=30", "-c", "max_wal_size=256MB", "-c", "temp_file_limit=64MB"]
     environment:
-      POSTGRES_DB: witchup
+      POSTGRES_DB: wumode
       POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
       POSTGRES_PASSWORD_FILE: /run/secrets/admin
     volumes:
@@ -29,7 +29,7 @@ services:
       - ./init.sql:/docker-entrypoint-initdb.d/10-core.sql:ro
       - socket:/var/run/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "test \"$$(cat /proc/1/comm)\" = postgres && pg_isready -U postgres -d witchup"]
+      test: ["CMD-SHELL", "test \"$$(cat /proc/1/comm)\" = postgres && (pg_isready -U postgres -d wumode || pg_isready -U postgres -d witchup)"]
       interval: 5s
       timeout: 4s
       retries: 12
@@ -46,16 +46,16 @@ services:
     depends_on:
       db: {condition: service_healthy}
     environment:
-      WITCHUP_SYNC_PROJECT: ${WITCHUP_SYNC_PROJECT:-}
-      WITCHUP_CORE_ADDR: 127.0.0.1:29457
-      WITCHUP_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=witchup sslmode=disable pool_max_conns=8"
-      WITCHUP_OWNER_PROJECT: ${PI_PROJECT:?explicit project UUID}
-      WITCHUP_OWNER_WORKSPACE: ${PI_WORKSPACE:?explicit workspace UUID}
-      WITCHUP_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
-      WITCHUP_OWNER_CERT: /tls/cert.pem
-      WITCHUP_OWNER_TAILSCALE_ID: ${PI_TAILSCALE_USER_ID:?verified numeric owner ID}
-      WITCHUP_OWNER_KEY: /tls/key.pem
-      WITCHUP_DEVICE_KEYS: /device-keys
+      WUMODE_SYNC_PROJECT: ${WUMODE_SYNC_PROJECT:-${WITCHUP_SYNC_PROJECT:-}}
+      WUMODE_CORE_ADDR: 127.0.0.1:29457
+      WUMODE_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=wumode sslmode=disable pool_max_conns=8"
+      WUMODE_OWNER_PROJECT: ${PI_PROJECT:?explicit project UUID}
+      WUMODE_OWNER_WORKSPACE: ${PI_WORKSPACE:?explicit workspace UUID}
+      WUMODE_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
+      WUMODE_OWNER_CERT: /tls/cert.pem
+      WUMODE_OWNER_TAILSCALE_ID: ${PI_TAILSCALE_USER_ID:?verified numeric owner ID}
+      WUMODE_OWNER_KEY: /tls/key.pem
+      WUMODE_DEVICE_KEYS: /device-keys
     volumes:
       - socket:/var/run/postgresql:ro
       - type: bind

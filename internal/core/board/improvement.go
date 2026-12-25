@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core/executioncontext"
-	"github.com/zxy920319/witchup/internal/core/requirements"
+	"github.com/zxy920319/WuMode-Hub/internal/core/executioncontext"
+	"github.com/zxy920319/WuMode-Hub/internal/core/requirements"
 )
 
 type Improvement struct {

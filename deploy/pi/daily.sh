@@ -2,16 +2,17 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
+source ./names.sh
 : "${WEBDAV_DIR:?dedicated HTTPS folder}" "${WEBDAV_CONFIG:?private curl config}" "${PI_ROOT:?}"
-[[ $WEBDAV_DIR == https://*/witchup/ && $(stat -c '%a' "$WEBDAV_CONFIG") =~ ^[46]00$ ]] || exit 2
-exec 9>/run/witchup-backup.lock
+[[ ( $WEBDAV_DIR == https://*/wumode/ || $WEBDAV_DIR == https://*/witchup/ ) && $(stat -c '%a' "$WEBDAV_CONFIG") =~ ^[46]00$ ]] || exit 2
+exec 9>/run/wumode-backup.lock
 flock -n 9
 export DB_CONTAINER
 DB_CONTAINER=${DB_CONTAINER:-$(docker compose ps -q db)}
 test -n "$DB_CONTAINER"
 source ./staging.sh
-stage="$volume/witchup-upload"
-scratch witchup-upload
+stage="$volume/wumode-upload"
+scratch wumode-upload
 trap 'rm -rf --one-file-system -- "$stage"' EXIT
 name="core-$(date -u +%Y%m%dT%H%M%SZ)-$(cat /proc/sys/kernel/random/uuid).tar"
 date -u +%s > "$stage/point"

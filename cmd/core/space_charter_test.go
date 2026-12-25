@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/adapters/githubapp"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"strings"
 	"testing"
 )

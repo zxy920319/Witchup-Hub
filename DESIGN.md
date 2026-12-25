@@ -1,5 +1,5 @@
 ---
-name: "Witchup Hub"
+name: "WuMode Hub"
 description: "以 Project Board 为基准的个人工作空间，使用深紫导航、浅灰紫画布和白色工作表面。"
 colors:
   primary: "#6142b8"
@@ -34,7 +34,7 @@ rounded:
   panel: "12px"
 ---
 
-# Design System: Witchup Hub
+# Design System: WuMode Hub
 
 ## Overview
 

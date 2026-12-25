@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/adapters/githubapp"
-	"github.com/zxy920319/witchup/internal/core/knowledge"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
 // Local service administration only. Requires the owner database and GitHub
@@ -21,11 +22,11 @@ func memoryAdmin(parent context.Context, action string) error {
 		return err
 	}
 	defer store.Pool.Close()
-	app, err := configuredApp(os.Getenv("WITCHUP_GITHUB_APP_FILE"))
+	app, err := configuredApp(compat.Getenv("WUMODE_GITHUB_APP_FILE"))
 	if err != nil {
 		return err
 	}
-	cfg, err := configuredMemory(app, os.Getenv("WITCHUP_MEMORY_REPOSITORY_ID"), os.Getenv("WITCHUP_MEMORY_BRANCH"))
+	cfg, err := configuredMemory(app, compat.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), compat.Getenv("WUMODE_MEMORY_BRANCH"))
 	if err != nil || cfg == nil {
 		return githubapp.ErrInvalid
 	}
@@ -51,11 +52,11 @@ func memoryAdmin(parent context.Context, action string) error {
 func memoryBudget(parent context.Context, commit string) error {
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
-	app, err := configuredApp(os.Getenv("WITCHUP_GITHUB_APP_FILE"))
+	app, err := configuredApp(compat.Getenv("WUMODE_GITHUB_APP_FILE"))
 	if err != nil {
 		return err
 	}
-	cfg, err := configuredMemory(app, os.Getenv("WITCHUP_MEMORY_REPOSITORY_ID"), os.Getenv("WITCHUP_MEMORY_BRANCH"))
+	cfg, err := configuredMemory(app, compat.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), compat.Getenv("WUMODE_MEMORY_BRANCH"))
 	if err != nil || cfg == nil {
 		return githubapp.ErrInvalid
 	}

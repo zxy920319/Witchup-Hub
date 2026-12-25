@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
 )
 
 // RestoreTarget is an isolated M1 target, bound to one empty owner workspace.

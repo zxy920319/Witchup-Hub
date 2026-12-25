@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io/fs"
 	"net/http/httptest"
 	"os"
@@ -19,8 +20,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/knowledge"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
 type acceptanceTree map[string][]byte
@@ -85,12 +86,12 @@ func memoryClientPackage(root string) (string, error) {
 }
 
 func memoryClientRoot() (string, string, error) {
-	root := os.Getenv("WITCHUP_TEST_CLIENT_ROOT")
+	root := compat.Getenv("WUMODE_TEST_CLIENT_ROOT")
 	if root == "" {
-		return "", "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT is required")
+		return "", "", fmt.Errorf("WUMODE_TEST_CLIENT_ROOT is required")
 	}
 	if !filepath.IsAbs(root) {
-		return "", "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT must be an absolute path")
+		return "", "", fmt.Errorf("WUMODE_TEST_CLIENT_ROOT must be an absolute path")
 	}
 	pkg, err := memoryClientPackage(root)
 	if err != nil {

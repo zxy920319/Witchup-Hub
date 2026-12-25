@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/zxy920319/witchup/internal/core/evidence"
-	"github.com/zxy920319/witchup/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/core/evidence"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 )
 
 // Checks evaluates GitHub check runs and commit statuses. Each required

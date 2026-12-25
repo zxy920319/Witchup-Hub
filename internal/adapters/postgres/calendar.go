@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/zxy920319/witchup/internal/core/calendar"
+	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 )
 
 // CalendarWrite is scoped by the authorized owner, even for project-linked entries.

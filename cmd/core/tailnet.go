@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"github.com/zxy920319/witchup/internal/core"
+	"github.com/zxy920319/WuMode-Hub/internal/core"
 	"io"
 	"net"
 	"net/http"

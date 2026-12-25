@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/remote"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
 // Content is bound to the caller's authorized workspace and command transaction.

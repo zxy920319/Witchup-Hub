@@ -1,5 +1,5 @@
 {
-  "name": "@witchup/legacy-codec",
+  "name": "@wumode/legacy-codec",
   "private": true,
   "type": "module",
   "dependencies": {

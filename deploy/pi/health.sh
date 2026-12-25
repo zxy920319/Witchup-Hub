@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+source ./names.sh
 : "${PI_ROOT:?}"
 free_kib=$(df -Pk "$PI_ROOT" | awk 'END {print $4}')
 echo "free_kib=$free_kib"
@@ -12,7 +13,8 @@ if [[ -f $PI_ROOT/last-backup ]]; then
 fi
 echo "verified_backup_age_seconds=$age"
 db=${DB_CONTAINER:-$(docker compose ps -q db)}
-docker exec -i -u postgres "$db" psql -X -v ON_ERROR_STOP=1 -At -d witchup <<'SQL'
+hub_db=$(wumode_hub_db "$db")
+docker exec -i -u postgres "$db" psql -X -v ON_ERROR_STOP=1 -At -d "$hub_db" <<'SQL'
 SELECT 'queue|'||state||'|'||count(*) FROM outbox_jobs GROUP BY state;
 SELECT 'queue_total|'||count(*)||'|expired_leases|'||count(*) FILTER(WHERE state='leased' AND lease_until<now()) FROM outbox_jobs;
 SELECT 'reminders_due|'||count(*) FILTER(WHERE state='pending' AND available_at<=now())||'|unresolved|'||count(*) FILTER(WHERE state IN ('unknown','dead','missed')) FROM outbox_jobs WHERE topic='calendar.reminder';

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 )
 
 type installedCalendar struct {
@@ -38,7 +39,7 @@ func (s *ownerServer) appData(w http.ResponseWriter, r *http.Request, owner uuid
 		v.ownerDay(w, r, strings.TrimPrefix(r.URL.Path, "/app/data/agenda/"))
 		return
 	}
-	if key := r.Header.Get("X-Witchup-Project"); key != "" {
+	if key := compat.Header(r, compat.ProjectHeader, compat.LegacyProjectHeader); key != "" {
 		id, err := uuid.Parse(key)
 		if err != nil {
 			w.WriteHeader(400)

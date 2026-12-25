@@ -6,16 +6,16 @@ BUILD_PID=$$
 if [ -r /proc/$$/winpid ]; then BUILD_PID=$(cat /proc/$$/winpid); fi
 REVISION=$(git rev-parse HEAD)
 RUN_ID=tmp.$(node -p "require('crypto').randomBytes(8).toString('hex')")
-IMAGE=witchup:probe-$RUN_ID
+IMAGE=wumode:probe-$RUN_ID
 export BUILD_PID REVISION RUN_ID IMAGE
 lease() { node deploy/pi/build-lifecycle.mjs "$1"; }
 lease begin
 if [ "${1:-}" = interrupted ]; then
   printf 'FROM scratch\nCMD ["/probe"]\n' | docker build --quiet -t "$IMAGE" \
-    --label witchup.product=hub --label witchup.temporary=true --label witchup.purpose=release \
-    --label "witchup.run=$RUN_ID" --label "org.opencontainers.image.revision=$REVISION" - >/dev/null
-  docker create --label witchup.product=hub --label witchup.temporary=true \
-    --label witchup.purpose=smoke --label "witchup.run=$RUN_ID" "$IMAGE" >/dev/null
+    --label wumode.product=hub --label wumode.temporary=true --label wumode.purpose=release \
+    --label "wumode.run=$RUN_ID" --label "org.opencontainers.image.revision=$REVISION" - >/dev/null
+  docker create --label wumode.product=hub --label wumode.temporary=true \
+    --label wumode.purpose=smoke --label "wumode.run=$RUN_ID" "$IMAGE" >/dev/null
   echo "$IMAGE"
   # Simulate a process killed before it can invoke its exit trap.
   exit 0
@@ -27,5 +27,5 @@ old=$(sh deploy/pi/test-build-cleanup.sh interrupted)
 docker image inspect "$old" >/dev/null
 sh deploy/pi/test-build-cleanup.sh next
 test -z "$(docker image ls -q "$old")"
-test -z "$(docker ps -aq --filter "label=witchup.run=${old#witchup:probe-}")"
+test -z "$(docker ps -aq --filter "label=wumode.run=${old#wumode:probe-}")"
 echo "PASS interrupted image and smoke cleanup, active tag protected"

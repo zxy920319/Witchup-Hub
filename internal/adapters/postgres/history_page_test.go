@@ -3,7 +3,7 @@ package postgres
 import (
 	"encoding/json"
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/remote"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"testing"
 )
 

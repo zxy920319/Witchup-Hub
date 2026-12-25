@@ -6,7 +6,8 @@
 # service with the original credentials or network access during a drill.
 # export /private/hub.dump [schema]   (PGDATABASE selects the source)
 # preview /private/hub.dump
-# import /private/hub.dump SHA256 witchup_review_NAME
+# import /private/hub.dump SHA256 wumode_review_NAME
+# During upgrade, witchup_review_NAME is still accepted.
 set -eu
 umask 077
 file=$2
@@ -28,7 +29,7 @@ case "$1" in
   digest "$file"
   ;;
  import)
-  case "$4" in witchup_review_?*) ;; *) exit 2;; esac
+  case "$4" in wumode_review_?*|witchup_review_?*) ;; *) exit 2;; esac
   case "$4" in *[!a-z0-9_]*) exit 2;; esac
   test "${#4}" -le 63 || exit 2
   copy=$(mktemp)

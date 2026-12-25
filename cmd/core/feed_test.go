@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/calendar"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 )
 
 func testFeed(t *testing.T, ctx context.Context, v calendarView) {
@@ -64,7 +64,7 @@ func testFeed(t *testing.T, ctx context.Context, v calendarView) {
 		req := httptest.NewRequest("GET", "https://core.test/feeds/calendar.ics", nil)
 		req.URL.Scheme, req.URL.Host = "", ""
 		if code != 401 {
-			req.SetBasicAuth("witchup", grant.Token)
+			req.SetBasicAuth("wumode", grant.Token)
 		}
 		if code == 403 {
 			req.Method = "POST"

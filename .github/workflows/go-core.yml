@@ -45,7 +45,7 @@ jobs:
   postgres:
     name: PostgreSQL repository tests
     env:
-      WITCHUP_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+      WUMODE_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -65,7 +65,7 @@ jobs:
           go-version-file: go.mod
       - name: Exercise migrations, repository constraints and isolated restoration
         env:
-          WITCHUP_TEST_DRILL_CONTAINER: ${{ job.services.postgres.id }}
+          WUMODE_TEST_DRILL_CONTAINER: ${{ job.services.postgres.id }}
         shell: bash
         run: |
           go test -count=1 -v ./internal/adapters/postgres ./cmd/core | tee "$RUNNER_TEMP/postgres-tests.log"
@@ -75,7 +75,7 @@ jobs:
   web:
     name: Hub PWA and browser journeys
     env:
-      WITCHUP_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+      WUMODE_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -97,21 +97,21 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run build -w @witchup/web
-      - run: npm test -w @witchup/web
+      - run: npm run build -w @wumode/web
+      - run: npm test -w @wumode/web
       - run: node --test integrations/magicmirror/agenda.test.mjs
       - name: Exercise home navigation and quick capture in Chrome
-        run: npm run test:home -w @witchup/web
+        run: npm run test:home -w @wumode/web
       - name: Exercise owner and calendar flows in Chrome
         env:
-          WITCHUP_TEST_OWNER_BROWSER: '1'
-          WITCHUP_TEST_CALENDAR_BROWSER: '1'
+          WUMODE_TEST_OWNER_BROWSER: '1'
+          WUMODE_TEST_CALENDAR_BROWSER: '1'
         run: go test -count=1 -v -run '^(TestOwnerSessions|TestCalendarBrowser)$' ./cmd/core
 
   migration:
     name: Offline migration and historical compatibility
     env:
-      WITCHUP_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+      WUMODE_TEST_POSTGRES: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -136,6 +136,6 @@ jobs:
       - run: npm run test:migration
       - name: Check legacy codec and import an offline SQLite fixture
         env:
-          WITCHUP_TEST_EXPORT: '1'
-          WITCHUP_LEGACY_PARITY: '1'
+          WUMODE_TEST_EXPORT: '1'
+          WUMODE_LEGACY_PARITY: '1'
         run: go test -count=1 -v ./internal/core/recovery ./cmd/legacy-import

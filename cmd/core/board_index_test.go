@@ -4,7 +4,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"github.com/google/uuid"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"net/http/httptest"
 	"strings"
 	"testing"

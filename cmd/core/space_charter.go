@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 )
 
 type charterSource struct {

@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/core/knowledge"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
 // PublishedInstructions reads only Hub's immutable published revision. The

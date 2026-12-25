@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -15,12 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/adapters/legacy"
-	"github.com/zxy920319/witchup/internal/adapters/memory"
-	"github.com/zxy920319/witchup/internal/adapters/private"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/core/recovery"
-	"github.com/zxy920319/witchup/internal/core/requirements"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/legacy"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memory"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/private"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/internal/core/requirements"
 )
 
 const key = "338e78c6-40ea-4fc6-9d0d-b867850cd074"
@@ -332,7 +333,7 @@ func TestBundle(t *testing.T) {
 }
 
 func TestLegacyBridge(t *testing.T) {
-	if os.Getenv("WITCHUP_LEGACY_PARITY") != "1" {
+	if compat.Getenv("WUMODE_LEGACY_PARITY") != "1" {
 		t.Skip("requires Node and npm ci")
 	}
 	path, err := filepath.Abs("../../..")

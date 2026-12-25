@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http"
 	"os"
 	"strconv"
@@ -15,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/calendar"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 )
 
 // The opt-in local calendar preview has its own owner credential. The
@@ -29,16 +30,16 @@ type calendarView struct {
 }
 
 func calendarPreview(ctx context.Context, base http.Handler) (http.Handler, func(), error) {
-	dsn := os.Getenv("WITCHUP_CALENDAR_DATABASE")
+	dsn := compat.Getenv("WUMODE_CALENDAR_DATABASE")
 	if dsn == "" {
 		return base, func() {}, nil
 	}
-	project, err := uuid.Parse(os.Getenv("WITCHUP_CALENDAR_PROJECT"))
-	token := os.Getenv("WITCHUP_CALENDAR_TOKEN")
-	if err != nil || len(token) < 32 || token == os.Getenv("WITCHUP_CORE_FIXTURE_TOKEN") {
+	project, err := uuid.Parse(compat.Getenv("WUMODE_CALENDAR_PROJECT"))
+	token := compat.Getenv("WUMODE_CALENDAR_TOKEN")
+	if err != nil || len(token) < 32 || token == compat.Getenv("WUMODE_CORE_FIXTURE_TOKEN") {
 		return nil, nil, errors.New("invalid calendar configuration")
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := openDatabase(ctx, dsn)
 	if err != nil {
 		return nil, nil, errors.New("invalid calendar database")
 	}
@@ -256,7 +257,7 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 			receipt = calendarRevision(saved)
 		}
 		if err == nil && receipt != "" {
-			w.Header().Set("X-Witchup-Entry", receipt)
+			w.Header().Set("X-WuMode-Entry", receipt)
 		}
 	default:
 		w.WriteHeader(405)

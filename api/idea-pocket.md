@@ -41,7 +41,7 @@ Check status.context.idea_pocket for version, read and write. The distributed Wu
 
 ## Browser
 
-Open #ideas or #ideas?project=UUID. A selected project is offered on capture and can be unchecked. The signed-in owner uses POST /app/board/ideas with the same JSON requests, session and X-CSRF-Token. The response is the context value. project_id selects the reference or write project. Without it the Hub default project scopes command receipts only. The optional oldest search flag reverses update order within each pin group. Run WITCHUP_IDEA_TEST=1 node apps/web/test/home.browser.mjs after building to exercise the desktop and phone layouts with fixture responses.
+Open #ideas or #ideas?project=UUID. A selected project is offered on capture and can be unchecked. The signed-in owner uses POST /app/board/ideas with the same JSON requests, session and X-CSRF-Token. The response is the context value. project_id selects the reference or write project. Without it the Hub default project scopes command receipts only. The optional oldest search flag reverses update order within each pin group. Run WUMODE_IDEA_TEST=1 node apps/web/test/home.browser.mjs after building to exercise the desktop and phone layouts with fixture responses.
 
 Select a title to open Context, Timeline, Related and Sources. Compare a previous version before correcting a note. Retractions keep the original version. Select the corresponding project to see protected references. Copy and download request the displayed version. The Markdown preview disables embedded HTML, images and active links. If another writer updates the record, review both versions before resubmitting a draft.
 

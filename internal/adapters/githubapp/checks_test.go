@@ -2,8 +2,8 @@ package githubapp
 
 import (
 	"fmt"
-	"github.com/zxy920319/witchup/internal/core/evidence"
-	"github.com/zxy920319/witchup/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/core/evidence"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 	"net/http"
 	"strings"
 	"testing"

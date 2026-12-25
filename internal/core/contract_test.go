@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/zxy920319/witchup/internal/adapters/memory"
-	"github.com/zxy920319/witchup/internal/core"
-	"github.com/zxy920319/witchup/internal/coreclient"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memory"
+	"github.com/zxy920319/WuMode-Hub/internal/core"
+	"github.com/zxy920319/WuMode-Hub/internal/coreclient"
 )
 
 func TestGeneratedClientCompatibility(t *testing.T) {

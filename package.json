@@ -1,5 +1,5 @@
 {
-  "name": "witchup",
+  "name": "wumode-hub",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
@@ -13,14 +13,14 @@
   "scripts": {
     "dev": "go run ./cmd/core",
     "start": "go run ./cmd/core",
-    "build": "npm run build -w @witchup/web && go build ./...",
-    "typecheck": "npm run typecheck -w @witchup/web",
-    "test": "go test -count=1 ./... && npm test -w @witchup/web && npm run test:migration && node --test integrations/magicmirror/agenda.test.mjs",
+    "build": "npm run build -w @wumode/web && go build ./...",
+    "typecheck": "npm run typecheck -w @wumode/web",
+    "test": "go test -count=1 ./... && npm test -w @wumode/web && npm run test:migration && node --test integrations/magicmirror/agenda.test.mjs",
     "test:migration": "node --test internal/adapters/legacy/*.test.mjs",
     "docs:build": "python AI-Collaboration-Board-Docs/tools/build_docs.py",
     "docs:check": "python AI-Collaboration-Board-Docs/tools/build_docs.py --check && python AI-Collaboration-Board-Docs/tools/validate_docs.py && python AI-Collaboration-Board-Docs/tools/audit_contracts.py",
     "check": "npm run build && npm test && npm run docs:check",
-    "agent:install": "witchup skill install"
+    "agent:install": "wumode skill install"
   },
   "devDependencies": {
     "typescript": "7.0.2",

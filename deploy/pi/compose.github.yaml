@@ -1,7 +1,7 @@
 services:
   core:
     environment:
-      WITCHUP_GITHUB_APP_FILE: /run/secrets/github-app.json
+      WUMODE_GITHUB_APP_FILE: /run/secrets/github-app.json
     volumes:
       - type: bind
         source: ${PI_ROOT:?dedicated data directory}/secrets/github-app.json

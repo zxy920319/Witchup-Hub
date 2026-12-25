@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"os"
 	"time"
@@ -16,8 +17,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/zxy920319/witchup/internal/adapters/legacy"
-	"github.com/zxy920319/witchup/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/legacy"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
 )
 
 //go:embed project.sql
@@ -121,7 +122,7 @@ func run() error {
 		return errors.New("bundle validation failed (schema, limits, references, hashes or Node runtime)")
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--apply" {
-		url := os.Getenv("WITCHUP_TRIAL_POSTGRES")
+		url := compat.Getenv("WUMODE_TRIAL_POSTGRES")
 		if url == "" {
 			return errors.New("missing trial target")
 		}

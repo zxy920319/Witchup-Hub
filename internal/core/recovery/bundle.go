@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/core/canonical"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/canonical"
 )
 
 // MigrationLimit applies only to the offline SQLite migration command.

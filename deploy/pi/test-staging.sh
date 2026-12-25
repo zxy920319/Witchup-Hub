@@ -3,10 +3,11 @@
 set -euo pipefail
 [[ -f /.dockerenv && $PWD == /drill ]]
 umask 077
-mkdir -m 700 /mnt/witchup-stage
+mkdir -m 700 /mnt/wumode-stage
 root=$(mktemp -d)
 export PI_ROOT=$root/pi RESTIC_PASSWORD_FILE=$root/key WEBDAV_CONFIG=$root/webdav
-export WEBDAV_DIR=https://fixture.invalid/witchup/ DB_CONTAINER=fixture
+export WEBDAV_DIR=https://fixture.invalid/wumode/ DB_CONTAINER=fixture
+export COMPOSE_PROJECT_NAME=wumode-pi
 mkdir -p "$PI_ROOT"/{config,secrets,attachments,tls,admin}
 head -c 32 /dev/urandom > "$RESTIC_PASSWORD_FILE"
 touch "$WEBDAV_CONFIG"
@@ -17,8 +18,8 @@ mkdir /tmp/pg
 chown postgres /tmp/pg
 su-exec postgres initdb -D /tmp/pg -A trust >/dev/null
 su-exec postgres pg_ctl -D /tmp/pg -o "-k /tmp -c listen_addresses=''" -l /tmp/pg/log start
-createdb witchup
-psql -d witchup -c "CREATE TABLE sample AS SELECT 42 AS id, md5('document') AS hash, 'request-key' AS receipt, 'pending' AS delivery"
+createdb wumode
+psql -d wumode -c "CREATE TABLE sample AS SELECT 42 AS id, md5('document') AS hash, 'request-key' AS receipt, 'pending' AS delivery"
 findmnt() { echo /dev/fixture; }
 lsblk() { echo "${TYPE:-crypt}"; }
 df() { echo "device 0 0 ${FREE:-2000000}"; }
@@ -37,11 +38,11 @@ curl() {
 }
 export -f findmnt lsblk df docker curl
 if TYPE=part bash daily.sh; then exit 1; fi
-mkdir -m 700 /mnt/witchup-stage/witchup-work
-touch /mnt/witchup-stage/witchup-work/residue
+mkdir -m 700 /mnt/wumode-stage/wumode-work
+touch /mnt/wumode-stage/wumode-work/residue
 if bash daily.sh; then exit 1; fi
-[[ -f /mnt/witchup-stage/witchup-work/residue ]]
-touch /mnt/witchup-stage/witchup-work/.witchup-scratch
+[[ -f /mnt/wumode-stage/wumode-work/residue ]]
+touch /mnt/wumode-stage/wumode-work/.witchup-scratch
 if FREE=262145 bash daily.sh; then exit 1; fi
 [[ ! -e /tmp/dumped && $(cat "$PI_ROOT/last-backup") == previous ]]
 if FAIL_UPLOAD=1 bash daily.sh; then exit 1; fi
@@ -55,5 +56,5 @@ cmp "$PI_ROOT/attachments/random" "$root/restore/attachments/random"
 createdb restored
 pg_restore --exit-on-error -d restored "$root/restore/database.dump"
 [[ $(psql -XAt -d restored -c "SELECT count(*) FROM sample WHERE id=42 AND hash=md5('document') AND receipt='request-key' AND delivery='pending'") == 1 ]]
-[[ -z $(ls -A /mnt/witchup-stage) ]]
+[[ -z $(ls -A /mnt/wumode-stage) ]]
 echo "Backup drill passed"

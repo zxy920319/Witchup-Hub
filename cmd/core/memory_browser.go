@@ -14,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 )
 
 type memoryNode struct{ ID, Title, Kind, Origin, Path, Updated, Revision string }
@@ -260,7 +260,7 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 			memoryError(w, 400)
 			return
 		}
-		if in.Document == "reference:witchup-collaboration" {
+		if in.Document == "reference:wumode-collaboration" || in.Document == "reference:witchup-collaboration" {
 			if s.github == nil {
 				memoryError(w, 503)
 				return

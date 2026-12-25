@@ -1,11 +1,13 @@
 # Core HTTP contract
 
+WuMode writes `WUMODE_*` environment variables, `WuMode-Version`, `X-WuMode-*` and `wumode-core://`. During upgrade, matching `WITCHUP_*`, `Witchup-Version`, `X-Witchup-*` and `witchup-core://` names are still accepted.
+
 [Delivery events, release approvals and completion gates](delivery.zh-CN.md) cover migration 49 and the CLI and board contracts.
 
 See [P13 device consent](device-consent.md) for the Windows connect flow,
 cross-project grants, Vault sync trust and Memory read validation.
 
-## Project Vault via witchup manage
+## Project Vault via wumode manage
 
 Device sync includes request.session (Hub collaboration session UUID)
 for agent orders, taken from the authenticated dispatch record even on
@@ -64,7 +66,7 @@ Regenerate the checked-in Go client with `go generate ./internal/coreclient`. Ru
 
 The legacy write fixture in [compat/project-update.json](compat/project-update.json) exercises the real legacy API with isolated SQLite. The source test is archived at `witchup-legacy-final:apps/api/test/core-v2-contract.test.ts`. The fixture records response status, error body, ETag and persisted effects for missing preconditions, successful writes, replay, key reuse and stale updates. Run `go test ./internal/core -run TestProjectUpdateFixture` to replay the same cases against the Go handler.
 
-Health responses are plain status objects. The error and conditional-write components are for migrated business operations. By default, project writes return 401. For an isolated loopback test, supply a fresh random process-only `WITCHUP_CORE_FIXTURE_TOKEN` to the development binary and use it as a bearer token. Never reuse installed credentials. The fixture identity expires after one hour and can only rename the empty in-memory project `00000000-0000-4000-8000-000000000001` via `PATCH /api/v1/projects/{id}`. Its initial name is Original and its first ETag is `"project-00000000-0000-4000-8000-000000000001-v1"`. Send only the name property, a UUID Idempotency-Key and the quoted If-Match value. Restarting discards the project and replay records. Other project fields, durable storage and live login remain outside this preview.
+Health responses are plain status objects. The error and conditional-write components are for migrated business operations. By default, project writes return 401. For an isolated loopback test, supply a fresh random process-only `WUMODE_CORE_FIXTURE_TOKEN` to the development binary and use it as a bearer token. Never reuse installed credentials. The fixture identity expires after one hour and can only rename the empty in-memory project `00000000-0000-4000-8000-000000000001` via `PATCH /api/v1/projects/{id}`. Its initial name is Original and its first ETag is `"project-00000000-0000-4000-8000-000000000001-v1"`. Send only the name property, a UUID Idempotency-Key and the quoted If-Match value. Restarting discards the project and replay records. Other project fields, durable storage and live login remain outside this preview.
 
 ## Authorization primitives
 
@@ -246,10 +248,10 @@ Markdown is a project-only reading copy.
 
 ### Verification and boundaries
 
-Run `go test ./...` for the Go contracts and restart tests. After `npm ci --ignore-scripts`, set `WITCHUP_LEGACY_PARITY=1` and run
+Run `go test ./...` for the Go contracts and restart tests. After `npm ci --ignore-scripts`, set `WUMODE_LEGACY_PARITY=1` and run
 `go test -count=1 ./internal/core/recovery` to exercise the strict legacy
 graph, Markdown renderer and Sharp decoder through the isolated Node adapter.
-Set `WITCHUP_TEST_EXPORT=1` and `WITCHUP_TEST_POSTGRES` to a disposable database and run `go test -count=1 ./cmd/legacy-import` for the SQLite import.
+Set `WUMODE_TEST_EXPORT=1` and `WUMODE_TEST_POSTGRES` to a disposable database and run `go test -count=1 ./cmd/legacy-import` for the SQLite import.
 
 The M1 memory target exposes the unchanged source through `History` and a
 separate inactive workspace view through `Restored`. Import retains the target
@@ -274,8 +276,8 @@ remain separate. Device grants and remote CLI belong to later M4 tickets.
 
 1. Stop writers, back up PostgreSQL and apply migrations through 00009. Use
    a restricted database role and protected connection configuration. Set
-   WITCHUP_OWNER_DATABASE to a PostgreSQL connection descriptor, preferably
-   using a protected passfile or peer authentication. Set WITCHUP_OWNER_WORKSPACE
+   WUMODE_OWNER_DATABASE to a PostgreSQL connection descriptor, preferably
+   using a protected passfile or peer authentication. Set WUMODE_OWNER_WORKSPACE
    to the intended workspace UUID. Confirm the workspace before enrollment.
 2. Run `core bootstrap-owner` offline with a new owner passphrase on redirected
    standard input from a protected source. Interactive terminal input is refused.
@@ -284,11 +286,11 @@ remain separate. Device grants and remote CLI belong to later M4 tickets.
    Enrollment creates a missing workspace and owner, or enrolls the existing
    owner. It fails on repeat and never promotes an agent. The database holds
    a 32-byte random salt and a PBKDF2-HMAC-SHA256 verifier (600000 iterations).
-3. Configure WITCHUP_OWNER_ORIGIN as one canonical HTTPS origin without a
-   trailing slash or default port. WITCHUP_CORE_ADDR remains a loopback
-   listener. For direct TLS supply WITCHUP_OWNER_CERT and WITCHUP_OWNER_KEY
+3. Configure WUMODE_OWNER_ORIGIN as one canonical HTTPS origin without a
+   trailing slash or default port. WUMODE_CORE_ADDR remains a loopback
+   listener. For direct TLS supply WUMODE_OWNER_CERT and WUMODE_OWNER_KEY
    as paths to protected certificate and key files. Alternatively specify
-   WITCHUP_OWNER_PROXY as the exact loopback peer IP of a local TLS terminator.
+   WUMODE_OWNER_PROXY as the exact loopback peer IP of a local TLS terminator.
    In proxy mode isolate the listener from other clients. The proxy must
    preserve the public Host, strip inbound forwarding headers and set
    X-Forwarded-Proto to https and X-Forwarded-Host to the public host including
@@ -323,10 +325,10 @@ the acting session and time in PostgreSQL.
 
 ### Verification and rollback
 
-Run `go test -count=1 -v ./cmd/core` with WITCHUP_TEST_POSTGRES set to a
+Run `go test -count=1 -v ./cmd/core` with WUMODE_TEST_POSTGRES set to a
 disposable PostgreSQL 17 database with schema creation permissions. For two
 separate Edge processes, install the locked Node dependencies and set
-WITCHUP_TEST_OWNER_BROWSER to 1. The test trusts only its ephemeral test
+WUMODE_TEST_OWNER_BROWSER to 1. The test trusts only its ephemeral test
 setup by using isolated contexts with certificate checks disabled for the
 loopback test server. It checks en-GB desktop and zh-CN mobile dimensions,
 independent revocation and logout. This does not certify physical devices,
@@ -340,7 +342,7 @@ remote traffic to a preview server.
 
 ## Device grants (WU-031, ID-03)
 
-Apply migration 00011 after 00010. On Linux set WITCHUP_DEVICE_KEYS to the protected
+Apply migration 00011 after 00010. On Linux set WUMODE_DEVICE_KEYS to the protected
 [service key directory](../internal/adapters/secretfiles/README.md). An invalid
 configured directory prevents startup. Without keys, issuance is disabled and
 existing grants can still be revoked. No default or Windows server key is used.
@@ -451,7 +453,7 @@ snapshot. Use a disposable project for initial verification.
 The client adds project_id and native_id. POST /remote/v1/{command} uses
 JSON up to 4096 bytes (2 MiB for `manage` and 256 KiB for `complete`, including native and project metadata),
 matching Origin, bearer authorization without cookies
-and Witchup-Version 1 in both directions. Login calls status. Expect 200,
+and WuMode-Version 1 in both directions. Login calls status. Expect 200,
 400 for malformed input, 413 for a declared body above the limit, 401 for unavailable credentials, 403 for denied
 scope or session, 404 for hidden/missing resources, 409 for conflicting
 writes, 426 for version mismatch and 503 for unavailable storage. On uncertain
@@ -461,7 +463,7 @@ Rollback disables these clients and drops remote_progress. Back up first.
 Mac credential storage and physical Raspberry Pi validation remain unverified.
 
 On Windows with Linux Docker containers and postgres:17-alpine available,
-set WITCHUP_TEST_REMOTE=1 and WITCHUP_TEST_HUB_ROOT to this checkout, then run `go test -count=1 -v ./cmd/wumode` in WuMode-Cli.
+set WUMODE_TEST_REMOTE=1 and WUMODE_TEST_HUB_ROOT to this checkout, then run `go test -count=1 -v ./cmd/wumode` in WuMode-Cli.
 The harness uses an ephemeral Linux Core and socket-only PostgreSQL,
 exposes HTTPS only on a random loopback port and uses a temporary Windows profile.
 
@@ -503,25 +505,25 @@ Producers may supply project and ticket IDs and a result flag for deep links. Re
 
 ## Ticket session recovery
 
-Owner board detail GET /app/board/{project}/{ticket} includes Sessions from assignment, execution history and handoffs. The collection endpoint does not load session details. Owner-only POST /app/board/launch requires the normal CSRF header and JSON Project, Ticket and Session UUIDs. A successful response is a private witchup-core://ticket/ URI containing project/device/session/native UUIDs and a one-use action UUID. Core keeps at most 256 pending actions in process for 60 seconds. Restart or redemption invalidates them. Issue a new link on failure.
+Owner board detail GET /app/board/{project}/{ticket} includes Sessions from assignment, execution history and handoffs. The collection endpoint does not load session details. Owner-only POST /app/board/launch requires the normal CSRF header and JSON Project, Ticket and Session UUIDs. A successful response is a private wumode-core://ticket/ URI containing project/device/session/native UUIDs and a one-use action UUID. Core keeps at most 256 pending actions in process for 60 seconds. Restart or redemption invalidates them. Issue a new link on failure.
 
-The Windows handler sends the action as the optional launch UUID in resume-check. Core checks live credentials and consumes the matching device/session/project action. Copy Command uses the local CLI form `witchup resume-ticket PROJECT/DEVICE/SESSION/NATIVE` with the same live binding, writer and local workspace checks. Neither interface accepts an executable or directory from the browser. Handoff notes use only owner-visible ticket data. Check free text for sensitive information before sharing.
+The Windows handler sends the action as the optional launch UUID in resume-check. Core checks live credentials and consumes the matching device/session/project action. Copy Command uses the local CLI form `wumode resume-ticket PROJECT/DEVICE/SESSION/NATIVE` with the same live binding, writer and local workspace checks. Neither interface accepts an executable or directory from the browser. Handoff notes use only owner-visible ticket data. Check free text for sensitive information before sharing.
 
 ## Same-device Windows resume (WU-034 · ID-05)
 
-With a stable installed client path, explicitly run `witchup register-uri`
-once to register the current user's witchup-core scheme. Existing registrations
-are preserved. Registration is optional and is never performed at login.
+With a stable installed client path, explicitly run `wumode register-uri`
+once to register the current user's wumode-core scheme. Existing witchup-core
+registrations are preserved during upgrade. Registration is optional and is never performed at login.
 Before removing the client, remove only its own matching registration under
-HKCU/Software/Classes/witchup-core.
+HKCU/Software/Classes/wumode-core.
 
-From the original local checkout use `witchup resume-link SESSION_UUID`
+From the original local checkout use `wumode resume-link SESSION_UUID`
 for a stopped writer. Omit the UUID to use CODEX_THREAD_ID. The grant and
-Witchup collaboration session must still be live. This creates a random
+WuMode collaboration session must still be live. This creates a random
 one-use URI with a 60-second lifetime. Keep it private. Opening it invokes
-`witchup open-uri URI` locally. No inbound service, remote launch queue,
+`wumode open-uri URI` locally. No inbound service, remote launch queue,
 phone command, shell or prompt is involved. Unused expired files under
-LocalAppData/Witchup/actions are inert and may be deleted while idle.
+LocalAppData/WuMode/actions are inert and may be deleted while idle.
 
 The read-scoped POST /remote/v1/resume-check returns the session, device,
 provider, opaque local_path and active writer status using the v1 project
@@ -612,11 +614,11 @@ running as the same Windows user.
 
 ### Integration checks
 
-Use WITCHUP_TEST_OWNER_BROWSER=1 with disposable WITCHUP_TEST_POSTGRES and
+Use WUMODE_TEST_OWNER_BROWSER=1 with disposable WUMODE_TEST_POSTGRES and
 Edge to run TestOwnerSessions. The browser test uses two independent profiles
 at desktop and mobile widths. TestRemoteWindows uses two separate agent grants
-with the same native ID. Set WITCHUP_TEST_REMOTE=1 as described above. For
-physical-device coverage, optionally set WITCHUP_TEST_SSH_PEER to a trusted
+with the same native ID. Set WUMODE_TEST_REMOTE=1 as described above. For
+physical-device coverage, optionally set WUMODE_TEST_SSH_PEER to a trusted
 SSH destination with Python 3 and loopback forwarding enabled. This runs a
 short-lived Python HTTPS test client over SSH with no files installed on the
 peer. Only the disposable container is reachable through the temporary
@@ -727,15 +729,15 @@ The ICS route also accepts HTTP Basic with user witchup and a scoped feed token 
 
 ### Installed calendar (WU-058)
 
-Set WITCHUP_OWNER_PROJECT to an active project UUID to enable /app/ in the ARM64 package. Use a dedicated HTTPS origin. Sign in at /owner/, open Calendar, then use the browser install command or Add to Home Screen. Session discovery includes a calendar availability flag. The seven static shell routes in cmd/core/pwa.go are public on that origin. All business requests bypass Workbox.
+Set WUMODE_OWNER_PROJECT to an active project UUID to enable /app/ in the ARM64 package. Use a dedicated HTTPS origin. Sign in at /owner/, open Calendar, then use the browser install command or Add to Home Screen. Session discovery includes a calendar availability flag. The seven static shell routes in cmd/core/pwa.go are public on that origin. All business requests bypass Workbox.
 
 GET /app/data/agenda/YYYY-MM-DD requires the authenticated owner. It returns pending personal entries once and entries from all active projects in the workspace for one civil day, including overlapping events and recurring instances. ProjectID is null for personal items. ProjectName labels the source. Home refreshes the date at local midnight and on foreground changes. Its calendar links select the project, day, entry ID and occurrence. A failed query must not display an empty day.
 
-GET /app/data/YYYY-MM-DD returns the 42-day calendar for the active owner and configured project. POST /app/data takes the same Action and Row as the calendar preview, excluding test reminders. Both routes require the Owner session. Writes also require the exact Origin and X-CSRF-Token from /owner/sessions. A stale version returns 409. No preview token is accepted. Successful creates and edits return 204 with X-Witchup-Entry containing the saved UUID and row version separated by a colon. Replaying a keyed create returns the original revision. The editor keeps later input and applies the saved identity only to the same editing session. Older receipts may omit this header, in which case a changed form requires reopening to avoid a duplicate.
+GET /app/data/YYYY-MM-DD returns the 42-day calendar for the active owner and configured project. POST /app/data takes the same Action and Row as the calendar preview, excluding test reminders. Both routes require the Owner session. Writes also require the exact Origin and X-CSRF-Token from /owner/sessions. A stale version returns 409. No preview token is accepted. Successful creates and edits return 204 with X-WuMode-Entry containing the saved UUID and row version separated by a colon. Replaying a keyed create returns the original revision. The editor keeps later input and applies the saved identity only to the same editing session. Older receipts may omit this header, in which case a changed form requires reopening to avoid a duplicate.
 
 Offline, an already opened calendar can keep one unsynced new entry or single-entry edit in localStorage on a trusted device. No password, cookie or CSRF token is stored there. The draft includes the original version and session identifier. Reloading offline shows the shell and waits for session verification before recovery. After reconnect, review and submit explicitly. Conflicts preserve the draft. Reopen the current entry and reconcile manually. Logout revokes the browser session and clears matching session drafts and the shell cache. Other sessions retain their drafts.
 
-Build the web client before running TestOwnerSessions with WITCHUP_TEST_POSTGRES, WITCHUP_TEST_OWNER_BROWSER=1 and WITCHUP_TEST_CALENDAR_BROWSER=1. Use WITCHUP_TEST_INSTALL=1 only on a desktop test machine with Edge to install and uninstall in a disposable profile.
+Build the web client before running TestOwnerSessions with WUMODE_TEST_POSTGRES, WUMODE_TEST_OWNER_BROWSER=1 and WUMODE_TEST_CALENDAR_BROWSER=1. Use WUMODE_TEST_INSTALL=1 only on a desktop test machine with Edge to install and uninstall in a disposable profile.
 ## Project deliveries (owner PWA)
 
 After migration 00019, GET /app/board/workspace/changes/UUID returns project-scoped sources. Append /CHANGELOG.md for a London-date Markdown export of verified merges only. The existing authenticated POST /app/board/workspace accepts Project and a fresh ID per operation, with Action bind (Name is a public GitHub owner/repository), import (Body is the PR URL), or annotate (Body is the delivery UUID and Note is the owner text). Retry an uncertain import or annotation with the same ID and input. Read the list after writes. Pending, open and closed sources do not count as deliveries. An annotation is an attributed observation and cannot certify a deployment or close a ticket.
@@ -812,7 +814,7 @@ requirements. The 512 KiB snapshot budget still applies to metadata.
 
 `GET /app/board/home/YYYY-MM-DD[/id1,id2]` 使用当前工作区的 owner 会话和用户本地日期，最多携带 12 个最近访问的票据 UUID。日期或 ID 无效返回 400。仅返回未归档项目 ID、Name、Cards，卡片仅有 ID、Title、State、Due。保留进行中、阻塞、截至当天未完成且未取消的票据和最近访问的票据，排除归档。完整看板仍按项目读取。
 
-用 `WITCHUP_TEST_HOME_SCALE=1` 运行 TestHomeBoardPostgres 和 web 的 test:home。以下为隔离 PG17 合成票据（10% 进行中）的单次样本。字节按未压缩 JSON 计，排除未改变的议程。浏览器使用模拟响应，首卡与输入计时不含真实后端网络延迟。
+用 `WUMODE_TEST_HOME_SCALE=1` 运行 TestHomeBoardPostgres 和 web 的 test:home。以下为隔离 PG17 合成票据（10% 进行中）的单次样本。字节按未压缩 JSON 计，排除未改变的议程。浏览器使用模拟响应，首卡与输入计时不含真实后端网络延迟。
 
 | 项目 | 总卡数 | 含议程请求数 | 原字节 | 摘要字节 | 摘要接口 ms | 首页首卡 / 输入 ms |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -829,7 +831,7 @@ requirements. The 512 KiB snapshot budget still applies to metadata.
 
 系列锁内按规则段一次批量补齐缺口，跳过已有有效实例，恢复撤回行时仍增加版本。原日期落在窗口外的改期实例按原日期扩展查询规则。保留逐次授权检查，不缓存订阅响应，避免撤销和改期后返回旧内容。
 
-在隔离 PostgreSQL 17 设置 WITCHUP_TEST_POSTGRES、WITCHUP_TEST_CALENDAR_BROWSER=1、WITCHUP_TEST_FEED_SCALE=1 后运行 `go test -count=1 -v -run TestCalendarBrowser ./cmd/core`。以都柏林跨夏令时的 98 天窗口逐档追加每日系列。下表为订阅数据读取层单次样本，SQL 包括事务控制，不含 HTTP 鉴权和序列化。每档两次 SQL 数相同。
+在隔离 PostgreSQL 17 设置 WUMODE_TEST_POSTGRES、WUMODE_TEST_CALENDAR_BROWSER=1、WUMODE_TEST_FEED_SCALE=1 后运行 `go test -count=1 -v -run TestCalendarBrowser ./cmd/core`。以都柏林跨夏令时的 98 天窗口逐档追加每日系列。下表为订阅数据读取层单次样本，SQL 包括事务控制，不含 HTTP 鉴权和序列化。每档两次 SQL 数相同。
 
 | 系列 | SQL 原 → 现 | 首读 / 重读新增 | 首读 ms 原 → 现 | 重读 ms 原 → 现 | 重读锁查询往返 ms 原 → 现 | 人为阻塞观测 ms |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -854,6 +856,6 @@ archive visibility rules to matches. Never submit the index as a full edit.
 Read the existing ticket endpoint and check its version first. The legacy
 GET without index is unchanged. No migration is required.
 
-Run `TestBoardIndexPostgres` with a disposable WITCHUP_TEST_POSTGRES database.
-Set WITCHUP_BOARD_LOADING_TEST=1 for the web test:home browser fixture after
+Run `TestBoardIndexPostgres` with a disposable WUMODE_TEST_POSTGRES database.
+Set WUMODE_BOARD_LOADING_TEST=1 for the web test:home browser fixture after
 building the web app.

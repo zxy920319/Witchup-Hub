@@ -348,7 +348,7 @@ function Browser({
       .catch((e) => {
         if (!ctrl.signal.aborted) {
           if (
-            selected === "reference:witchup-collaboration" &&
+            (selected === "reference:wumode-collaboration" || selected === "reference:witchup-collaboration") &&
             ["409", "503"].includes(e.message)
           )
             mark(true);

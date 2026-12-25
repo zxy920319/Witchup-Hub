@@ -1,6 +1,6 @@
 package board
 
-import "github.com/zxy920319/witchup/internal/core/repository"
+import "github.com/zxy920319/WuMode-Hub/internal/core/repository"
 
 // RepositoryTarget resolves the current hierarchy while holding the aggregate
 // lock. Compare it to the pinned target again before accepting evidence.

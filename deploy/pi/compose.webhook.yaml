@@ -1,7 +1,7 @@
 services:
   core:
     environment:
-      WITCHUP_GITHUB_WEBHOOK_SECRET_FILE: /run/secrets/github-webhook
+      WUMODE_GITHUB_WEBHOOK_SECRET_FILE: /run/secrets/github-webhook
     volumes:
       - type: bind
         source: ${PI_ROOT:?dedicated data directory}/secrets/github-webhook

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/core/idea"
+	"github.com/zxy920319/WuMode-Hub/internal/core/idea"
 	"strings"
 )
 

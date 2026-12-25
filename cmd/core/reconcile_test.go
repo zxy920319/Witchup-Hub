@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"os"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"strings"
 	"testing"
 	"time"
@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/migrations"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
 func TestReconcileParents(t *testing.T) {
-	dsn := os.Getenv("WITCHUP_TEST_POSTGRES")
+	dsn := compat.Getenv("WUMODE_TEST_POSTGRES")
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}

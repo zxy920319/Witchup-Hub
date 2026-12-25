@@ -92,7 +92,10 @@ func (d *webDAV) check(k Key) error {
 	if k.Project == uuid.Nil || k.File == uuid.Nil || k.Version == uuid.Nil {
 		return Offline
 	}
-	b, _, err := d.request("GET", ".witchup-volume", nil, "")
+	b, _, err := d.request("GET", ".wumode-volume", nil, "")
+	if err != nil {
+		b, _, err = d.request("GET", ".witchup-volume", nil, "")
+	}
 	if err != nil {
 		return err
 	}

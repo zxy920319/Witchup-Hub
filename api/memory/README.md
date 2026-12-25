@@ -15,7 +15,7 @@ standard/ 中的 MEM-05 用于检索样例。目录归属待 Memory 确认（C07
 
 ## 固定提交读取（MI-02）
 
-Owner 模式下，WITCHUP_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WITCHUP_MEMORY_BRANCH（短分支名，如 main）同时留空时禁用。启用时须同时设置，且仓库须已在 WITCHUP_GITHUB_APP_FILE 的 Repositories 中获准。配置错误会阻止启动，恢复时同时移除两个变量。不会自动增加仓库权限或启动同步。
+Owner 模式下，WUMODE_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WUMODE_MEMORY_BRANCH（短分支名，如 main）同时留空时禁用。启用时须同时设置，且仓库须已在 WUMODE_GITHUB_APP_FILE 的 Repositories 中获准。配置错误会阻止启动，恢复时同时移除两个变量。不会自动增加仓库权限或启动同步。
 
 同步器先用 MemoryTip 记录目标提交，再用 OpenMemoryTree 按该 SHA 枚举两份登记表和 data/ Markdown。按 BlobID 比较增量，Read 按上限读取并校验 Git 对象。树截断、权限不足、限流、对象缺失或校验失败时终止本次候选构建。重试同一提交时不重新解析分支。此适配器使用 HTTPS，无需本地 Git。
 
@@ -44,7 +44,7 @@ Owner 模式下，WITCHUP_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WI
 
 跨空间单篇引用按当前设备和当前快照中的候选项目批量复核实时授权。未开启共享或没有 includes 时跳过该查询，不跨请求缓存授权。
 
-2026-12-15 隔离测量使用 Windows 客户端进程与 Docker PostgreSQL 17，启用 `WITCHUP_TEST_MEMORY_SCALE=1` 运行 `go test -v -count=1 -run TestOwnerSessions ./cmd/core`。每档 20 次 View，按耗时升序取第 19 次为 P95。保留一个已授权成员，其余新增成员均未授权。
+2026-12-15 隔离测量使用 Windows 客户端进程与 Docker PostgreSQL 17，启用 `WUMODE_TEST_MEMORY_SCALE=1` 运行 `go test -v -count=1 -run TestOwnerSessions ./cmd/core`。每档 20 次 View，按耗时升序取第 19 次为 P95。保留一个已授权成员，其余新增成员均未授权。
 
 | 项目数 | 原循环按代码推算的额外查询 | 实测额外查询 | 两轮 View P95 |
 | --- | --- | --- | --- |

@@ -837,7 +837,7 @@ export function WorkspacePanel({
                         </summary>
                         <p>
                           {location.origin}/feeds/calendar.ics ·{" "}
-                          {t("Basic username", "Basic 用户名")} witchup
+                          {t("Basic username", "Basic 用户名")} wumode
                         </p>
                         <button
                           disabled={p.archived || dirty}

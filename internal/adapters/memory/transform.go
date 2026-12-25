@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
 )
 
 type record = map[string]any

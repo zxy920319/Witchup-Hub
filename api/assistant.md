@@ -9,7 +9,7 @@ Custom model clients use provider api and model API · origin · model. A matchi
 
 ## Optional host monitoring
 
-Native register and renew can return hostMonitor with address, topic, username and password. Provision the server once. Set WITCHUP_MONITOR_ADDRESS to an mqtts URL on the public Hub hostname, WITCHUP_MONITOR_TOPIC to a single non-retained host telemetry topic ending in /state, and WITCHUP_MONITOR_SIGNING_KEY to an access-restricted dedicated RSA private key file of at least 2048 bits. Leave unset to disable. Enable only if all paired workspace devices may read these aggregate metrics.
+Native register and renew can return hostMonitor with address, topic, username and password. Provision the server once. Set WUMODE_MONITOR_ADDRESS to an mqtts URL on the public Hub hostname, WUMODE_MONITOR_TOPIC to a single non-retained host telemetry topic ending in /state, and WUMODE_MONITOR_SIGNING_KEY to an access-restricted dedicated RSA private key file of at least 2048 bits. Leave unset to disable. Enable only if all paired workspace devices may read these aggregate metrics.
 
 The broker must enforce TLS and verify RS256 with the dedicated public key. Require issuer witchup-monitor, audience equal to the broker hostname, username equal to the username claim and expiry disconnect. Enforce an exact subscription-only JWT ACL and deny all other reads and writes. See [ACL format](https://docs.emqx.com/en/emqx/latest/access-control/authn/acl.html) and [expiry settings](https://docs.emqx.com/en/emqx/latest/access-control/authn/jwt.html). Restrict upstream publication separately. Verify rejection of publishes and other subscriptions before enabling. The existing private Smart Home broker needs a compatible gateway or broker configuration for this mode.
 

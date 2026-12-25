@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
 )
 
 // Exercise the adapter after schema validation with just the affected fields.

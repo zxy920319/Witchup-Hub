@@ -11,16 +11,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	d "github.com/zxy920319/witchup/internal/desktop"
-	"github.com/zxy920319/witchup/internal/remote"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	d "github.com/zxy920319/WuMode-Hub/internal/desktop"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
 // Owner authorization is checked by ServeHTTP, Agent identity by the
 // existing grant service. Neither is accepted as a Desktop credential.
 func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
-	w.Header().Set("Witchup-Version", remote.Version)
+	w.Header().Set(compat.VersionHeader, remote.Version)
 	if r.Method != "POST" || !single(r, "Content-Type", "application/json") {
 		w.WriteHeader(400)
 		return
@@ -44,15 +45,15 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 	operation := authority.Operation{WorkspaceID: ws.String(), ProjectID: p.String(), Scope: authority.ExecutionStart}
 	if owner == uuid.Nil {
 		raw := r.Header.Get("Authorization")
-		if len(r.Header.Values("Cookie")) != 0 || !single(r, "Witchup-Version", remote.Version) || !single(r, "Authorization", raw) || !strings.HasPrefix(raw, "Bearer ") {
+		if len(r.Header.Values("Cookie")) != 0 || !compat.SingleHeader(r, compat.VersionHeader, compat.LegacyVersionHeader, remote.Version) || !single(r, "Authorization", raw) || !strings.HasPrefix(raw, "Bearer ") {
 			w.WriteHeader(401)
 			return
 		}
 		token = strings.TrimPrefix(raw, "Bearer ")
 		switch op {
 		case "dispatch", "status", "cancel":
-			native := r.Header.Get("Witchup-Native")
-			if native == "" || len(native) > 256 || !single(r, "Witchup-Native", native) {
+			native := compat.Header(r, compat.NativeHeader, compat.LegacyNativeHeader)
+			if native == "" || len(native) > 256 || !compat.SingleHeader(r, compat.NativeHeader, compat.LegacyNativeHeader, native) {
 				w.WriteHeader(403)
 				return
 			}
@@ -67,7 +68,7 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 			agent = id.Grant
 			sid = uuid.MustParse(id.SessionID)
 		case "offer", "poll", "receipt", "withdraw", "decline", "model-once", "apply-once", "disconnect", "probe":
-			if len(token) != 68 || !strings.HasPrefix(token, "wd1_") || len(r.Header.Values("Witchup-Native")) != 0 {
+			if len(token) != 68 || !strings.HasPrefix(token, "wd1_") || compat.HeaderCount(r, compat.NativeHeader, compat.LegacyNativeHeader) != 0 {
 				w.WriteHeader(403)
 				return
 			}

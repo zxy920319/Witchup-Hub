@@ -12,7 +12,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
 var ErrKey = errors.New("unavailable or invalid service key")

@@ -25,7 +25,7 @@ try {
       assert.equal((await svg.boundingBox()).width, 18);
     }
   }
-  const projects = ["Witchup Hub", "Witchup Vault", "Home Assistant"].map(
+  const projects = ["WuMode Hub", "WuMode Vault", "Home Assistant"].map(
     (Name, i) => ({ Name, ID: "11111111-1111-4111-8111-11111111111" + i }),
   );
   let emptyDay = false;
@@ -102,7 +102,7 @@ try {
         },
       });
     if (path.startsWith("/app/data/")) {
-      if (!path.includes("/agenda/") && req.headers()["x-witchup-project"] !== projects[1].ID)
+      if (!path.includes("/agenda/") && req.headers()["x-wumode-project"] !== projects[1].ID)
         return r.fulfill({json:[]});
       return r.fulfill({
         json: emptyDay ? [] : [
@@ -146,7 +146,7 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
-  if (process.env.WITCHUP_BOARD_LOADING_TEST === "1") {
+  if ((process.env.WUMODE_BOARD_LOADING_TEST || process.env.WITCHUP_BOARD_LOADING_TEST) === "1") {
     const done = Array.from({length:25}, (_,i)=>({
       ...rows[0][0], ID:crypto.randomUUID(), Key:"FIN-"+(101+i), Title:"Finish "+i,
       CompletedAt:new Date(2026,0,i+1).toISOString(), State:"done",
@@ -190,7 +190,7 @@ try {
     console.log("Board pagination, search and restore passed");
     await browser.close();
     process.exit(0);
-  } else if (process.env.WITCHUP_WAZA_TEST === "1") {
+  } else if ((process.env.WUMODE_WAZA_TEST || process.env.WITCHUP_WAZA_TEST) === "1") {
     let rows = [], combos = [];
     await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied=text}}}));
     await page.route("**/app/board/waza", route => {
@@ -259,7 +259,7 @@ try {
     await browser.close();
     process.exit(0);
   }
-  if(process.env.WITCHUP_IDEA_TEST==="1"){
+  if((process.env.WUMODE_IDEA_TEST || process.env.WITCHUP_IDEA_TEST)==="1"){
    for(const width of [1280,390]){
     await page.setViewportSize({width,height:820});
     let failure=403;
@@ -338,7 +338,7 @@ try {
   }
   await checkControlCenter(page, projects, rows);
   await page.clock.install({time:new Date("2026-03-11T15:59:00Z")});
-  if (process.env.WITCHUP_TEST_HOME_SCALE === "1") {
+  if ((process.env.WUMODE_TEST_HOME_SCALE || process.env.WITCHUP_TEST_HOME_SCALE) === "1") {
     page.setDefaultTimeout(30000);
     for (const count of [1,10,100]) {
       for (const n of [1000,10000]) {

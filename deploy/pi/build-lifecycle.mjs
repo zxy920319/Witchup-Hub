@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -9,23 +10,26 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// A local record distinguishes builds on this computer from transferred images.
-const dir = join(homedir(), ".witchup", "hub-builds");
+// New writes use ~/.wumode/hub-builds. Existing ~/.witchup/hub-builds records
+// are still read so interrupted Witchup-tagged builds can be cleaned up.
+const dir = join(homedir(), ".wumode", "hub-builds");
+const legacyDir = join(homedir(), ".witchup", "hub-builds");
 const docker = (...args) =>
   execFileSync("docker", args, { encoding: "utf8" }).trim();
 const { IMAGE, REVISION, RUN_ID } = process.env;
 const pid = Number(process.env.BUILD_PID);
 if (!Number.isSafeInteger(pid) || pid <= 0) throw Error("Invalid build PID");
 process.kill(pid, 0);
-// Exclusive creation reserves a tag before Docker starts building.
-const file = (image) =>
-  join(dir, "tag-" + image.slice("witchup:".length) + ".json");
+const tagName = (image) => {
+  if (image.startsWith("wumode:")) return image.slice("wumode:".length);
+  if (image.startsWith("witchup:")) return image.slice("witchup:".length);
+  throw Error("Invalid build identity");
+};
+const validImage = (image) => /^(wumode|witchup):[\w.-]+$/.test(image);
+const fileIn = (root, image) => join(root, "tag-" + tagName(image) + ".json");
+const file = (image) => fileIn(dir, image);
 const valid = (run) => /^tmp\.[a-zA-Z0-9]+$/.test(run);
-if (
-  !valid(RUN_ID) ||
-  !/^witchup:[\w.-]+$/.test(IMAGE) ||
-  !/^[a-f0-9]{40}$/.test(REVISION)
-)
+if (!valid(RUN_ID) || !validImage(IMAGE) || !/^[a-f0-9]{40}$/.test(REVISION))
   throw Error("Invalid build identity");
 if (
   process.env.DOCKER_HOST ||
@@ -36,60 +40,61 @@ if (
   throw Error("Local Docker only");
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 
-function finish(run, record) {
-  const { image, revision } = record;
-  if (!/^witchup:[\w.-]+$/.test(image) || !/^[a-f0-9]{40}$/.test(revision))
-    throw Error("Invalid build record");
-  const filters = [
+function labeled(run, purpose, prefix) {
+  return docker(
+    purpose === "smoke" ? "ps" : "image",
+    purpose === "smoke" ? "-aq" : "ls",
+    ...(purpose === "smoke" ? ["--no-trunc"] : []),
     "--filter",
-    "label=witchup.product=hub",
+    `label=${prefix}.product=hub`,
     "--filter",
-    "label=witchup.temporary=true",
+    `label=${prefix}.temporary=true`,
     "--filter",
-    "label=witchup.run=" + run,
-  ];
-  const probes = docker(
-    "ps",
-    "-aq",
-    "--no-trunc",
-    ...filters,
+    `label=${prefix}.run=` + run,
     "--filter",
-    "label=witchup.purpose=smoke",
+    `label=${prefix}.purpose=` + purpose,
+    ...(purpose === "release"
+      ? ["--format", "{{.Repository}}:{{.Tag}}"]
+      : []),
   );
-  for (const id of probes.split("\n").filter(Boolean)) docker("rm", "-fv", id);
-  const tags = docker(
-    "image",
-    "ls",
-    ...filters,
-    "--filter",
-    "label=witchup.purpose=release",
-    "--format",
-    "{{.Repository}}:{{.Tag}}",
-  );
-  if (tags.split("\n").includes(image)) {
-    const id = docker("image", "inspect", "--format", "{{.Id}}", image);
-    execFileSync("sh", ["deploy/pi/finish-image.sh"], {
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        IMAGE: image,
-        EXPECTED_ID: id,
-        REVISION: revision,
-        RUN_ID: run,
-      },
-    });
-  }
-  if (JSON.parse(readFileSync(file(image), "utf8")).run === run)
-    unlinkSync(file(image));
 }
 
-if (process.argv[2] === "begin") {
-  for (const name of readdirSync(dir)) {
+function finish(run, record, recordDir) {
+  const { image, revision } = record;
+  if (!validImage(image) || !/^[a-f0-9]{40}$/.test(revision))
+    throw Error("Invalid build record");
+  for (const prefix of ["wumode", "witchup"]) {
+    const probes = labeled(run, "smoke", prefix);
+    for (const id of probes.split("\n").filter(Boolean)) docker("rm", "-fv", id);
+    const tags = labeled(run, "release", prefix);
+    if (tags.split("\n").includes(image)) {
+      const id = docker("image", "inspect", "--format", "{{.Id}}", image);
+      execFileSync("sh", ["deploy/pi/finish-image.sh"], {
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          IMAGE: image,
+          EXPECTED_ID: id,
+          REVISION: revision,
+          RUN_ID: run,
+        },
+      });
+    }
+  }
+  const recordFile = fileIn(recordDir, image);
+  if (existsSync(recordFile) && JSON.parse(readFileSync(recordFile, "utf8")).run === run)
+    unlinkSync(recordFile);
+}
+
+function sweep(recordDir) {
+  if (!existsSync(recordDir)) return;
+  for (const name of readdirSync(recordDir)) {
     if (!/^tag-[\w.-]+\.json$/.test(name)) continue;
     try {
-      const record = JSON.parse(readFileSync(join(dir, name), "utf8"));
+      const record = JSON.parse(readFileSync(join(recordDir, name), "utf8"));
       const run = record.run;
-      if (!valid(run) || file(record.image) !== join(dir, name)) continue;
+      if (!valid(run) || fileIn(recordDir, record.image) !== join(recordDir, name))
+        continue;
       if (!Number.isSafeInteger(record.pid) || record.pid <= 0) continue;
       try {
         process.kill(record.pid, 0);
@@ -97,12 +102,17 @@ if (process.argv[2] === "begin") {
       } catch (err) {
         if (err.code !== "ESRCH") continue;
       }
-      finish(run, record);
+      finish(run, record, recordDir);
     } catch (e) {
       if (e.code !== "ENOENT")
         console.warn("Deferred cleanup for", run, e.message);
     }
   }
+}
+
+if (process.argv[2] === "begin") {
+  sweep(dir);
+  sweep(legacyDir);
   if (docker("image", "ls", "--format", "{{.Repository}}:{{.Tag}}", IMAGE))
     throw Error("Tag in use");
   writeFileSync(
@@ -119,5 +129,5 @@ if (process.argv[2] === "begin") {
     record.revision !== REVISION
   )
     throw Error("Another build owns this run");
-  finish(RUN_ID, record);
+  finish(RUN_ID, record, dir);
 } else throw Error("Expected begin or finish");

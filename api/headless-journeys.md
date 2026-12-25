@@ -15,13 +15,13 @@
 
 ## 复验方式
 
-在 Windows 且 Docker 可用时设置 WITCHUP_TEST_REMOTE=1，运行
-在 WuMode-Cli 中设置 `WITCHUP_TEST_HUB_ROOT` 后运行 `go test ./cmd/wumode -run '^TestRemoteWindows$' -count=1 -v`。
+在 Windows 且 Docker 可用时设置 WUMODE_TEST_REMOTE=1，运行
+在 WuMode-Cli 中设置 `WUMODE_TEST_HUB_ROOT` 后运行 `go test ./cmd/wumode -run '^TestRemoteWindows$' -count=1 -v`。
 测试编译 Windows CLI 和 Linux Hub，通过本地 TLS 连接一次性 PostgreSQL。
 建卡回读与执行使用两个独立样本。执行样本预置普通叶子任务和验收条件。
 首次 report 已提交后主动断开连接，随后重试，核对仅一条记录。
 同机不同会话、独立设备、撤销、缺少授权和验收证据均有断言。
-不使用真实项目令牌。对一次性测试库设置 WITCHUP_TEST_POSTGRES 后运行
+不使用真实项目令牌。对一次性测试库设置 WUMODE_TEST_POSTGRES 后运行
 `go test ./cmd/core -run 'TestOwnerSessions|TestVaultPostgres' -count=1`
 可复验迁移、规划和设备事件。设备状态变化由测试夹具模拟。
 

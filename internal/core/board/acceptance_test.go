@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core/executioncontext"
+	"github.com/zxy920319/WuMode-Hub/internal/core/executioncontext"
 )
 
 func TestDeliveryDimensionsAndHistoricalValidity(t *testing.T) {

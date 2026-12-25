@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,12 +26,12 @@ func TestMemorySourceDisabledByDefault(t *testing.T) {
 }
 
 func TestIntegrationConfig(t *testing.T) {
-	if os.Getenv("WITCHUP_TEST_CONFIG_CHILD") == "yes" {
+	if compat.Getenv("WUMODE_TEST_CONFIG_CHILD") == "yes" {
 		os.Args = []string{"core", "integration-config"}
 		main()
 		os.Exit(0)
 	}
-	for _, key := range []string{"WITCHUP_SYNC_PROJECT", "WITCHUP_GITHUB_APP_FILE", "WITCHUP_GITHUB_WEBHOOK_SECRET_FILE", "WITCHUP_MEMORY_REPOSITORY_ID", "WITCHUP_MEMORY_BRANCH"} {
+	for _, key := range []string{"WUMODE_SYNC_PROJECT", "WUMODE_GITHUB_APP_FILE", "WUMODE_GITHUB_WEBHOOK_SECRET_FILE", "WUMODE_MEMORY_REPOSITORY_ID", "WUMODE_MEMORY_BRANCH"} {
 		t.Setenv(key, "")
 	}
 	verify := func(app, webhook, memory string, bad bool) {
@@ -41,7 +42,7 @@ func TestIntegrationConfig(t *testing.T) {
 			t.Fatal(report, err)
 		}
 		child := exec.Command(os.Args[0], "-test.run=^TestIntegrationConfig$")
-		child.Env = append(os.Environ(), "WITCHUP_TEST_CONFIG_CHILD=yes")
+		child.Env = append(os.Environ(), "WUMODE_TEST_CONFIG_CHILD=yes")
 		output, childErr := child.CombinedOutput()
 		raw, _ := json.Marshal(report)
 		if (childErr != nil) != bad || strings.TrimSpace(string(output)) != string(raw) {
@@ -54,10 +55,10 @@ func TestIntegrationConfig(t *testing.T) {
 	verify("disabled", "disabled", "disabled", false)
 	dir := t.TempDir()
 	file, hook := filepath.Join(dir, "private-fixture.json"), filepath.Join(dir, "private-fixture")
-	t.Setenv("WITCHUP_GITHUB_APP_FILE", file)
-	t.Setenv("WITCHUP_GITHUB_WEBHOOK_SECRET_FILE", hook)
-	t.Setenv("WITCHUP_MEMORY_REPOSITORY_ID", "42")
-	t.Setenv("WITCHUP_MEMORY_BRANCH", "main")
+	t.Setenv("WUMODE_GITHUB_APP_FILE", file)
+	t.Setenv("WUMODE_GITHUB_WEBHOOK_SECRET_FILE", hook)
+	t.Setenv("WUMODE_MEMORY_REPOSITORY_ID", "42")
+	t.Setenv("WUMODE_MEMORY_BRANCH", "main")
 	verify("invalid", "invalid", "invalid", true)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -68,9 +69,9 @@ func TestIntegrationConfig(t *testing.T) {
 		t.Fatal("write fixtures")
 	}
 	verify("configured", "configured", "configured", false)
-	t.Setenv("WITCHUP_MEMORY_REPOSITORY_ID", "43")
+	t.Setenv("WUMODE_MEMORY_REPOSITORY_ID", "43")
 	verify("configured", "configured", "invalid", true)
-	t.Setenv("WITCHUP_MEMORY_REPOSITORY_ID", "42")
-	t.Setenv("WITCHUP_GITHUB_WEBHOOK_SECRET_FILE", "")
+	t.Setenv("WUMODE_MEMORY_REPOSITORY_ID", "42")
+	t.Setenv("WUMODE_GITHUB_WEBHOOK_SECRET_FILE", "")
 	verify("configured", "disabled", "configured", false)
 }

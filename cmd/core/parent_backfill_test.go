@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 )
 
 // Keep this project for the browser's project switch and lane assertions.

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/zxy920319/witchup/internal/core/executioncontext"
-	"github.com/zxy920319/witchup/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/core/executioncontext"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 )
 
 var (

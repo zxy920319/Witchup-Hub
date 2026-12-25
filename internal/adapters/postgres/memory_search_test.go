@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/zxy920319/witchup/internal/core/knowledge"
-	"github.com/zxy920319/witchup/migrations"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
 func TestMemorySearch(t *testing.T) {

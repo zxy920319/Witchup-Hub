@@ -1,7 +1,14 @@
--- Run inside a read-only transaction with witchup.workspace and witchup.project set locally.
+-- Run inside a read-only transaction with wumode.workspace and wumode.project set locally.
+-- During upgrade, witchup.workspace and witchup.project are still accepted.
 WITH scope AS (
- SELECT current_setting('witchup.workspace')::uuid AS workspace_id,
-        current_setting('witchup.project')::uuid AS project_id
+ SELECT coalesce(
+          nullif(current_setting('wumode.workspace', true), ''),
+          current_setting('witchup.workspace')
+        )::uuid AS workspace_id,
+        coalesce(
+          nullif(current_setting('wumode.project', true), ''),
+          current_setting('witchup.project')
+        )::uuid AS project_id
 ), receipts AS (
  SELECT cr.id,cr.actor_id,cr.session_id,cr.operation,cr.etag,cr.recorded_at
  FROM command_receipts cr JOIN scope USING(workspace_id,project_id)

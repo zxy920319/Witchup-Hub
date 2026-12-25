@@ -18,7 +18,7 @@ const page = preview
 await writeFile(new URL("index.html", out), page);
 await cp(new URL("app.webmanifest", src), new URL("manifest.webmanifest", out));
 const logo = await readFile(
-  new URL("../../../assets/witchup-hub.svg", import.meta.url),
+  new URL("../../../assets/wumode-hub.svg", import.meta.url),
   "utf8",
 );
 for (const size of [192, 512]) {
@@ -50,7 +50,7 @@ await build({
     emptyOutDir: false,
     lib: {
       entry: fileURLToPath(new URL("app-sw.js", src)),
-      name: "WitchupWorker",
+      name: "WuModeWorker",
       formats: ["iife"],
       fileName: () => "sw.js",
     },

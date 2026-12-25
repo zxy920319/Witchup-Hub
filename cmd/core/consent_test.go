@@ -8,9 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/google/uuid"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/remote"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,7 +40,7 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 		r.TLS = &tls.ConnectionState{}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "https://core.test")
-		r.Header.Set("Witchup-Version", remote.Version)
+		r.Header.Set("WuMode-Version", remote.Version)
 		r.Header.Set("Authorization", "Bearer "+secret)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, r)

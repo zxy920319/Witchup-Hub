@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,10 +15,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/desktop"
-	"github.com/zxy920319/witchup/internal/remote"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/desktop"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
 // Exercise the actual P13 project bundles and HTTP handler in a disposable schema.
@@ -70,7 +71,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		r.TLS = &tls.ConnectionState{}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "https://core.test")
-		r.Header.Set("Witchup-Version", remote.Version)
+		r.Header.Set("WuMode-Version", remote.Version)
 		r.Header.Set("Authorization", "Bearer "+key)
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, r)
@@ -728,12 +729,12 @@ func TestDeviceTicketMatrix(t *testing.T) {
 				req.Host = "core.test"
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Origin", "https://core.test")
-				req.Header.Set("Witchup-Version", remote.Version)
+				req.Header.Set("WuMode-Version", remote.Version)
 				req.Header.Set("Authorization", "Bearer "+device.Hub[p])
 				res, err := client.Do(req)
 				must(err)
 				defer res.Body.Close()
-				if res.StatusCode != want || res.Header.Get("Witchup-Version") != remote.Version {
+				if res.StatusCode != want || res.Header.Get("WuMode-Version") != remote.Version {
 					t.Fatalf("%s got %d want %d", op, res.StatusCode, want)
 				}
 				var out remote.Response
@@ -797,14 +798,14 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			req.Close = true
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Origin", "https://core.test")
-			req.Header.Set("Witchup-Version", remote.Version)
+			req.Header.Set("WuMode-Version", remote.Version)
 			switch op {
 			case "pair":
 				req.Header.Set("X-CSRF-Token", csrf(cookie))
 				req.AddCookie(&http.Cookie{Name: ownerCookie, Value: cookie})
 			case "dispatch", "cancel", "status":
 				req.Header.Set("Authorization", "Bearer "+a.Hub[p])
-				req.Header.Set("Witchup-Native", up.Native)
+				req.Header.Set("WuMode-Native", up.Native)
 			default:
 				req.Header.Set("Authorization", "Bearer "+v.key)
 			}
@@ -820,7 +821,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 		// Optional interoperability run with the Windows ledger test. Only disposable
 		// typed frames cross the fixture directory. Pairing keys remain in this process.
-		exchange := os.Getenv("WITCHUP_TEST_LEDGER") == "1"
+		exchange := compat.Getenv("WUMODE_TEST_LEDGER") == "1"
 		sendFrame := func(name string, v any) {
 			buf, err := json.Marshal(v)
 			must(err)
@@ -965,7 +966,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			}
 		}
 
-		if os.Getenv("WITCHUP_TEST_LEASE_EXPIRY") == "1" {
+		if compat.Getenv("WUMODE_TEST_LEASE_EXPIRY") == "1" {
 			pending := start(t, a, p)
 			v := begin(pending, "codex_text", false)
 			ack(v, 1, "intent", 200)
