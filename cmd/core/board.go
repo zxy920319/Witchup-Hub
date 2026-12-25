@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
@@ -188,7 +189,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 					w.WriteHeader(503)
 					return
 				}
-				w.Header().Set("WuMode-Ticket-Key", key)
+				compat.SetHeader(w.Header(), compat.TicketKeyHeader, compat.LegacyTicketKey, key)
 			}
 			w.WriteHeader(204)
 		}
@@ -243,7 +244,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			w.WriteHeader(409)
 		} else {
 			boardCommitted()
-			w.Header().Set("WuMode-Ticket-Key", ticketKey)
+			compat.SetHeader(w.Header(), compat.TicketKeyHeader, compat.LegacyTicketKey, ticketKey)
 			w.WriteHeader(204)
 		}
 		return

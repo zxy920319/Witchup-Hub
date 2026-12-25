@@ -141,6 +141,9 @@ func TestCalendarBrowser(t *testing.T) {
 			if w.Code != want {
 				t.Fatalf("create got %d want %d", w.Code, want)
 			}
+			if w.Header().Get("X-WuMode-Entry") != w.Header().Get("X-Witchup-Entry") {
+				t.Fatal("calendar receipt headers differ")
+			}
 			return w.Header().Get("X-WuMode-Entry")
 		}
 		key := uuid.NewString()

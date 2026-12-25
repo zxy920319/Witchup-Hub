@@ -5,8 +5,11 @@ import "strings"
 var slugAlias = map[string]string{
 	"witchup":               "wumode",
 	"witchup-hub":           "wumode-hub",
-	"witchup-vault":         "wumode-vault",
+	"witchup-assistant":     "wumode-assistant",
+	"witchup-home":          "wumode-home",
 	"witchup-memory":        "wumode-memory",
+	"witchup-messenger":     "wumode-messenger",
+	"witchup-vault":         "wumode-vault",
 	"witchup-cli":           "wumode-cli",
 	"witchup-deck":          "wumode-deck",
 	"witchup-collaboration": "wumode-collaboration",
@@ -17,7 +20,10 @@ var displayAlias = map[string]string{
 	"Witchup Vault":     "WuMode Vault",
 	"Witchup Memory":    "WuMode Memory",
 	"Witchup":           "WuMode",
+	"witchup":           "WuMode",
 	"Witchup Assistant": "WuMode Assistant",
+	"Witchup Home":      "WuMode Home",
+	"Witchup Messenger": "WuMode Messenger",
 }
 
 var repoAlias = map[string]string{
@@ -62,8 +68,12 @@ func CanonicalRepo(fullName string) string {
 }
 
 const (
-	CoreURI       = "wumode-core://"
-	LegacyCoreURI = "witchup-core://"
+	CoreURI               = "wumode-core://"
+	LegacyCoreURI         = "witchup-core://"
+	CharterDocument       = "reference:wumode-collaboration"
+	LegacyCharterDocument = "reference:witchup-collaboration"
+	CharterSpace          = "wumode"
+	LegacyCharterSpace    = "witchup"
 )
 
 // CanonicalURI rewrites a legacy Core URI to the WuMode scheme.

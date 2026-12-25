@@ -21,7 +21,7 @@ import (
 // Owner authorization is checked by ServeHTTP, Agent identity by the
 // existing grant service. Neither is accepted as a Desktop credential.
 func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
-	w.Header().Set(compat.VersionHeader, remote.Version)
+	compat.SetHeader(w.Header(), compat.VersionHeader, compat.LegacyVersionHeader, remote.Version)
 	if r.Method != "POST" || !single(r, "Content-Type", "application/json") {
 		w.WriteHeader(400)
 		return

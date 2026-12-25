@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
@@ -121,12 +122,37 @@ func (m MemoryIndex) View(ctx context.Context, who MemoryIdentity, shared bool) 
 }
 
 func (q *Queries) MemoryDocument(ctx context.Context, v *MemoryView, id string) (knowledge.Document, error) {
-	d, ok := v.Documents[id]
+	actual := id
+	d, ok := v.Documents[actual]
 	if !ok {
-		return knowledge.Document{}, pgx.ErrNoRows
+		switch id {
+		case compat.CharterDocument:
+			actual = compat.LegacyCharterDocument
+		case compat.LegacyCharterDocument:
+			actual = compat.CharterDocument
+		default:
+			return knowledge.Document{}, pgx.ErrNoRows
+		}
+		d, ok = v.Documents[actual]
+		if !ok {
+			return knowledge.Document{}, pgx.ErrNoRows
+		}
 	}
-	err := q.db.QueryRow(ctx, "SELECT markdown FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$2 AND document_id=$3", v.Workspace, v.Snapshot, id).Scan(&d.Markdown)
-	return d, err
+	err := q.db.QueryRow(ctx, "SELECT markdown FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$2 AND document_id=$3", v.Workspace, v.Snapshot, actual).Scan(&d.Markdown)
+	if err != nil {
+		return knowledge.Document{}, err
+	}
+	if id == compat.LegacyCharterDocument {
+		// Installed clients validate both the old document ID and old Space ID.
+		// Present the same immutable document under the requested alias even
+		// when migration already canonicalized its stored Space ID.
+		d.ID = id
+		d.SpaceID = compat.LegacyCharterSpace
+	} else if id == compat.CharterDocument && id != actual {
+		d.ID = id
+		d.SpaceID = compat.CharterSpace
+	}
+	return d, nil
 }
 func (q *Queries) MemoryChunk(ctx context.Context, v *MemoryView, id string) (knowledge.Chunk, error) {
 	var c knowledge.Chunk

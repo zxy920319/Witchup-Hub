@@ -113,11 +113,15 @@ func (r *Registry) ParseDocument(name, raw string) (Document, error) {
 	case "global":
 		d.Scope = "global"
 	case "spaces":
-		if len(parts) < 4 || r.Spaces[parts[2]].ID == "" {
+		space := parts[2]
+		if canonical := r.SpaceAliases[space]; canonical != "" {
+			space = canonical
+		}
+		if len(parts) < 4 || r.Spaces[space].ID == "" {
 			return Document{}, ErrDocument
 		}
 		d.Scope = "space"
-		d.SpaceID = parts[2]
+		d.SpaceID = space
 	case "projects":
 		if len(parts) < 4 || r.Slugs[parts[2]] == "" {
 			return Document{}, ErrDocument
