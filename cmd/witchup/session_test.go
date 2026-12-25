@@ -58,6 +58,35 @@ func TestResolveSessionPriority(t *testing.T) {
 	}
 }
 
+func TestSessionNativeMapping(t *testing.T) {
+	cases := []struct {
+		raw, source, native string
+	}{
+		{"cursor-session-1", "--session", "fc7db7e6-a4d8-5e7e-8213-7bc02b5331ec"},
+		{"cursor-session-1", "WITCHUP_SESSION_ID", "fc7db7e6-a4d8-5e7e-8213-7bc02b5331ec"},
+		{"cursor-session-1", "ANTIGRAVITY_CONVERSATION_ID", "6a9e23c4-a488-509c-b197-a55bbebf6382"},
+		{"12345678-1234-4234-8234-123456789abc", "CODEX_THREAD_ID", "12345678-1234-4234-8234-123456789abc"},
+		{"12345678-1234-4234-8234-123456789abc", "ANTIGRAVITY_CONVERSATION_ID", "7069a61a-f397-574d-9185-b4484dade5b7"},
+	}
+	for _, c := range cases {
+		var id sessionIdentity
+		var err error
+		switch c.source {
+		case "--session":
+			id, _, err = resolveSession([]string{"--session", c.raw, "status"}, envMap(nil))
+		case "WITCHUP_SESSION_ID":
+			id, _, err = resolveSession([]string{"status"}, envMap(map[string]string{"WITCHUP_SESSION_ID": c.raw}))
+		case "CODEX_THREAD_ID":
+			id, _, err = resolveSession([]string{"status"}, envMap(map[string]string{"CODEX_THREAD_ID": c.raw}))
+		case "ANTIGRAVITY_CONVERSATION_ID":
+			id, _, err = resolveSession([]string{"status"}, envMap(map[string]string{"ANTIGRAVITY_CONVERSATION_ID": c.raw}))
+		}
+		if err != nil || id.Native != c.native {
+			t.Fatalf("%s %s: %+v %v", c.source, c.raw, id, err)
+		}
+	}
+}
+
 func TestResolveSessionCompatibilityAndIsolation(t *testing.T) {
 	codex := uuid.NewString()
 	id, err := identityFrom("generic", "--session", codex)
