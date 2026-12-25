@@ -46,12 +46,22 @@ func (a acceptanceTree) Read(_ context.Context, k string, limit int64) ([]byte, 
 	return b, nil
 }
 
+func memoryClientPackage(root string) (string, error) {
+	if _, err := os.Stat(filepath.Join(root, "cmd", "wumode")); err == nil {
+		return "./cmd/wumode", nil
+	}
+	if _, err := os.Stat(filepath.Join(root, "cmd", "witchup")); err == nil {
+		return "./cmd/witchup", nil
+	}
+	return "", fmt.Errorf("client root must contain cmd/wumode or cmd/witchup")
+}
+
 func memoryClientRoot() (string, error) {
 	if root := os.Getenv("WITCHUP_TEST_CLIENT_ROOT"); root != "" {
 		if !filepath.IsAbs(root) {
 			return "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT must be an absolute path")
 		}
-		if _, err := os.Stat(filepath.Join(root, "cmd", "witchup")); err != nil {
+		if _, err := memoryClientPackage(root); err != nil {
 			return "", err
 		}
 		return root, nil
@@ -72,7 +82,11 @@ func testMemoryArchive(t *testing.T, h *ownerServer, p uuid.UUID, b db.DeviceBun
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := exec.CommandContext(ctx, "go", "test", "-c", "-o", client, "./cmd/witchup")
+	pkg, err := memoryClientPackage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := exec.CommandContext(ctx, "go", "test", "-c", "-o", client, pkg)
 	build.Dir = root
 	if err := build.Run(); err != nil {
 		t.Fatal(err)
