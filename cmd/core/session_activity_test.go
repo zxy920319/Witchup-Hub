@@ -1,0 +1,202 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/activity"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
+)
+
+func TestSessionActivityPostgres(t *testing.T) {
+	pool := migratedTestPool(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(sql string, args ...any) { t.Helper(); _, err := pool.Exec(ctx, sql, args...); must(err) }
+	ws, p, other := uuid.New(), uuid.New(), uuid.New()
+	store := db.Owners{Pool: pool, Workspace: ws}
+	must(store.Bootstrap(ctx, uuid.NewString()))
+	browser, err := store.OpenBrowserSession(ctx)
+	must(err)
+	auth, err := store.Resolve(ctx, browser)
+	must(err)
+	owner := uuid.MustParse(auth.SessionID)
+	q := db.New(pool)
+	for id, key := range map[uuid.UUID]string{p: "ONE", other: "TWO"} {
+		_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: id, ProjectKey: key, Name: key, DefaultTicketType: "general"})
+		must(err)
+	}
+	h := ownerServer{store: store, keys: testKeys{}}
+	g := db.Grants{Owners: store, Keys: h.keys}
+	native := uuid.NewString()
+	sid, device := registerBoundSession(t, ctx, q, ws, p, native, "private-worktree")
+	grant := func(project, session uuid.UUID, shared bool) (uuid.UUID, string) {
+		t.Helper()
+		id, token, e := g.Issue(ctx, owner, db.GrantRequest{Session: session, Project: project, CodexDevice: shared, Scopes: []authority.Scope{authority.Read, authority.ExecutionReport}, Expires: time.Now().Add(time.Hour)})
+		must(e)
+		return id, token
+	}
+	writer, token := grant(p, sid, true)
+	_, reader, err := g.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read}, Expires: time.Now().Add(time.Hour)})
+	must(err)
+	call := func(token string, in remote.Request, want int) remote.Response {
+		t.Helper()
+		raw, e := json.Marshal(in)
+		must(e)
+		req := httptest.NewRequest("POST", remote.Prefix+"manage", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("WuMode-Version", "1")
+		rec := httptest.NewRecorder()
+		h.remote(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s got %d want %d", in.Kind, rec.Code, want)
+		}
+		var out remote.Response
+		if want == 200 {
+			must(json.Unmarshal(rec.Body.Bytes(), &out))
+			if !strings.Contains(rec.Header().Get("Cache-Control"), "no-store") || strings.Contains(rec.Body.String(), native) || strings.Contains(rec.Body.String(), "private-") {
+				t.Fatal("cache or raw content exposed")
+			}
+		}
+		return out
+	}
+	base := time.Now().UTC().Add(-time.Second)
+	event := func(kind string, gen, seq int64) activity.Event {
+		return activity.Event{ID: uuid.NewString(), Version: 1, Kind: kind, Generation: gen, Sequence: seq, TTL: 120, ObservedAt: base}
+	}
+	observation := func(e activity.Event) remote.Request {
+		raw, err := json.Marshal(e)
+		must(err)
+		return remote.Request{Project: p, Native: native, Kind: "activity_observe", Key: uuid.MustParse(e.ID), Task: raw}
+	}
+	read := func(filter string) activityPage {
+		t.Helper()
+		out := call(reader, remote.Request{Kind: "activity_snapshot", Project: p, Native: native, Task: json.RawMessage(filter)}, 200)
+		var page activityPage
+		must(json.Unmarshal(out.Context, &page))
+		return page
+	}
+	own := func(filter string) activityPage {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.board(rec, httptest.NewRequest("GET", boardPath+"/activity"+filter, nil), uuid.MustParse(auth.ActorID))
+		if rec.Code != 200 {
+			t.Fatal(rec.Code)
+		}
+		var page activityPage
+		must(json.Unmarshal(rec.Body.Bytes(), &page))
+		return page
+	}
+	first := observation(event("turn_start", 2, 1))
+	call(reader, first, 403)
+	foreign := first
+	foreign.Project = other
+	call(token, foreign, 404)
+	injection := first
+	injection.Task = json.RawMessage(`{"device_id":"spoof","prompt":"private-text"}`)
+	call(token, injection, 400)
+	injection = first
+	injection.Ticket = uuid.New()
+	call(token, injection, 400)
+	if read("{}").Total != 0 {
+		t.Fatal("invalid observations persisted")
+	}
+	out := call(token, first, 200)
+	if !bytes.Contains(out.Context, []byte(first.Key.String())) || !bytes.Contains(out.Context, []byte(`"accepted":true`)) {
+		t.Fatal("missing receipt")
+	}
+	call(token, first, 200)
+	conflict := observation(event("session_end", 2, 1))
+	call(token, conflict, 409)
+	wait := event("wait_approval", 1, 1)
+	wait.TTL = 60
+	second := observation(wait)
+	second.Native = uuid.NewString()
+	call(token, second, 200)
+	page := read(`{"limit":1}`)
+	if page.Registered != 2 || page.Total != 2 || len(page.Items) != 1 || page.Counts["waiting"] != 1 || page.Counts["running"] != 1 {
+		t.Fatalf("concurrent page %+v", page)
+	}
+	if page.ValidUntil == nil || !page.ValidUntil.Equal(base.Add(60*time.Second)) {
+		t.Fatal("expected earliest activity expiry before pagination")
+	}
+	if own("?agent=codex&device_id=" + device.String() + "&limit=1&offset=1").Items[0].Bindings[0].Session == page.Items[0].Bindings[0].Session {
+		t.Fatal("page repeated")
+	}
+	call(token, observation(event("session_end", 1, 8)), 200)
+	call(token, observation(event("tool_start", 2, 2)), 200)
+	call(token, observation(event("heartbeat", 2, 4)), 200)
+	call(token, observation(event("wait_user", 2, 3)), 200)
+	page = read(`{"session_id":"` + sid.String() + `"}`)
+	if page.Total != 1 || page.Items[0].WaitingFor != "user" || page.Items[0].Sequence != 4 || page.Items[0].LastTool.IsZero() {
+		t.Fatal("out-of-order generation/heartbeat", page)
+	}
+	child := event("child_start", 2, 1)
+	child.Child = uuid.NewString()
+	call(token, observation(child), 200)
+	if page = read(`{"state":"running"}`); page.Total != 1 || page.Items[0].Child != child.Child || page.Registered != 3 {
+		t.Fatal("child mixed with parent")
+	}
+	stale := event("turn_start", 3, 1)
+	stale.ObservedAt = base.Add(-time.Hour)
+	call(token, observation(stale), 200)
+	call(token, observation(event("heartbeat", 3, 2)), 200)
+	if page = read(`{"state":"unknown"}`); page.Total != 1 || !page.Items[0].Expired || page.Items[0].Connection != "connected" {
+		t.Fatal("heartbeat changed progress")
+	}
+	ticket, otherTicket, snapshot, run := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec("INSERT INTO ticket_work(workspace_id,project_id,id,session_id,state,assignment_epoch) VALUES ($1,$2,$3,$4,'blocked',1),($1,$2,$5,$4,'todo',1)", ws, p, ticket, sid, otherTicket)
+	exec("INSERT INTO context_snapshots(workspace_id,project_id,ticket_id,id,canonical_json,digest) VALUES ($1,$2,$3,$4,$5,encode(sha256(convert_to($5,'UTF8')),'hex'))", ws, p, ticket, snapshot, `{"ticket":{"id":"`+ticket.String()+`"}}`)
+	exec("INSERT INTO executions(workspace_id,project_id,id,ticket_id,session_id,assignment_epoch,snapshot_id,workspace_report) VALUES($1,$2,$3,$4,$5,1,$6,'{}')", ws, p, run, ticket, sid, snapshot)
+	exec("INSERT INTO run_events(workspace_id,project_id,ticket_id,version,execution_id,session_id,kind,reason,previous_target) VALUES($1,$2,$3,1,$4,$5,'block','private-reason','')", ws, p, ticket, run, sid)
+	exec("INSERT INTO remote_progress(workspace_id,project_id,execution_id,request_id,summary) VALUES($1,$2,$3,gen_random_uuid(),'private-summary')", ws, p, run)
+	call(token, observation(event("session_end", 3, 3)), 200)
+	call(token, observation(event("turn_start", 3, 4)), 200)
+	page = read(`{"state":"ended"}`)
+	if page.Total != 1 || page.ValidUntil != nil {
+		t.Fatal("terminal not sticky")
+	}
+	facts := string(page.Items[0].Bindings[0].Tickets)
+	for _, want := range []string{ticket.String(), otherTicket.String(), run.String(), `"execution_state":"active"`, `"block":`, `"last_report":`, `"current":true`} {
+		if !strings.Contains(facts, want) {
+			t.Fatalf("observation changed ownership or missed facts: %s", facts)
+		}
+	}
+	// Same trusted device, provider and thread bound to two projects.
+	otherSession, binding := uuid.New(), uuid.New()
+	exec("INSERT INTO workspace_bindings(workspace_id,project_id,device_id,id,local_path,branch,worktree) VALUES($1,$2,$3,$4,'private-other','main',true)", ws, other, device, binding)
+	exec("INSERT INTO collaboration_sessions(workspace_id,project_id,id,actor_id,device_id,profile_id,native_id,binding_id) SELECT workspace_id,$1,$2,actor_id,device_id,profile_id,native_id,$3 FROM collaboration_sessions WHERE id=$4", other, otherSession, binding, sid)
+	_, otherToken := grant(other, otherSession, false)
+	pair := observation(event("session_end", 3, 3))
+	pair.Project = other
+	call(otherToken, pair, 200)
+	if page = own("?state=ended"); page.Total != 1 || len(page.Items[0].Bindings) != 2 {
+		t.Fatal("cross-project dedup", page)
+	}
+	if page = read(`{"state":"ended"}`); len(page.Items[0].Bindings) != 1 {
+		t.Fatal("cross-project disclosure")
+	}
+	call(reader, remote.Request{Kind: "activity_snapshot", Project: p, Native: native, Task: json.RawMessage(`{"project_id":"` + other.String() + `"}`)}, 403)
+	must(g.RevokeGrant(ctx, owner, writer))
+	call(token, first, 401)
+	if read("{}").Registered != 0 || own("?project_id="+p.String()).Total != 0 || own("").Total != 1 {
+		t.Fatal("revocation leaked source")
+	}
+	must(g.RevokeDevice(ctx, owner, device))
+	if own("").Total != 0 {
+		t.Fatal("revoked source still visible")
+	}
+}

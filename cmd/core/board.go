@@ -66,6 +66,10 @@ type boardCard struct {
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, workspace := r.Context(), s.store.Pool, s.store.Workspace
 	w.Header().Set("Content-Type", "application/json")
+	if r.Method == "GET" && r.URL.Path == boardPath+"/activity" {
+		s.ownerActivity(w, r)
+		return
+	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/files" {
 		var in remote.Request
 		if !readLimited(w, r, &in, remote.RequestLimit("files")) || in.Project == uuid.Nil {
