@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,9 +19,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/migrations"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
 func TestOwnerBoundary(t *testing.T) {
@@ -77,7 +78,7 @@ func TestOwnerBoundary(t *testing.T) {
 }
 
 func TestOwnerSessions(t *testing.T) {
-	dsn := os.Getenv("WITCHUP_TEST_POSTGRES")
+	dsn := compat.Getenv("WUMODE_TEST_POSTGRES")
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
@@ -358,7 +359,7 @@ func TestOwnerSessions(t *testing.T) {
 	must(err)
 	call("sessions", b, "", "", "", 401)
 
-	if os.Getenv("WITCHUP_TEST_OWNER_BROWSER") == "1" {
+	if compat.Getenv("WUMODE_TEST_OWNER_BROWSER") == "1" {
 		t.Run("independent browsers", func(t *testing.T) {
 			projectID := uuid.New()
 			_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: projectID, ProjectKey: "HOME", Name: "Home", DefaultTicketType: "general"})
@@ -405,7 +406,7 @@ func TestOwnerSessions(t *testing.T) {
 				t.Fatal(err)
 			}
 			handler.keys = testKeys{}
-			if os.Getenv("WITCHUP_TEST_CALENDAR_BROWSER") == "1" {
+			if compat.Getenv("WUMODE_TEST_CALENDAR_BROWSER") == "1" {
 				handler.app = &installedCalendar{root: "../../apps/web/calendar-dist", project: projectID}
 				_, snap := seedCharterSpace(t, ctx, handler)
 				_, err = pool.Exec(ctx, "INSERT INTO memory_projects VALUES($1,$2,$3,'home','{}')", store.Workspace, snap, projectID)
@@ -417,13 +418,13 @@ func TestOwnerSessions(t *testing.T) {
 			server.StartTLS()
 			defer server.Close()
 			root := t.TempDir()
-			t.Setenv("WITCHUP_FILE_ROOT", root)
-			t.Setenv("WITCHUP_FILE_VOLUME", "browser-fixture")
-			must(os.WriteFile(filepath.Join(root, ".witchup-volume"), []byte("browser-fixture"), 0600))
+			t.Setenv("WUMODE_FILE_ROOT", root)
+			t.Setenv("WUMODE_FILE_VOLUME", "browser-fixture")
+			must(os.WriteFile(filepath.Join(root, ".wumode-volume"), []byte("browser-fixture"), 0600))
 			cmd := exec.CommandContext(ctx, "node", "owner.browser.mjs")
 			spki := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
 			cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin, "OWNER_TEST_SPKI=" + base64.StdEncoding.EncodeToString(spki[:])}
-			for _, name := range []string{"WITCHUP_LIVE_PR72", "WITCHUP_BOARD_SHOTS", "WITCHUP_TEST_INSTALL", "WITCHUP_TEST_CALENDAR_BROWSER", "WITCHUP_TEST_SETTINGS_SHOTS", "PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
+			for _, name := range []string{"WUMODE_LIVE_PR72", "WUMODE_BOARD_SHOTS", "WUMODE_TEST_INSTALL", "WUMODE_TEST_CALENDAR_BROWSER", "WUMODE_TEST_SETTINGS_SHOTS", "PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
 				if value, ok := os.LookupEnv(name); ok {
 					cmd.Env = append(cmd.Env, name+"="+value)
 				}
@@ -531,7 +532,7 @@ func TestOwnerSessions(t *testing.T) {
 		})
 	}
 	t.Run("Tailscale owner", func(t *testing.T) { testTailnetSession(t, h) })
-	if os.Getenv("WITCHUP_TEST_OWNER_BROWSER") != "1" || os.Getenv("WITCHUP_TEST_CALENDAR_BROWSER") != "1" {
+	if compat.Getenv("WUMODE_TEST_OWNER_BROWSER") != "1" || compat.Getenv("WUMODE_TEST_CALENDAR_BROWSER") != "1" {
 		_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
 		must(err)
 	}

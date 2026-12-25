@@ -7,17 +7,17 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http/httptest"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/adapters/githubapp"
-	"github.com/zxy920319/witchup/internal/core/knowledge"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
 func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token string) func() {
@@ -104,7 +104,7 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 	if !strings.Contains(string(encoded), "spec:demo") || strings.Contains(string(encoded), "spec:hidden") || strings.Contains(string(encoded), extra.ID) {
 		t.Fatal("graph visibility")
 	}
-	if os.Getenv("WITCHUP_TEST_MEMORY_SCALE") == "1" {
+	if compat.Getenv("WUMODE_TEST_MEMORY_SCALE") == "1" {
 		who, e := (db.Grants{Owners: h.store, Keys: h.keys}).AuthorizeMemory(ctx, p, token)
 		if e != nil {
 			t.Fatal(e)
@@ -145,7 +145,7 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		hits("offline", true, 0)
 		spaceView := &db.MemoryView{Workspace: index.Workspace, Snapshot: id, Project: knowledge.Project{ID: p.String(), Spaces: []string{"witchup"}}}
 		cross, e := db.New(h.store.Pool).MemoryIdeas(ctx, spaceView, []string{"offline", "sensor"}, true, 5)
-		if e != nil || len(cross) != 1 || cross[0]["scope"] != "space/witchup" {
+		if e != nil || len(cross) != 1 || cross[0]["scope"] != "space/wumode" {
 			t.Fatal(cross, e)
 		}
 		run("UPDATE ideas SET data=data || '{\"tags\":[\"memory:global\"]}',version=3 WHERE workspace_id=$1 AND id=$2")

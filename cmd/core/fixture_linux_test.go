@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"net"
 	"net/http"
@@ -26,16 +27,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/adapters/secretfiles"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/migrations"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/secretfiles"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
 // TestRemoteFixture serves only a disposable Linux container. The parent test
 // exchanges ephemeral credentials over private pipes, never a command line.
 func TestRemoteFixture(t *testing.T) {
-	origin := os.Getenv("WITCHUP_TEST_REMOTE_ORIGIN")
+	origin := compat.Getenv("WUMODE_TEST_REMOTE_ORIGIN")
 	if !strings.HasPrefix(origin, "https://127.0.0.1:") {
 		t.Skip("requires disposable CLI container")
 	}
@@ -48,9 +49,9 @@ func TestRemoteFixture(t *testing.T) {
 		}
 	}
 	root := t.TempDir()
-	t.Setenv("WITCHUP_FILE_ROOT", root)
-	t.Setenv("WITCHUP_FILE_VOLUME", "cli")
-	must(os.WriteFile(filepath.Join(root, ".witchup-volume"), []byte("cli"), 0600))
+	t.Setenv("WUMODE_FILE_ROOT", root)
+	t.Setenv("WUMODE_FILE_VOLUME", "cli")
+	must(os.WriteFile(filepath.Join(root, ".wumode-volume"), []byte("cli"), 0600))
 	pool, err := pgxpool.New(ctx, "host=/var/run/postgresql user=postgres dbname=postgres sslmode=disable")
 	must(err)
 	defer pool.Close()

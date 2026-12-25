@@ -2,7 +2,7 @@ import {AssistantStatus} from "./assistant-status";
 import { HubIcon } from "./hub-icon";
 import { t } from "./pwa-language";
 import {Inbox} from "./inbox";
-import logo from "./assets/witchup.svg";
+import logo from "./assets/wumode.svg";
 
 export function HubRail({
   page, csrf, attention,

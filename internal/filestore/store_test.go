@@ -17,7 +17,7 @@ func TestImmutableVolume(t *testing.T) {
 	if s.Put(k, data, hash) != Offline {
 		t.Fatal("unmounted")
 	}
-	marker := filepath.Join(s.Root, ".witchup-volume")
+	marker := filepath.Join(s.Root, ".wumode-volume")
 	if e := os.WriteFile(marker, []byte("test"), 0600); e != nil {
 		t.Fatal(e)
 	}

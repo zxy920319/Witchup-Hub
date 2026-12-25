@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/google/go-github/v93/github"
-	"github.com/zxy920319/witchup/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 )
 
 var (

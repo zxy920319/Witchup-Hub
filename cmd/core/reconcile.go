@@ -5,11 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"os"
 
 	"github.com/google/uuid"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 )
 
 // Offline maintenance only. Never accept the target workspace from stdin
@@ -35,7 +36,7 @@ func reconcileParents(ctx context.Context) error {
 		return err
 	}
 	defer store.Pool.Close()
-	if batch.Workspace != store.Workspace || batch.Project.String() != os.Getenv("WITCHUP_OWNER_PROJECT") {
+	if batch.Workspace != store.Workspace || batch.Project.String() != compat.Getenv("WUMODE_OWNER_PROJECT") {
 		return errors.New("target mismatch")
 	}
 	return store.ReconcileParents(ctx, batch.Project, batch.Decisions)

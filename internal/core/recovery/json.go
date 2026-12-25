@@ -3,7 +3,7 @@ package recovery
 import (
 	"encoding/json"
 
-	"github.com/zxy920319/witchup/internal/core/canonical"
+	"github.com/zxy920319/WuMode-Hub/internal/core/canonical"
 )
 
 func parse(raw []byte) (any, error) {

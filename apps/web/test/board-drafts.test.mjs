@@ -79,7 +79,7 @@ test("suggestions skip used project keys", () => {
     name: "整理照片",
     key: "PR3",
   });
-  assert.equal(suggestProject("Witchup Hub", []).key, "WH");
+  assert.equal(suggestProject("WuMode Hub", []).key, "WH");
 });
 
 import { boardRoute } from "../src/board-route.ts";

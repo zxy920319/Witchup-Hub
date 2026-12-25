@@ -93,7 +93,7 @@ export function TicketSession({
             ? t("Missing local binding", "缺少本机绑定")
             : "";
   const command =
-    "witchup resume-ticket " + [project, s.Device, s.ID, s.Native].join("/");
+    "wumode resume-ticket " + [project, s.Device, s.ID, s.Native].join("/");
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -122,7 +122,7 @@ export function TicketSession({
       const uri = await res.json();
       if (
         typeof uri !== "string" ||
-        !uri.startsWith("witchup-core://ticket/" + command.split(" ")[2] + "/")
+        !(uri.startsWith("wumode-core://ticket/" + command.split(" ")[2] + "/") || uri.startsWith("witchup-core://ticket/" + command.split(" ")[2] + "/"))
       )
         throw Error();
       set(

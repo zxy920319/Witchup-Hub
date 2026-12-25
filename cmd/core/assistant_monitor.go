@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rsa"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/url"
 	"os"
 	"strings"
@@ -21,12 +22,12 @@ type monitorGrant struct {
 }
 
 func monitorForDevice(workspace, device uuid.UUID, host string) *monitorGrant {
-	keyPath := os.Getenv("WITCHUP_MONITOR_SIGNING_KEY")
+	keyPath := compat.Getenv("WUMODE_MONITOR_SIGNING_KEY")
 	if keyPath == "" || device == uuid.Nil || workspace == uuid.Nil {
 		return nil
 	}
-	address := os.Getenv("WITCHUP_MONITOR_ADDRESS")
-	topic := os.Getenv("WITCHUP_MONITOR_TOPIC")
+	address := compat.Getenv("WUMODE_MONITOR_ADDRESS")
+	topic := compat.Getenv("WUMODE_MONITOR_TOPIC")
 	u, err := url.Parse(address)
 	origin, originErr := url.Parse("https://" + host)
 	if err != nil || originErr != nil || u.Scheme != "mqtts" || u.Hostname() == "" || !strings.EqualFold(u.Hostname(), origin.Hostname()) ||

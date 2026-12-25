@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/adapters/memory"
-	"github.com/zxy920319/witchup/internal/coreclient"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memory"
+	"github.com/zxy920319/WuMode-Hub/internal/coreclient"
 )
 
 func TestPreviewClient(t *testing.T) {

@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
 )
 
 // DraftFile has a single writer per profile. Directory is server configuration.

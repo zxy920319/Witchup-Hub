@@ -25,7 +25,7 @@ chat, logs, project data, or model context.
    a separate, narrower Vault policy. No UI action by an Agent can substitute
    for the owner's decision. Closing or cancelling before approval grants nothing.
 3. Poll POST `/remote/v1/connect` on that origin for at most five minutes,
-   no cookies or redirects. Send Origin, Witchup-Version 1, JSON Content-Type
+   no cookies or redirects. Send Origin, WuMode-Version 1, JSON Content-Type
    and Bearer with lowercase hex of the original random bytes. Body fields
    are Native (Codex thread UUID), Path (checkout), Branch. The initial
    checkout is shared metadata. Each ticket must still verify its own checkout.
@@ -85,8 +85,8 @@ Apply migration 44 after 43. Downgrade refuses to discard redeemed consent
 bindings. Back up before migration. Never drop a mapping to recover access.
 The isolated TestOwnerSessions suite exercises owner CSRF, one-time redemption,
 two projects and multiple chats, denial, Vault sync, Memory and device revocation.
-Enable WITCHUP_TEST_OWNER_BROWSER=1 for the consent form. TestBundleStorage
-checks DPAPI and conflicts on Windows. Set WITCHUP_TEST_REMOTE=1 for the
+Enable WUMODE_TEST_OWNER_BROWSER=1 for the consent form. TestBundleStorage
+checks DPAPI and conflicts on Windows. Set WUMODE_TEST_REMOTE=1 for the
 separate Windows CLI TLS journey. These tests do not attest production rollout,
 real product integration, or a full interactive Windows connect on a user's device.
 

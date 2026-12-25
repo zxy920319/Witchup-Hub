@@ -237,7 +237,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     await page.evaluate(async (path) => (await fetch(path)).text(), link),
     "# Change Log\n",
   );
-  if (process.env.WITCHUP_LIVE_PR72 === "yes") {
+  if ((process.env.WUMODE_LIVE_PR72 || process.env.WITCHUP_LIVE_PR72) === "yes") {
     const changes = panel.locator(".project-changes");
     await changes.getByLabel(/GitHub owner/).fill("zxy920319/WuMode-Hub");
     await changes.getByRole("button", { name: "Connect", exact: true }).click();
@@ -377,7 +377,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     await page.locator(".file-cover").first().evaluate(img=>img.decode());
     const client=await request.newContext({ignoreHTTPSErrors:true});
     const invoke=async(kind,task,object_id)=>{
-      const result=await client.post(origin+"/remote/v1/files",{headers:{Origin:origin,Authorization:"Bearer "+access,"Witchup-Version":"1"},data:{project_id:deliveryProject,native_id:"file-fixture",request_id:randomUUID(),object_id,kind,task}});
+      const result=await client.post(origin+"/remote/v1/files",{headers:{Origin:origin,Authorization:"Bearer "+access,"WuMode-Version":"1"},data:{project_id:deliveryProject,native_id:"file-fixture",request_id:randomUUID(),object_id,kind,task}});
       assert.equal(result.status(),200);
       return (await result.json()).context;
     };
@@ -392,7 +392,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     },original.data);
     await invoke("put",{target:ticket,kind:"delivery",name:"result.png",data:edited,version_id:randomUUID(),base_version:source.version_id},source.file_id);
     const diagram=randomUUID(),file=randomUUID(),version=randomUUID(),artifact=randomUUID();
-    const createIdea=await client.post(origin+"/remote/v1/manage",{headers:{Origin:origin,Authorization:"Bearer "+access,"Witchup-Version":"1"},data:{project_id:deliveryProject,native_id:"file-fixture",request_id:randomUUID(),object_id:diagram,kind:"idea_write",task:{original:"Service topology"}}});
+    const createIdea=await client.post(origin+"/remote/v1/manage",{headers:{Origin:origin,Authorization:"Bearer "+access,"WuMode-Version":"1"},data:{project_id:deliveryProject,native_id:"file-fixture",request_id:randomUUID(),object_id:diagram,kind:"idea_write",task:{original:"Service topology"}}});
     assert.equal(createIdea.status(),200);
     const hostile="<script>window.__unsafe=true</script><svg onload='window.__unsafe=true'></svg>";
     await invoke("put",{name:"prototype.html",data:Buffer.from(hostile).toString("base64"),version_id:version},file);
@@ -1089,7 +1089,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.getByText("Account & sign out").waitFor();
 
   await page.waitForFunction(() => navigator.serviceWorker.controller);
-  if (process.env.WITCHUP_TEST_INSTALL === "1") {
+  if ((process.env.WUMODE_TEST_INSTALL || process.env.WITCHUP_TEST_INSTALL) === "1") {
     const client = await browser.newBrowserCDPSession();
     const manifestId = app;
     await client.send("PWA.install", {
@@ -1359,9 +1359,9 @@ async function responsiveBoard(page, app) {
         .evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight),
       "First card should fit at width " + width,
     );
-    if (process.env.WITCHUP_BOARD_SHOTS)
+    if ((process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS))
       await page.screenshot({
-        path: process.env.WITCHUP_BOARD_SHOTS + "/" + width + ".png",
+        path: (process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS) + "/" + width + ".png",
       });
   }
   await page

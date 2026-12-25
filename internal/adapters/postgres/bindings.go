@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/zxy920319/witchup/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 )
 
 func (q *Queries) CurrentBinding(ctx context.Context, w, p uuid.UUID) (repository.Binding, error) {

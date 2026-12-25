@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/remote"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
 const boardPath = "/app/board"
@@ -26,14 +26,15 @@ type boardProject struct {
 	ID                   uuid.UUID
 	Name                 string
 }
+
 // Display-only. A progress report must never change the requirements snapshot.
 const activeProgressSQL = `coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
  AND ex.state='active' ORDER BY pr.recorded_at DESC,pr.request_id DESC LIMIT 1),'')`
 
 type boardCard struct {
-	Outcomes []db.RecordedOutcome `db:"-" json:",omitempty"`
-	Checks []string `json:",omitempty"`
+	Outcomes                                                        []db.RecordedOutcome `db:"-" json:",omitempty"`
+	Checks                                                          []string             `json:",omitempty"`
 	FileCount                                                       int
 	Cover                                                           json.RawMessage
 	Type, WorkBranch, TargetBranch                                  string
@@ -78,7 +79,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		return
 	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/waza" {
-		s.waza(w,r,owner)
+		s.waza(w, r, owner)
 		return
 	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/launch" {
@@ -102,7 +103,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		return
 	}
 	if r.URL.Path == boardPath+"/properties" && r.Method == "POST" {
-		s.boardProperties(w,r)
+		s.boardProperties(w, r)
 		return
 	}
 	if r.URL.Path == boardPath+"/delivery" && r.Method == "POST" {
@@ -187,7 +188,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 					w.WriteHeader(503)
 					return
 				}
-				w.Header().Set("Witchup-Ticket-Key", key)
+				w.Header().Set("WuMode-Ticket-Key", key)
 			}
 			w.WriteHeader(204)
 		}
@@ -242,7 +243,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			w.WriteHeader(409)
 		} else {
 			boardCommitted()
-			w.Header().Set("Witchup-Ticket-Key", ticketKey)
+			w.Header().Set("WuMode-Ticket-Key", ticketKey)
 			w.WriteHeader(204)
 		}
 		return

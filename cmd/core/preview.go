@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core"
-	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
 const previewID = "00000000-0000-4000-8000-000000000001"

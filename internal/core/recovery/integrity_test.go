@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
 func TestCorruptionBeforeConditionalRead(t *testing.T) {

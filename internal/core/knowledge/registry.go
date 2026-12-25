@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 	"go.yaml.in/yaml/v3"
 )
 

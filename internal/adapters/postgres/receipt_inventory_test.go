@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/zxy920319/witchup/migrations"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 	"os"
 	"strings"
 	"testing"

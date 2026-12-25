@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"log/slog"
 	"net"
 	"net/http"
@@ -14,9 +15,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/adapters/memory"
-	"github.com/zxy920319/witchup/internal/adapters/secretfiles"
-	"github.com/zxy920319/witchup/internal/core"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memory"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/secretfiles"
+	"github.com/zxy920319/WuMode-Hub/internal/core"
 )
 
 func main() {
@@ -80,7 +81,7 @@ func main() {
 		}
 		return
 	}
-	addr, err := core.Address(os.Getenv("WITCHUP_CORE_ADDR"))
+	addr, err := core.Address(compat.Getenv("WUMODE_CORE_ADDR"))
 	if err == nil {
 		err = run(ctx, addr)
 	}
@@ -92,7 +93,7 @@ func main() {
 
 func ownerMode() bool {
 	for _, key := range []string{"DATABASE", "ORIGIN", "WORKSPACE", "PROXY", "TAILSCALE_ID", "CERT", "KEY"} {
-		if os.Getenv("WITCHUP_OWNER_"+key) != "" {
+		if compat.Getenv("WUMODE_OWNER_"+key) != "" {
 			return true
 		}
 	}
@@ -107,7 +108,7 @@ func run(ctx context.Context, addr string) error {
 	defer listener.Close()
 
 	if ownerMode() {
-		if os.Getenv("WITCHUP_CORE_FIXTURE_TOKEN") != "" || os.Getenv("WITCHUP_CALENDAR_DATABASE") != "" {
+		if compat.Getenv("WUMODE_CORE_FIXTURE_TOKEN") != "" || compat.Getenv("WUMODE_CALENDAR_DATABASE") != "" {
 			return errors.New("owner mode cannot serve preview fixtures")
 		}
 		store, err := ownerStore(ctx)
@@ -115,12 +116,12 @@ func run(ctx context.Context, addr string) error {
 			return err
 		}
 		defer store.Pool.Close()
-		proxy := os.Getenv("WITCHUP_OWNER_PROXY")
-		owner, err := ownerHandler(store, os.Getenv("WITCHUP_OWNER_ORIGIN"), proxy)
+		proxy := compat.Getenv("WUMODE_OWNER_PROXY")
+		owner, err := ownerHandler(store, compat.Getenv("WUMODE_OWNER_ORIGIN"), proxy)
 		if err != nil {
 			return err
 		}
-		if project := os.Getenv("WITCHUP_OWNER_PROJECT"); project != "" {
+		if project := compat.Getenv("WUMODE_OWNER_PROJECT"); project != "" {
 			id, err := uuid.Parse(project)
 			if err != nil || id == uuid.Nil {
 				return errors.New("invalid calendar project")
@@ -130,7 +131,7 @@ func run(ctx context.Context, addr string) error {
 		if _, err = owner.integrationConfig(); err != nil {
 			return err
 		}
-		if path := os.Getenv("WITCHUP_DEVICE_KEYS"); path != "" {
+		if path := compat.Getenv("WUMODE_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)
 			if err != nil {
 				return err
@@ -143,7 +144,7 @@ func run(ctx context.Context, addr string) error {
 			go owner.runMessenger(messengerCtx)
 			go forwardBoards(messengerCtx)
 		}
-		if v := os.Getenv("WITCHUP_SYNC_PROJECT"); v != "" {
+		if v := compat.Getenv("WUMODE_SYNC_PROJECT"); v != "" {
 			id, err := uuid.Parse(v)
 			if err != nil || id == uuid.Nil {
 				return errors.New("invalid sync project")
@@ -152,8 +153,8 @@ func run(ctx context.Context, addr string) error {
 			defer stop()
 			go owner.followMerges(syncCtx, id)
 		}
-		cert, key := os.Getenv("WITCHUP_OWNER_CERT"), os.Getenv("WITCHUP_OWNER_KEY")
-		tailID, tailMode := os.LookupEnv("WITCHUP_OWNER_TAILSCALE_ID")
+		cert, key := compat.Getenv("WUMODE_OWNER_CERT"), compat.Getenv("WUMODE_OWNER_KEY")
+		tailID, tailMode := compat.LookupEnv("WUMODE_OWNER_TAILSCALE_ID")
 		if tailMode && proxy != "" {
 			return errors.New("Tailscale requires direct TLS")
 		}
@@ -173,7 +174,7 @@ func run(ctx context.Context, addr string) error {
 	}
 	storage := &memory.Storage{}
 	defer storage.Close()
-	handler, err := previewHandler(storage, os.Getenv("WITCHUP_CORE_FIXTURE_TOKEN"))
+	handler, err := previewHandler(storage, compat.Getenv("WUMODE_CORE_FIXTURE_TOKEN"))
 	if err != nil {
 		return err
 	}
@@ -193,7 +194,7 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler) err
 		IdleTimeout:       30 * time.Second,
 	}
 
-	slog.Info("Core listening", "address", listener.Addr().String(), "calendar_preview", os.Getenv("WITCHUP_CALENDAR_DATABASE") != "")
+	slog.Info("Core listening", "address", listener.Addr().String(), "calendar_preview", compat.Getenv("WUMODE_CALENDAR_DATABASE") != "")
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 

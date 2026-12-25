@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/zxy920319/witchup/internal/core/calendar"
-	"github.com/zxy920319/witchup/internal/remote"
+	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"time"
 )
 

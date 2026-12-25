@@ -1,4 +1,4 @@
-module github.com/zxy920319/witchup
+module github.com/zxy920319/WuMode-Hub
 
 go 1.26.8
 

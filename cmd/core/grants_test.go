@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/authority"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
 // Test-only lookup key. Production uses the protected Linux key mount.

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/core/board"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/board"
 )
 
 type testAccess struct {

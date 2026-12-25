@@ -1,4 +1,4 @@
-# witchup
+# WuMode Hub
 
 ## Platform
 
@@ -6,7 +6,7 @@ web
 
 ## Stack
 
-Witchup Hub 使用 Go Core、PostgreSQL 和 React PWA。Windows 外部会话通过 Go CLI 访问。Node.js 用于前端构建、测试和离线兼容工具。旧版桌面应用、SQLite 服务和原型可从 [Git 归档](https://github.com/zxy920319/WuMode-Hub/tree/witchup-legacy-final/) 查阅。当前要求以 Witchup 发布版本和用户明确决定为准。
+WuMode Hub 使用 Go Core、PostgreSQL 和 React PWA。Windows 外部会话通过 Go CLI 访问。Node.js 用于前端构建、测试和离线兼容工具。旧版桌面应用、SQLite 服务和原型可从 [Git 归档](https://github.com/zxy920319/WuMode-Hub/tree/witchup-legacy-final/) 查阅。当前要求以 WuMode 发布版本和用户明确决定为准。
 
 ## Users
 

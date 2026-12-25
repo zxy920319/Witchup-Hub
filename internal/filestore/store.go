@@ -50,11 +50,15 @@ func (s Store) open(k Key, create bool) (*os.Root, error) {
 	if e != nil {
 		return nil, Offline
 	}
-	if !regular(r, ".witchup-volume") {
+	markerName := ".wumode-volume"
+	if !regular(r, markerName) {
+		markerName = ".witchup-volume"
+	}
+	if !regular(r, markerName) {
 		r.Close()
 		return nil, Offline
 	}
-	marker, e := r.ReadFile(".witchup-volume")
+	marker, e := r.ReadFile(markerName)
 	if e != nil || strings.TrimSpace(string(marker)) != s.Volume {
 		r.Close()
 		return nil, Offline

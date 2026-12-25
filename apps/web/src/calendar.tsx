@@ -613,7 +613,7 @@ function Calendar() {
     fetch((installed ? "/app/data/" : "/calendar/data?from=") + first, {
       headers: {
         ...auth,
-        ...(projectKey && installed ? { "X-Witchup-Project": projectKey } : {}),
+        ...(projectKey && installed ? { "X-WuMode-Project": projectKey } : {}),
       },
       signal: ctrl.signal,
     })
@@ -733,7 +733,7 @@ function Calendar() {
         headers: {
           ...auth,
           ...(projectKey && installed
-            ? { "X-Witchup-Project": projectKey }
+            ? { "X-WuMode-Project": projectKey }
             : {}),
           ...(session ? { "X-CSRF-Token": session.csrf } : {}),
           "Content-Type": "application/json",
@@ -771,7 +771,7 @@ function Calendar() {
       else if (draft && edit === draft.row && Action === draft.action) discard();
       if (revision.current === submitted) open(null);
       else {
-        const [ID, version] = (res.headers.get("X-Witchup-Entry") || "").split(":");
+        const [ID, version] = (res.headers.get("X-WuMode-Entry") || res.headers.get("X-Witchup-Entry") || "").split(":");
         const Version = Number(version);
         if (adopt && (Action === "create" || Action === "edit")) {
           if (!ID || !Number.isSafeInteger(Version) || Version <= 0) {

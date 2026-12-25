@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/google/uuid"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"os/exec"
 	"strings"
@@ -11,7 +12,7 @@ import (
 // Opt in only on a dedicated disposable PostgreSQL container. Never touch
 // installations, external files, credentials or application services.
 func testWorkspaceDrill(t *testing.T, schema string) {
-	container := os.Getenv("WITCHUP_TEST_DRILL_CONTAINER")
+	container := compat.Getenv("WUMODE_TEST_DRILL_CONTAINER")
 	if container == "" {
 		return
 	}

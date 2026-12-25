@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zxy920319/witchup/internal/adapters/memory"
-	"github.com/zxy920319/witchup/internal/core"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memory"
+	"github.com/zxy920319/WuMode-Hub/internal/core"
 )
 
 func TestHealthEndpoints(t *testing.T) {

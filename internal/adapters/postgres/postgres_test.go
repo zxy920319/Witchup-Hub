@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"os"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"strings"
 	"sync"
 	"testing"
@@ -18,14 +18,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/zxy920319/witchup/migrations"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
 func isolatedPool(t *testing.T) (context.Context, *pgxpool.Pool) {
 	t.Helper()
-	url := os.Getenv("WITCHUP_TEST_POSTGRES")
+	url := compat.Getenv("WUMODE_TEST_POSTGRES")
 	if url == "" {
-		t.Skip("set WITCHUP_TEST_POSTGRES to a disposable PostgreSQL database")
+		t.Skip("set WUMODE_TEST_POSTGRES to a disposable PostgreSQL database")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	t.Cleanup(cancel)

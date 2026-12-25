@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core/requirements"
+	"github.com/zxy920319/WuMode-Hub/internal/core/requirements"
 )
 
 var reviewKey = regexp.MustCompile("^[a-zA-Z0-9._-]{1,128}$")

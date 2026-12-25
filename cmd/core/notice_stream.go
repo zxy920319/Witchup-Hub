@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
 // Only opaque invalidations cross the socket. Each read of actual content

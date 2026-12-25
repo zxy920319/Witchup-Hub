@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/zxy920319/witchup/internal/core/calendar"
+	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 )
 
 func feedHash(token string) []byte {
@@ -74,10 +74,10 @@ func (s *ownerServer) feed(w http.ResponseWriter, r *http.Request) {
 	header := r.Header.Get("Authorization")
 	if r.URL.Path == "/feeds/calendar.ics" {
 		// HA probes without credentials and requests Basic only on a challenge.
-		if user, password, ok := r.BasicAuth(); ok && user == "witchup" {
+		if user, password, ok := r.BasicAuth(); ok && (user == "wumode" || user == "witchup") {
 			header = "Bearer " + password
 		}
-		w.Header().Set("WWW-Authenticate", `Basic realm="Witchup calendar"`)
+		w.Header().Set("WWW-Authenticate", `Basic realm="WuMode calendar"`)
 	}
 	if r.Method != "GET" || len(r.Header.Values("Cookie")) != 0 || len(r.Header.Values("Authorization")) != 1 || !strings.HasPrefix(header, prefix) || len(header) != len(prefix)+43 {
 		w.WriteHeader(401)

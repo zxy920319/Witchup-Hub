@@ -22,7 +22,7 @@ import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
 import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
-import mark from "./assets/witchup.svg?raw";
+import mark from "./assets/wumode.svg?raw";
 import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
 import { useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";

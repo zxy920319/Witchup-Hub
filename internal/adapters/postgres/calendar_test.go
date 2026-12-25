@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/zxy920319/witchup/internal/core/calendar"
+	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 )
 
 func testCalendar(t *testing.T, ctx context.Context, q *Queries, w, p, owner, other uuid.UUID) {

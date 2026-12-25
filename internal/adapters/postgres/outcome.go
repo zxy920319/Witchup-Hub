@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/witchup/internal/core/fulfillment"
+	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
 )
 
 // CheckTarget is optional. Runtime checks refer to an existing Delivery unit.

@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/zxy920319/witchup/internal/core/evidence"
+	"github.com/zxy920319/WuMode-Hub/internal/core/evidence"
 )
 
 type evidenceStore struct {

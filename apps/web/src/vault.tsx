@@ -94,7 +94,7 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
         fail(false);
       }}
     >
-      <summary>{t("Device management", "设备管理")} · Witchup Vault</summary>
+      <summary>{t("Device management", "设备管理")} · WuMode Vault</summary>
       {open && (
         <section>
           <p>

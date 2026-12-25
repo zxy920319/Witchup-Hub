@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/migrations"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -90,7 +90,7 @@ func TestAssistant(t *testing.T) {
 		return rec.Body.String()
 	}
 	configureTestMonitor(t)
-	t.Setenv("WITCHUP_MONITOR_ADDRESS", "mqtts://core.test:8883")
+	t.Setenv("WUMODE_MONITOR_ADDRESS", "mqtts://core.test:8883")
 	call("owner:pair", 200)
 	input = assistantInput{ProjectID: p, DeviceID: d, InstanceID: uuid.New(), RequestID: uuid.New(), Provider: "local", Version: 1}
 	call("reconcile", 200)

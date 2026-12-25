@@ -46,16 +46,16 @@ services:
     depends_on:
       db: {condition: service_healthy}
     environment:
-      WITCHUP_SYNC_PROJECT: ${WITCHUP_SYNC_PROJECT:-}
-      WITCHUP_CORE_ADDR: 127.0.0.1:29457
-      WITCHUP_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=witchup sslmode=disable pool_max_conns=8"
-      WITCHUP_OWNER_PROJECT: ${PI_PROJECT:?explicit project UUID}
-      WITCHUP_OWNER_WORKSPACE: ${PI_WORKSPACE:?explicit workspace UUID}
-      WITCHUP_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
-      WITCHUP_OWNER_CERT: /tls/cert.pem
-      WITCHUP_OWNER_TAILSCALE_ID: ${PI_TAILSCALE_USER_ID:?verified numeric owner ID}
-      WITCHUP_OWNER_KEY: /tls/key.pem
-      WITCHUP_DEVICE_KEYS: /device-keys
+      WUMODE_SYNC_PROJECT: ${WUMODE_SYNC_PROJECT:-${WITCHUP_SYNC_PROJECT:-}}
+      WUMODE_CORE_ADDR: 127.0.0.1:29457
+      WUMODE_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=witchup sslmode=disable pool_max_conns=8"
+      WUMODE_OWNER_PROJECT: ${PI_PROJECT:?explicit project UUID}
+      WUMODE_OWNER_WORKSPACE: ${PI_WORKSPACE:?explicit workspace UUID}
+      WUMODE_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
+      WUMODE_OWNER_CERT: /tls/cert.pem
+      WUMODE_OWNER_TAILSCALE_ID: ${PI_TAILSCALE_USER_ID:?verified numeric owner ID}
+      WUMODE_OWNER_KEY: /tls/key.pem
+      WUMODE_DEVICE_KEYS: /device-keys
     volumes:
       - socket:/var/run/postgresql:ro
       - type: bind

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,9 +16,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/zxy920319/witchup/internal/adapters/legacy"
-	"github.com/zxy920319/witchup/internal/core/recovery"
-	"github.com/zxy920319/witchup/migrations"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/legacy"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
 func must(t *testing.T, err error) {
@@ -111,23 +112,23 @@ func fixture(t *testing.T) []byte {
 }
 
 func TestExport(t *testing.T) {
-	if os.Getenv("WITCHUP_TEST_EXPORT") == "" {
+	if compat.Getenv("WUMODE_TEST_EXPORT") == "" {
 		t.Skip("requires locked Node dependencies")
 	}
 	fixture(t)
 }
 
 func TestImport(t *testing.T) {
-	url := os.Getenv("WITCHUP_TEST_POSTGRES")
+	url := compat.Getenv("WUMODE_TEST_POSTGRES")
 	if url == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
 	var data []byte
-	if path := os.Getenv("WITCHUP_TEST_BUNDLE"); path != "" {
+	if path := compat.Getenv("WUMODE_TEST_BUNDLE"); path != "" {
 		raw, err := os.ReadFile(path)
 		must(t, err)
 		data = raw
-	} else if os.Getenv("WITCHUP_TEST_EXPORT") != "" {
+	} else if compat.Getenv("WUMODE_TEST_EXPORT") != "" {
 		data = fixture(t)
 	} else {
 		t.Skip("requires export fixture")

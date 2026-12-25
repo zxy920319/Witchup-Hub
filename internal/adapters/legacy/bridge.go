@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/zxy920319/witchup/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
 )
 
 var ErrUnavailable = errors.New("legacy recovery adapter unavailable")

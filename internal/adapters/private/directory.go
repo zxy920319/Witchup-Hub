@@ -5,7 +5,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/zxy920319/witchup/internal/core/recovery"
+	"github.com/zxy920319/WuMode-Hub/internal/core/recovery"
 )
 
 // Inspect binds metadata checks to a trusted, already opened directory grant.

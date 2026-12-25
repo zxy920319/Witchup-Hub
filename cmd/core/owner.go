@@ -10,7 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/zxy920319/witchup/internal/adapters/githubapp"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"log/slog"
 	"net/http"
@@ -26,10 +27,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/remote"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
 const ownerCookie = "__Host-witchup-owner"
@@ -71,8 +72,8 @@ type ownerServer struct {
 }
 
 func ownerStore(ctx context.Context) (db.Owners, error) {
-	w, err := uuid.Parse(os.Getenv("WITCHUP_OWNER_WORKSPACE"))
-	dsn := os.Getenv("WITCHUP_OWNER_DATABASE")
+	w, err := uuid.Parse(compat.Getenv("WUMODE_OWNER_WORKSPACE"))
+	dsn := compat.Getenv("WUMODE_OWNER_DATABASE")
 	if err != nil || w == uuid.Nil || dsn == "" {
 		return db.Owners{}, errors.New("invalid owner workspace configuration")
 	}
@@ -89,7 +90,7 @@ func bootstrapOwner(ctx context.Context) error {
 		return err
 	}
 	defer store.Pool.Close()
-	if raw, ok := os.LookupEnv("WITCHUP_OWNER_TAILSCALE_ID"); ok {
+	if raw, ok := compat.LookupEnv("WUMODE_OWNER_TAILSCALE_ID"); ok {
 		if _, err := newTailnetOwner(raw); err != nil {
 			return err
 		}

@@ -17,7 +17,7 @@ import (
 
 func TestMonitorForDevice(t *testing.T) {
 	ws, d := uuid.New(), uuid.New()
-	t.Setenv("WITCHUP_MONITOR_SIGNING_KEY", "")
+	t.Setenv("WUMODE_MONITOR_SIGNING_KEY", "")
 	if monitorForDevice(ws, d, "hub.example") != nil {
 		t.Fatal("must default off")
 	}
@@ -35,7 +35,7 @@ func TestMonitorForDevice(t *testing.T) {
 	if time.Until(expires.Time) > 150*time.Second || claims["username"] != grant.Username || !reflect.DeepEqual(claims["acl"], map[string]any{"sub": []any{"eq host/main/state"}}) {
 		t.Fatal("wrong permissions")
 	}
-	t.Setenv("WITCHUP_MONITOR_TOPIC", "host/+/state")
+	t.Setenv("WUMODE_MONITOR_TOPIC", "host/+/state")
 	if monitorForDevice(ws, d, "hub.example") != nil {
 		t.Fatal("wildcard accepted")
 	}
@@ -51,8 +51,8 @@ func configureTestMonitor(t *testing.T) *rsa.PrivateKey {
 	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WITCHUP_MONITOR_SIGNING_KEY", file)
-	t.Setenv("WITCHUP_MONITOR_ADDRESS", "mqtts://hub.example:8883")
-	t.Setenv("WITCHUP_MONITOR_TOPIC", "host/main/state")
+	t.Setenv("WUMODE_MONITOR_SIGNING_KEY", file)
+	t.Setenv("WUMODE_MONITOR_ADDRESS", "mqtts://hub.example:8883")
+	t.Setenv("WUMODE_MONITOR_TOPIC", "host/main/state")
 	return key
 }

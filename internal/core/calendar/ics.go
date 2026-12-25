@@ -55,7 +55,7 @@ func ICS(events []AgendaEvent, now time.Time) string {
 	date := strings.NewReplacer("-", "", ":", "")
 	line("BEGIN:VCALENDAR")
 	line("VERSION:2.0")
-	line("PRODID:-//Witchup//Calendar//EN")
+	line("PRODID:-//WuMode//Calendar//EN")
 	line("CALSCALE:GREGORIAN")
 	for _, e := range events {
 		line("BEGIN:VEVENT")

@@ -9,7 +9,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
-	"github.com/zxy920319/witchup/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
 // Dedicated LISTEN connections must never exhaust the HTTP pool. Excess
@@ -37,6 +37,9 @@ func (s *ownerServer) hubStream(w http.ResponseWriter, r *http.Request, token st
 		return
 	}
 	defer db.Close(context.Background())
+	if _, err = db.Exec(ctx, "LISTEN wumode_live"); err != nil {
+		return
+	}
 	if _, err = db.Exec(ctx, "LISTEN witchup_live"); err != nil {
 		return
 	}

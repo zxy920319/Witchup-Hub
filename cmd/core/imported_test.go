@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/authority"
-	"github.com/zxy920319/witchup/internal/filestore"
-	"github.com/zxy920319/witchup/internal/remote"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/filestore"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -151,7 +151,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		r.TLS = &tls.ConnectionState{}
 		r.Header.Set("Origin", "https://core.test")
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Witchup-Version", remote.Version)
+		r.Header.Set("WuMode-Version", remote.Version)
 		r.Header.Set("Authorization", "Bearer "+key)
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, r)
@@ -169,8 +169,8 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 	}
 	t.Run("shared file versions", func(t *testing.T) {
 		root := t.TempDir()
-		t.Setenv("WITCHUP_FILE_ROOT", root)
-		t.Setenv("WITCHUP_FILE_VOLUME", "isolation")
+		t.Setenv("WUMODE_FILE_ROOT", root)
+		t.Setenv("WUMODE_FILE_VOLUME", "isolation")
 		defer exec("TRUNCATE file_refs,file_versions,project_files")
 		iid, aid := uuid.New(), uuid.New()
 		defer exec("DELETE FROM ideas WHERE id=$1", iid)
@@ -193,7 +193,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		create := req("put", input)
 		send("files", reader, create, 403)
 		send("files", token, create, 503)
-		must(os.WriteFile(filepath.Join(root, ".witchup-volume"), []byte("isolation"), 0600))
+		must(os.WriteFile(filepath.Join(root, ".wumode-volume"), []byte("isolation"), 0600))
 		for range 2 {
 			send("files", token, create, 200)
 		}
@@ -264,7 +264,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
  INSERT INTO file_versions SELECT * FROM backup_versions;
  INSERT INTO file_refs SELECT * FROM backup_refs;
  DROP TABLE backup_files,backup_versions,backup_refs`)
-		t.Setenv("WITCHUP_FILE_ROOT", restored)
+		t.Setenv("WUMODE_FILE_ROOT", restored)
 		alt := uuid.New()
 		exec("INSERT INTO projects(workspace_id,id,project_key,name,default_ticket_type) VALUES($1,$2,'IPOTHER','Other files','general')", w, alt)
 		if !bytes.Contains(send("manage", reader, export, 200).Context, []byte(v1.String())) {

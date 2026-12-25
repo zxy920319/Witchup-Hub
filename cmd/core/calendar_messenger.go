@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	db "github.com/zxy920319/witchup/internal/adapters/postgres"
-	"github.com/zxy920319/witchup/internal/core/calendar"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 	"log/slog"
 	"net/http"
 	"os"
@@ -82,7 +82,7 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 }
 
 func postNotice(ctx context.Context, key, rule string, content map[string]any) (string, error) {
-	body := map[string]any{"version": 1, "key": "calendar/" + key, "revision": 1, "source": "witchup-hub", "audience": "private"}
+	body := map[string]any{"version": 1, "key": "calendar/" + key, "revision": 1, "source": "wumode-hub", "audience": "private"}
 	if rule == wasteRule {
 		body["audience"] = "household"
 	}

@@ -47,7 +47,7 @@ try {
   try {
     const origin=process.env.OWNER_TEST_ORIGIN;
     const result=await client.post(origin+'/remote/v1/connect',{
-      headers:{'Witchup-Version':'1',Origin:origin,Authorization:'Bearer '+nonce.toString('hex')},
+      headers:{'WuMode-Version':'1',Origin:origin,Authorization:'Bearer '+nonce.toString('hex')},
       data:{Native:randomUUID(),Path:'C:/Work Space/Project',Branch:'main'}
     });
     assert.equal(result.status(),200);
@@ -103,7 +103,7 @@ try {
   assert.equal(await home.getByLabel('领取任务').isChecked(),true);
   await panel.getByRole('button',{name:'取消'}).click();
   assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  const shots = process.env.WITCHUP_TEST_SETTINGS_SHOTS;
+  const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
   if (shots) {
     await a.screenshot({path:shots+'/desktop.png',fullPage:true});
     await b.screenshot({path:shots+'/mobile.png',fullPage:true});
@@ -124,7 +124,7 @@ try {
   await b.reload();
   await b.getByRole('button',{name:'退出登录'}).click();
   await b.getByLabel('所有者口令').waitFor();
-  if (process.env.WITCHUP_TEST_CALENDAR_BROWSER === '1') {
+  if ((process.env.WUMODE_TEST_CALENDAR_BROWSER || process.env.WITCHUP_TEST_CALENDAR_BROWSER) === '1') {
     const {testApp} = await import('./pwa.browser.mjs');
     await testApp(browsers[0], process.env.OWNER_TEST_ORIGIN, password,access,ticket);
   }
