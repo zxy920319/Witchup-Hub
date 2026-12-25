@@ -6,7 +6,7 @@
 
 On Windows with Go 1.26.8, Docker Linux containers and Node 26, use a temporary directory with node-llama-cpp 3.22.4 and CPU bindings. Place the official Qwen3-4B-Q4_K_M.gguf there as qwen.gguf. The tested SHA-256 was 7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5. In a separate local Ollama 0.40.23 instance bound to 127.0.0.1:18673 create ip233 using a Modelfile with FROM ./qwen.gguf. No cloud inference is required.
 
-Set WITCHUP_TEST_REMOTE=1 and WITCHUP_IDEA_TRIAL to the absolute temporary directory. Set WITCHUP_IDEA_SAVE_SUGGESTION=1 to explicitly exercise test write-back. Run `go test ./cmd/witchup -run '^TestRemoteWindows$' -v -count=1`. The test builds Witchup CLI and the Hub fixture, provisions a disposable Windows profile and PostgreSQL 17 container and invokes scripts/idea-trial.mjs. Never run the script against a personal profile. Without the trial directory the ordinary suite does not infer a live model pass.
+Set WITCHUP_TEST_REMOTE=1, WITCHUP_TEST_HUB_ROOT to this checkout, and WITCHUP_IDEA_TRIAL to the absolute temporary directory. Set WITCHUP_IDEA_SAVE_SUGGESTION=1 to explicitly exercise test write-back. Run `go test ./cmd/wumode -run '^TestRemoteWindows$' -v -count=1` in WuMode-Cli. The test builds WuMode CLI and the Hub fixture, provisions a disposable Windows profile and PostgreSQL 17 container and invokes WuMode-Cli `scripts/idea-trial.mjs`. Never run the script against a personal profile. Without the trial directory the ordinary suite does not infer a live model pass.
 
 ## Results
 

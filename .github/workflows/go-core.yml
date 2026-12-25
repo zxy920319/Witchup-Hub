@@ -40,17 +40,7 @@ jobs:
       - name: Test
         run: go test ./...
       - name: Build
-        if: runner.os != 'Windows'
         run: go build ./...
-      - name: Build all packages and package the Windows CLI with embedded Witchup Skill
-        if: runner.os == 'Windows'
-        run: go build -trimpath -o dist/ ./...
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: witchup-windows-amd64
-          path: dist/witchup.exe
-          if-no-files-found: error
 
   postgres:
     name: PostgreSQL repository tests

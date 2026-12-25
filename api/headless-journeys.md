@@ -16,7 +16,7 @@
 ## 复验方式
 
 在 Windows 且 Docker 可用时设置 WITCHUP_TEST_REMOTE=1，运行
-`go test ./cmd/witchup -run '^TestRemoteWindows$' -count=1 -v`。
+在 WuMode-Cli 中设置 `WITCHUP_TEST_HUB_ROOT` 后运行 `go test ./cmd/wumode -run '^TestRemoteWindows$' -count=1 -v`。
 测试编译 Windows CLI 和 Linux Hub，通过本地 TLS 连接一次性 PostgreSQL。
 建卡回读与执行使用两个独立样本。执行样本预置普通叶子任务和验收条件。
 首次 report 已提交后主动断开连接，随后重试，核对仅一条记录。

@@ -20,7 +20,7 @@
     "docs:build": "python AI-Collaboration-Board-Docs/tools/build_docs.py",
     "docs:check": "python AI-Collaboration-Board-Docs/tools/build_docs.py --check && python AI-Collaboration-Board-Docs/tools/validate_docs.py && python AI-Collaboration-Board-Docs/tools/audit_contracts.py",
     "check": "npm run build && npm test && npm run docs:check",
-    "agent:install": "go run ./cmd/witchup skill install"
+    "agent:install": "witchup skill install"
   },
   "devDependencies": {
     "typescript": "7.0.2",

@@ -25,8 +25,8 @@
 
 ## 复验入口
 
-运行 npm run check。真实模型路径需 Docker、Go、Node、隔离的本地 Ollama 和含 node-llama-cpp 与 GGUF 的测试目录，详见 scripts/idea-artifact-trial.mjs。在 PowerShell 设置 WITCHUP_TEST_REMOTE=1 与 WITCHUP_ARTIFACT_TRIAL 为测试目录后运行以下命令。普通 CI 不代表执行了真实模型。
+运行 npm run check。真实模型路径需 Docker、Go、Node、隔离的本地 Ollama 和含 node-llama-cpp 与 GGUF 的测试目录，详见 WuMode-Cli 的 scripts/idea-artifact-trial.mjs。在 PowerShell 设置 WITCHUP_TEST_REMOTE=1、WITCHUP_TEST_HUB_ROOT 为本检出、WITCHUP_ARTIFACT_TRIAL 为测试目录后，在 WuMode-Cli 运行以下命令。普通 CI 不代表执行了真实模型。
 
-    go test -v ./cmd/witchup -run '^TestRemoteWindows$' -count=1
+    go test -v ./cmd/wumode -run '^TestRemoteWindows$' -count=1
 
 本轮 TestRemoteWindows 通过，耗时 41.35 秒。

@@ -57,20 +57,17 @@ func memoryClientPackage(root string) (string, error) {
 }
 
 func memoryClientRoot() (string, error) {
-	if root := os.Getenv("WITCHUP_TEST_CLIENT_ROOT"); root != "" {
-		if !filepath.IsAbs(root) {
-			return "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT must be an absolute path")
-		}
-		if _, err := memoryClientPackage(root); err != nil {
-			return "", err
-		}
-		return root, nil
+	root := os.Getenv("WITCHUP_TEST_CLIENT_ROOT")
+	if root == "" {
+		return "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT is required")
 	}
-	wd, err := os.Getwd()
-	if err != nil {
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT must be an absolute path")
+	}
+	if _, err := memoryClientPackage(root); err != nil {
 		return "", err
 	}
-	return filepath.Clean(filepath.Join(wd, "..")), nil
+	return root, nil
 }
 
 // Opt-in isolated database test. Only disposable fixture credentials travel
