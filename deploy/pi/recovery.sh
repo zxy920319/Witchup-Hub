@@ -3,13 +3,14 @@
 set -euo pipefail
 deployment=$(cd "$(dirname "$0")" && pwd)
 umask 077
-source "$(dirname "$0")/staging.sh"
-exec 8>/run/witchup-recovery.lock
+source "$deployment/names.sh"
+source "$deployment/staging.sh"
+exec 8>/run/wumode-recovery.lock
 flock -n 8
 : "${RESTIC_PASSWORD_FILE:?private recovery key file outside PI_ROOT}"
 [[ -s $RESTIC_PASSWORD_FILE && $(stat -c '%a' "$RESTIC_PASSWORD_FILE") =~ ^[46]00$ ]] || exit 2
-work="$volume/witchup-work"
-scratch witchup-work
+work="$volume/wumode-work"
+scratch wumode-work
 export RESTIC_CACHE_DIR="$work" TMPDIR="$work"
 trap 'rm -rf --one-file-system -- "$work"' EXIT
 export RESTIC_REPOSITORY="$work/repository"
@@ -22,7 +23,8 @@ case ${1:-} in
     [[ $2 = /* && ! -e $2 && ! -L $2 ]] || exit 2
     [[ $PI_ROOT = /* && $(realpath "$RESTIC_PASSWORD_FILE") != "$(realpath "$PI_ROOT")/"* ]] || exit 2
     parts=(attachments config secrets tls admin)
-    db_bytes=$(docker exec -u postgres "$DB_CONTAINER" psql -XAt -d witchup -c "SELECT pg_database_size(current_database())")
+    hub_db=$(wumode_hub_db "$DB_CONTAINER")
+    db_bytes=$(docker exec -u postgres "$DB_CONTAINER" psql -XAt -d "$hub_db" -c "SELECT pg_database_size(current_database())")
     [[ $db_bytes =~ ^[0-9]+$ ]] || exit 2
     files=$(size_kib "${parts[@]/#/$PI_ROOT/}")
     # Budget source, encrypted repository, archive, overhead and a 256 MiB reserve.
@@ -30,10 +32,10 @@ case ${1:-} in
     mkdir "$work/source"
     cd "$work/source"
     date -u +%s > snapshot-epoch
-    docker exec -u postgres "$DB_CONTAINER" pg_dump -Fc -d witchup > database.dump
+    docker exec -u postgres "$DB_CONTAINER" pg_dump -Fc -d "$hub_db" > database.dump
     backup_webdav=${WUMODE_BACKUP_WEBDAV:-${WITCHUP_BACKUP_WEBDAV:-}}
     if [[ -n ${backup_webdav:-} ]]; then
-      docker exec -u postgres "$DB_CONTAINER" psql -XAt -v ON_ERROR_STOP=1 -d witchup \
+      docker exec -u postgres "$DB_CONTAINER" psql -XAt -v ON_ERROR_STOP=1 -d "$hub_db" \
         -c 'SELECT project_id,file_id,id,sha256 FROM file_versions' |
         python3 "$deployment/backup-webdav.py" "$backup_webdav"
     fi

@@ -26,7 +26,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/core"
 	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
@@ -77,7 +76,7 @@ func ownerStore(ctx context.Context) (db.Owners, error) {
 	if err != nil || w == uuid.Nil || dsn == "" {
 		return db.Owners{}, errors.New("invalid owner workspace configuration")
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := openDatabase(ctx, dsn)
 	if err != nil {
 		return db.Owners{}, errors.New("invalid owner database configuration")
 	}

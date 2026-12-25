@@ -2,6 +2,7 @@
 # Run from the selected private deployment with a verified backup and migrated DB.
 set -euo pipefail
 cd "$(dirname "$0")"
+source ./names.sh
 : "${IMAGE:?tested image}" "${REVISION:?full git commit}" "${EXPECTED_ID:?image sha256}"
 [[ $REVISION =~ ^[0-9a-f]{40}$ && $EXPECTED_ID =~ ^sha256:[0-9a-f]{64}$ ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE") == "$EXPECTED_ID arm64 $REVISION" ]]

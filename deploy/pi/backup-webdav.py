@@ -30,11 +30,16 @@ def fetch(config, root):
         finally:
             conn.close()
 
-    marker = get(".witchup-volume")
+    try:
+        marker = get(".wumode-volume")
+        marker_name = ".wumode-volume"
+    except RuntimeError:
+        marker = get(".witchup-volume")
+        marker_name = ".witchup-volume"
     if not cfg["Volume"] or marker.decode().strip() != cfg["Volume"]:
         raise RuntimeError("wrong WebDAV volume")
     root.mkdir(mode=0o700)
-    (root / ".witchup-volume").write_bytes(marker)
+    (root / marker_name).write_bytes(marker)
     for line in sys.stdin:
         project, file_id, version, digest = line.strip().split("|")
         ids = [str(uuid.UUID(x)) for x in (project, file_id, version)]

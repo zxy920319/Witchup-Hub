@@ -39,7 +39,7 @@ func calendarPreview(ctx context.Context, base http.Handler) (http.Handler, func
 	if err != nil || len(token) < 32 || token == compat.Getenv("WUMODE_CORE_FIXTURE_TOKEN") {
 		return nil, nil, errors.New("invalid calendar configuration")
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := openDatabase(ctx, dsn)
 	if err != nil {
 		return nil, nil, errors.New("invalid calendar database")
 	}

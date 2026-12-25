@@ -31,7 +31,7 @@ func testWorkspaceDrill(t *testing.T, schema string) {
 	}
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")
 	file := "/tmp/" + suffix + ".dump"
-	target := "witchup_review_" + suffix
+	target := "wumode_review_" + suffix
 	hash := run(string(script), true, "sh", "-s", "--", "export", file, schema)
 	preview := run(string(script), true, "sh", "-s", "--", "preview", file)
 	if len(hash) != 64 || !strings.HasSuffix(preview, hash) || !strings.Contains(preview, "project_records") {

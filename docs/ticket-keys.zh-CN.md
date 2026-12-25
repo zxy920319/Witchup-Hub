@@ -37,7 +37,7 @@ node scripts/ticket-key-preview.mjs | psql -X -v ON_ERROR_STOP=1
    ```
 
    按 [恢复手册](../deploy/pi/RECOVERY.md) 保留对应版本、配置和文件。
-2. 先用 import 将可信备份还原到隔离的 witchup_review 数据库，验证历史表行数与摘要。只在已授权的目标环境中执行 `docker compose run --rm --no-deps core migrate`。迁移事务锁定 ticket_work，现有执行、评论、依赖、父子关系和历史快照均不改写。
+2. 先用 import 将可信备份还原到隔离的 wumode_review 数据库（升级期间仍接受 witchup_review），验证历史表行数与摘要。只在已授权的目标环境中执行 `docker compose run --rm --no-deps core migrate`。迁移事务锁定 ticket_work，现有执行、评论、依赖、父子关系和历史快照均不改写。
 3. 下列查询应无结果。将实际编号与预览样例比对，复核原表摘要，再验证按 UUID 与编号查询返回同一任务。后续备份必须包含 ticket_numbers 和 ticket_counters。
 
 ```sql

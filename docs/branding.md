@@ -16,9 +16,9 @@
 - npm 工作区使用 `@wumode/*`，根包名为 `wumode-hub`。
 - CLI 主命令为 `wumode`；升级期间仍接受旧命令 `witchup` 与 `acb`。
 - 外部 Agent skill 名称改为 `wumode`，使用 `WUMODE_CLI` 和 `WUMODE_PROFILE`；旧 `WITCHUP_*` 在升级期间继续可读。
-- 新安装默认使用 WuMode 目录。已有 `%LOCALAPPDATA%/Programs/witchup`、`%LOCALAPPDATA%/witchup/data`、`.witchup` 与生产库名 `witchup` 继续原地使用，不自动搬移。
+- 新安装默认使用 WuMode 目录、数据库名 `wumode`、Pi 路径 `/opt/wumode` 与 `/etc/wumode`、Compose 项目 `wumode-pi` 和 NAS 目录 `wumode/`。已有 `%LOCALAPPDATA%/Programs/witchup`、`%LOCALAPPDATA%/witchup/data`、`.witchup`、生产库名 `witchup`、`/opt/witchup`、`/etc/witchup`、`witchup-pi` 与 NAS `witchup/` 在新名称不存在时继续读取，不自动搬移。操作员迁移步骤见 [deploy/pi/MIGRATE.md](../deploy/pi/MIGRATE.md)。
 - 优先接受 `WUMODE_*`；仍接受旧 `WITCHUP_*` 与更早的 `ACB_*`。写入使用新名称。
 - 协议写入 `WuMode-Version`、`X-WuMode-*` 和 `wumode-core://`；升级期间仍接受 `Witchup-Version`、`X-Witchup-*` 和 `witchup-core://`。
 - 项目 slug 写入 `wumode` / `wumode-hub`；旧 slug `witchup` / `witchup-hub` 在升级期间仍匹配同一项目 UUID。
-- 签名、设备绑定、项目 UUID、GitHub 仓库数字 ID、生产数据库名、已有 NAS 备份目录和已安装卷标记属于身份或持久化格式，不因显示名变更而改写。
+- 签名、设备绑定、项目 UUID、GitHub 仓库数字 ID、日历 ICS UID 后缀 `@witchup`、日历 feed 哈希前缀 `witchup/calendar/v1:` 和 owner cookie `__Host-witchup-owner` 属于身份或持久化格式，不因显示名变更而改写。已安装卷标记优先读取 `.wumode-volume`，缺失时仍读取 `.witchup-volume`。
 - 仓库地址、历史证据路径和 `AI-Collaboration-Board-Docs/` 等既有源码目录保留原路径，以免破坏引用及证据可追溯性。归档标签 `witchup-legacy-final` 保持原名。

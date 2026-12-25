@@ -37,7 +37,7 @@ func TestReceiptInventory(t *testing.T) {
 		tx, err := pool.Begin(ctx)
 		check(t, err)
 		defer tx.Rollback(ctx)
-		_, err = tx.Exec(ctx, "SELECT set_config('witchup.workspace',$1,true),set_config('witchup.project',$2,true)", w.String(), p.String())
+		_, err = tx.Exec(ctx, "SELECT set_config('wumode.workspace',$1,true),set_config('wumode.project',$2,true)", w.String(), p.String())
 		check(t, err)
 		var data string
 		check(t, tx.QueryRow(ctx, "SELECT json_agg(r)::text FROM ("+strings.TrimSuffix(strings.TrimSpace(string(report)), ";")+") r").Scan(&data))
@@ -87,7 +87,20 @@ func TestReceiptInventory(t *testing.T) {
 		check(t, pool.QueryRow(ctx, BoardView+"SELECT json_agg(json_build_array(w.id,ed.ticket) ORDER BY "+EffectiveRank+",w.id)::text FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id "+PositionJoin+" WHERE w.workspace_id=$1 AND w.project_id=$2", w, p).Scan(&data))
 		return data
 	}
+	legacy := func() string {
+		tx, err := pool.Begin(ctx)
+		check(t, err)
+		defer tx.Rollback(ctx)
+		_, err = tx.Exec(ctx, "SELECT set_config('witchup.workspace',$1,true),set_config('witchup.project',$2,true)", w.String(), p.String())
+		check(t, err)
+		var data string
+		check(t, tx.QueryRow(ctx, "SELECT json_agg(r)::text FROM ("+strings.TrimSuffix(strings.TrimSpace(string(report)), ";")+") r").Scan(&data))
+		return data
+	}
 	before, original := inventory(), board()
+	if legacy() != before {
+		t.Fatal("legacy receipt settings diverged")
+	}
 	if !strings.Contains(original, "edit 100") || strings.Index(original, id.String()) > strings.Index(original, other.String()) {
 		t.Fatal("wrong initial order")
 	}
