@@ -82,7 +82,9 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 }
 
 func postNotice(ctx context.Context, key, rule string, content map[string]any) (string, error) {
-	body := map[string]any{"version": 1, "key": "calendar/" + key, "revision": 1, "source": "wumode-hub", "audience": "private"}
+	// This is the producer id configured in Messenger and the notice de-dupe
+	// key. It is an identity, not a display name; change it only with Messenger.
+	body := map[string]any{"version": 1, "key": "calendar/" + key, "revision": 1, "source": "witchup-hub", "audience": "private"}
 	if rule == wasteRule {
 		body["audience"] = "household"
 	}

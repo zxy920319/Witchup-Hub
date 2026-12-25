@@ -257,7 +257,7 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 			receipt = calendarRevision(saved)
 		}
 		if err == nil && receipt != "" {
-			w.Header().Set("X-WuMode-Entry", receipt)
+			compat.SetHeader(w.Header(), compat.EntryHeader, compat.LegacyEntryHeader, receipt)
 		}
 	default:
 		w.WriteHeader(405)

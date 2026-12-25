@@ -40,6 +40,39 @@ func TestRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestRegistryAcceptsAndIndexesAliases(t *testing.T) {
+	projects := `projects:
+- project_id: ` + demoID + `
+  slug: wumode-demo
+  aliases: [demo, old-demo]
+  spaces: [wumode]
+`
+	spaces := `spaces:
+- id: wumode
+  aliases: [witchup]
+  name: WuMode
+`
+	r, err := ReadRegistry([]byte(projects), []byte(spaces), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Slugs["wumode-demo"] != demoID || r.Slugs["demo"] != demoID || r.Slugs["old-demo"] != demoID {
+		t.Fatal("project aliases were not indexed")
+	}
+	if r.SpaceAliases["witchup"] != "wumode" || r.Projects[demoID].Aliases[1] != "old-demo" {
+		t.Fatal("registry aliases were not retained")
+	}
+	for name, pair := range map[string][2]string{
+		"project alias equals current slug":      {strings.Replace(projects, "aliases: [demo, old-demo]", "aliases: [wumode-demo]", 1), spaces},
+		"project alias duplicates another alias": {strings.Replace(projects, "aliases: [demo, old-demo]", "aliases: [demo, demo]", 1), spaces},
+		"space alias equals current id":          {projects, strings.Replace(spaces, "aliases: [witchup]", "aliases: [wumode]", 1)},
+		"space alias duplicates another alias":   {projects, strings.Replace(spaces, "aliases: [witchup]", "aliases: [witchup, witchup]", 1)},
+	} {
+		if r, err := ReadRegistry([]byte(pair[0]), []byte(pair[1]), known); err == nil || r != nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
 func TestRegistryFailures(t *testing.T) {
 	for _, pair := range [][2]string{
 		{"one, two", "one, one"}, {"one, two", "one, three"}, {"demo\n  spaces", "demo\n  slug: other\n  spaces"},
@@ -75,15 +108,15 @@ func TestRegistryPinnedFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Projects) != 6 || len(r.Spaces) != 1 || r.Slugs["witchup-home"] == "" {
+	if len(r.Projects) != 7 || len(r.Spaces) != 1 || r.Slugs["wumode-home"] == "" || r.Slugs["witchup-home"] == "" {
 		t.Fatal("unexpected baseline")
 	}
 	for _, p := range r.Projects {
-		if p.Slug == "witchup-home" {
+		if p.Slug == "wumode-home" {
 			if len(p.Spaces)+len(p.Includes) != 0 {
 				t.Fatal("Home inherited shared content")
 			}
-		} else if len(p.Spaces) != 1 || p.Spaces[0] != "witchup" {
+		} else if len(p.Spaces) != 1 || p.Spaces[0] != "wumode" {
 			t.Fatal(p.Slug)
 		}
 	}

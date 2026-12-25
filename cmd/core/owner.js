@@ -265,7 +265,7 @@ document.querySelector('#add-agent').onclick = () =>
     t('Close', '关闭'),
     '',
     (parent) => {
-      parent.append(element('code', 'witchup connect ' + location.origin + ' main'));
+      parent.append(element('code', 'wumode connect ' + location.origin + ' main'));
       return () => dismiss();
     },
   );
@@ -649,7 +649,7 @@ function renderAgents(data, csrf, projects) {
           ),
         ),
       );
-      if (via) row.append(element('code', 'witchup projects --access'));
+      if (via) row.append(element('code', 'wumode projects --access'));
       row.append(
         accessButton(t('Cancel pickup', '取消领取'), () =>
           confirmChange(t('Cancel pickup', '取消领取'), projects.get(pending.Project), {

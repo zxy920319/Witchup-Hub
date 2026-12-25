@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Witchup Core HTTP API",
+    "title": "WuMode Core HTTP API",
     "version": "1.0.0",
     "description": "Health and isolated project name update preview for Core v1."
   },

@@ -102,7 +102,9 @@ func (s *ownerServer) launchLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode("wumode-core://ticket/" + in.Project.String() + "/" + v.Device.String() + "/" + v.ID.String() + "/" + v.Native + "/" + key.String())
+		// Installed PWAs and CLIs from before the rename still validate and open
+		// the legacy scheme. Current clients accept both forms for this transition.
+		_ = json.NewEncoder(w).Encode("witchup-core://ticket/" + in.Project.String() + "/" + v.Device.String() + "/" + v.ID.String() + "/" + v.Native + "/" + key.String())
 		return
 	}
 	w.WriteHeader(409)

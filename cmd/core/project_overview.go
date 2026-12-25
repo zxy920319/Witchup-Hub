@@ -13,6 +13,7 @@ type overview struct {
 	Guidance               guidance
 	ID                     uuid.UUID
 	Name, Goal, ProjectKey string
+	InstructionRevision    string `json:"instruction_revision,omitempty"`
 	TicketKeys             json.RawMessage
 	Principles             json.RawMessage
 	Repository             json.RawMessage
@@ -35,6 +36,13 @@ func (s *ownerServer) overview(ctx context.Context, id uuid.UUID) (overview, err
  FROM active_repository_bindings b LEFT JOIN delivery_sync s USING(workspace_id,project_id,revision) WHERE b.workspace_id=p.workspace_id AND b.project_id=p.id ORDER BY b.revision DESC LIMIT 1),(SELECT json_build_object('canonical_url',canonical_url,'branch',integration_branch) FROM effective_repositories WHERE workspace_id=p.workspace_id AND project_id=p.id))
  FROM projects p WHERE p.workspace_id=$1 AND p.id=$2 AND NOT p.archived`, s.store.Workspace, id).Scan(&o.ID, &o.Name, &o.Goal, &o.ProjectKey, &o.TicketKeys, &o.Principles, &o.Repository)
 	if err != nil {
+		return o, err
+	}
+	if err = s.store.Pool.QueryRow(ctx, `SELECT COALESCE((
+ SELECT d.published::text FROM documents d
+ WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.kind='instruction'
+   AND d.published IS NOT NULL AND NOT d.archived
+ ORDER BY d.published DESC LIMIT 1), '')`, s.store.Workspace, id).Scan(&o.InstructionRevision); err != nil {
 		return o, err
 	}
 	shared, _, err := s.spacePrinciples(ctx, id, nil)

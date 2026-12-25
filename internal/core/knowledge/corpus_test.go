@@ -75,6 +75,30 @@ func TestCorpus(t *testing.T) {
 		t.Fatal("duplicate id")
 	}
 }
+func TestCorpusSkipsLegacyAliasCopies(t *testing.T) {
+	tree := sample()
+	tree["registry/projects.yaml"] = strings.Replace(tree["registry/projects.yaml"], "slug: demo", "slug: demo\n  aliases: [old-demo]", 1)
+	tree["data/projects/old-demo/project.md"] = demoDoc
+	c, err := LoadCorpus(t.Context(), tree, known, 4096)
+	if err != nil || len(c.Documents) != 3 {
+		t.Fatalf("legacy alias directory was indexed: %v", err)
+	}
+	spaces, err := ReadRegistry([]byte(`projects:
+- project_id: `+demoID+`
+  slug: demo
+  spaces: [wumode]
+`), []byte(`spaces:
+- id: wumode
+  aliases: [witchup]
+  name: WuMode
+`), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !legacyAliasDirectory(spaces, "data/spaces/witchup/space.md") || legacyAliasDirectory(spaces, "data/spaces/wumode/space.md") {
+		t.Fatal("space alias path classification")
+	}
+}
 func TestFullArchive(t *testing.T) {
 	dir := os.Getenv("MI_CORPUS")
 	if dir == "" {
@@ -97,8 +121,8 @@ func TestFullArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := LoadCorpus(t.Context(), tree, func(string) bool { return true }, 1<<20)
-	if err != nil || len(c.Documents) != 27 {
-		t.Fatal(err)
+	if err != nil || len(c.Documents) != 28 {
+		t.Fatalf("archive documents=%d err=%v", len(c.Documents), err)
 	}
 	for _, doc := range c.Documents {
 		var b strings.Builder

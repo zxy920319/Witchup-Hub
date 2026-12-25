@@ -23,15 +23,32 @@ func TestGetenvAcceptsWitchup(t *testing.T) {
 	}
 }
 
-func TestSingleHeaderAcceptsLegacy(t *testing.T) {
+func TestSingleHeaderAcceptsLegacyAndDual(t *testing.T) {
 	r, _ := http.NewRequest(http.MethodPost, "https://core.test/", nil)
 	r.Header.Set(LegacyVersionHeader, "1")
 	if !SingleHeader(r, VersionHeader, LegacyVersionHeader, "1") {
 		t.Fatal("legacy version header rejected")
 	}
 	r.Header.Set(VersionHeader, "1")
+	if !SingleHeader(r, VersionHeader, LegacyVersionHeader, "1") {
+		t.Fatal("matching dual version headers rejected")
+	}
+	r.Header.Set(VersionHeader, "2")
 	if SingleHeader(r, VersionHeader, LegacyVersionHeader, "1") {
-		t.Fatal("duplicate version headers accepted")
+		t.Fatal("conflicting version headers accepted")
+	}
+	r.Header.Del(LegacyVersionHeader)
+	r.Header.Add(VersionHeader, "1")
+	if SingleHeader(r, VersionHeader, LegacyVersionHeader, "1") {
+		t.Fatal("duplicate values under one name accepted")
+	}
+}
+
+func TestSetHeaderWritesBothNames(t *testing.T) {
+	h := make(http.Header)
+	SetHeader(h, VersionHeader, LegacyVersionHeader, "1")
+	if len(h.Values(VersionHeader)) != 1 || len(h.Values(LegacyVersionHeader)) != 1 {
+		t.Fatalf("header aliases not both written: %#v", h)
 	}
 }
 

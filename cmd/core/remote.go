@@ -21,7 +21,7 @@ const resolveTicketSQL = `SELECT t.id FROM ticket_numbers n JOIN ticket_work t
  WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_key=$3`
 
 func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set(compat.VersionHeader, remote.Version)
+	compat.SetHeader(w.Header(), compat.VersionHeader, compat.LegacyVersionHeader, remote.Version)
 	if !compat.SingleHeader(r, compat.VersionHeader, compat.LegacyVersionHeader, remote.Version) {
 		w.WriteHeader(426)
 		return
