@@ -23,7 +23,7 @@
 
 从 WuMode-Cli 仓库根目录执行 `go build -o wumode.exe ./cmd/wumode`。在当前会话中运行 `.\wumode.exe doctor` 核对授权。普通命令按 `--session`、`WUMODE_SESSION_ID`、`WITCHUP_SESSION_ID`、`CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID` 识别稳定会话，并用 Windows DPAPI 保存凭据。客户端先读 `WuMode` 配置目录，没有时再读旧的 `Witchup` 目录。`idea-draft`、`skill`、`doctor` 和 `desktop` 不要求会话。`--session` 只声明身份，不能绕过设备或项目授权。不能借用另一会话的配置，也不会在每次调用时生成随机身份。Codex 的规范 UUID 保持原样；Antigravity 与其他非 UUID 身份映射为带命名空间的确定性 UUID。DSH 继续使用 `wumode dsh` 与 `dsh:session-<uuid>` 专用授权路径，会话来自 `--session`、`WUMODE_SESSION_ID` 或 `WITCHUP_SESSION_ID`（仅当值为 DSH 标识）、`WITCHUP_DSH_SESSION` 或 `DSH_SESSION_ID`。`status` 保留 Hub 返回的 `session_id`，并报告识别到的 Agent、会话来源、`agent_session_id`、`native_id` 和授权状态。日常 PATH 上的已安装程序在 Desktop 采用新版本前仍可能是 `witchup.exe`。
 
-用 `Get-Command witchup -All` 核对 PATH。运行 `witchup skill list` 查看内置文件、SHA-256 和本机状态。可选用 `witchup skill sync` 同步整套，或用 `witchup skill sync witchup-tasks` 单独安装任务技能。基础入口为 witchup，其他可选项为 witchup-ideas、witchup-review、witchup-memory、witchup-desktop。宿主可按需读取各目录的 guide.md。遇到 protected 时先核对本机修改，保留备份，不能自动覆盖。安装不会授予业务权限或改变项目要求。
+用 `Get-Command witchup -All` 核对 PATH。日常已安装程序在 Desktop 采用新版本前仍是 `witchup.exe`，因此 PATH 命令仍写 `witchup skill list`、`witchup skill sync` 和 `witchup skill sync witchup-tasks`。从 WuMode-Cli 源码构建时使用 `wumode skill list` 与 `wumode skill sync`；基础入口为 wumode，其他可选项为 wumode-tasks、wumode-ideas、wumode-review、wumode-memory、wumode-desktop。已安装的旧客户端仍识别 witchup、witchup-tasks、witchup-ideas、witchup-review、witchup-memory、witchup-desktop。宿主可按需读取各目录的 guide.md。遇到 protected 时先核对本机修改，保留备份，不能自动覆盖。安装不会授予业务权限或改变项目要求。
 
 只有首次接入且本人要求时，在真实 Codex 会话运行 `witchup connect <HTTPS来源> <分支>`。核对指纹后，在 Hub 选择项目、产品、权限与期限。无需手动登记、签发令牌或传递配对码。
 

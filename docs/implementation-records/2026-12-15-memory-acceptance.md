@@ -8,7 +8,8 @@ data 和 registry 的 36 个文件，解析出六个项目、27 篇文档。
 
 使用全新、可丢弃的 PostgreSQL 17 测试数据库。将固定提交的 data 和 registry
 按 Git 原始字节导出到只读目录，以 MI_ACCEPTANCE 指向该目录，按仓库测试方式设置
-WITCHUP_TEST_POSTGRES，运行以下命令。
+WITCHUP_TEST_POSTGRES，并把 WITCHUP_TEST_CLIENT_ROOT 设为 WuMode-Cli 检出的绝对路径
+（目录内需有 cmd/wumode；旧客户端检出则需有 cmd/witchup），运行以下命令。
 
 ```sh
 go test -count=1 -v -run '^TestOwnerSessions$' ./cmd/core
