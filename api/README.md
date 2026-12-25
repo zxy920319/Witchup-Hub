@@ -424,7 +424,7 @@ after recovery. No credentials are imported from the legacy system.
 
 ## Windows remote client (WU-032 · ID-04)
 
-Build with `go build -o witchup.exe ./cmd/witchup`. Use a registered Codex
+Build the CLI from Witchup-Client with `go build -o witchup.exe ./cmd/witchup`. Use a registered Codex
 session with CODEX_THREAD_ID supplied by its host. No Windows service or
 localhost bridge is used. Linux Core needs the HTTPS owner configuration,
 device keys, migrations through 00035, a project-bound grant and a stored ticket
@@ -461,7 +461,7 @@ Rollback disables these clients and drops remote_progress. Back up first.
 Mac credential storage and physical Raspberry Pi validation remain unverified.
 
 On Windows with Linux Docker containers and postgres:17-alpine available,
-set WITCHUP_TEST_REMOTE=1 and run `go test -count=1 -v ./cmd/witchup`.
+set WITCHUP_TEST_REMOTE=1 and WITCHUP_TEST_HUB_ROOT to this checkout, then run `go test -count=1 -v ./cmd/witchup` in Witchup-Client.
 The harness uses an ephemeral Linux Core and socket-only PostgreSQL,
 exposes HTTPS only on a random loopback port and uses a temporary Windows profile.
 
@@ -474,7 +474,7 @@ exists. An unverified response can indicate either lost access or connectivity.
 No Core-side Codex executable, background task or model credential is needed.
 
 Vault runs `witchup skill sync` using the installed Windows CLI. The CLI
-embeds cmd/witchup/SKILL.md and cmd/witchup/skills/*/*.md. Full sync writes
+embeds Witchup-Client `cmd/witchup/SKILL.md` and `cmd/witchup/skills/*/*.md`. Full sync writes
 the base and five independent modules under ~/.agents/skills. Hosts may use
 each SKILL.md or load its adjacent guide.md only when needed. Run
 `witchup skill list` for relative path, bundled SHA-256 and local status.
