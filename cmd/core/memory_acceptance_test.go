@@ -46,28 +46,57 @@ func (a acceptanceTree) Read(_ context.Context, k string, limit int64) ([]byte, 
 	return b, nil
 }
 
+func TestMemoryClientPackageRequiresDirectory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "cmd"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "cmd", "wumode"), []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memoryClientPackage(root); err == nil {
+		t.Fatal("accepted cmd/wumode as a file")
+	}
+	if err := os.Remove(filepath.Join(root, "cmd", "wumode")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "cmd", "wumode"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := memoryClientPackage(root)
+	if err != nil || pkg != "./cmd/wumode" {
+		t.Fatalf("%s %v", pkg, err)
+	}
+}
+
+func clientCmdDir(root, name string) bool {
+	info, err := os.Stat(filepath.Join(root, "cmd", name))
+	return err == nil && info.IsDir()
+}
+
 func memoryClientPackage(root string) (string, error) {
-	if _, err := os.Stat(filepath.Join(root, "cmd", "wumode")); err == nil {
+	if clientCmdDir(root, "wumode") {
 		return "./cmd/wumode", nil
 	}
-	if _, err := os.Stat(filepath.Join(root, "cmd", "witchup")); err == nil {
+	if clientCmdDir(root, "witchup") {
 		return "./cmd/witchup", nil
 	}
 	return "", fmt.Errorf("client root must contain cmd/wumode or cmd/witchup")
 }
 
-func memoryClientRoot() (string, error) {
+func memoryClientRoot() (string, string, error) {
 	root := os.Getenv("WITCHUP_TEST_CLIENT_ROOT")
 	if root == "" {
-		return "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT is required")
+		return "", "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT is required")
 	}
 	if !filepath.IsAbs(root) {
-		return "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT must be an absolute path")
+		return "", "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT must be an absolute path")
 	}
-	if _, err := memoryClientPackage(root); err != nil {
-		return "", err
+	pkg, err := memoryClientPackage(root)
+	if err != nil {
+		return "", "", err
 	}
-	return root, nil
+	return root, pkg, nil
 }
 
 // Opt-in isolated database test. Only disposable fixture credentials travel
@@ -75,11 +104,7 @@ func memoryClientRoot() (string, error) {
 func testMemoryArchive(t *testing.T, h *ownerServer, p uuid.UUID, b db.DeviceBundle, dir string) {
 	ctx := t.Context()
 	client := filepath.Join(t.TempDir(), "client.test")
-	root, err := memoryClientRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pkg, err := memoryClientPackage(root)
+	root, pkg, err := memoryClientRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
