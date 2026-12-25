@@ -183,7 +183,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   );
   const address = panel.getByLabel("Primary repository URL"),
     branch = panel.getByLabel("Integration branch");
-  await address.fill("https://github.com/zxy920319/Witchup-Hub.git");
+  await address.fill("https://github.com/zxy920319/WuMode-Hub.git");
   await branch.fill("release/test");
   const aliases=panel.getByLabel(/Repository aliases/), strategy=panel.getByLabel("Preferred merge method");
   await aliases.fill("hub, legacy");
@@ -204,7 +204,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await strategy.inputValue(),"squash");
   assert.equal(
     await address.inputValue(),
-    "https://github.com/zxy920319/Witchup-Hub.git",
+    "https://github.com/zxy920319/WuMode-Hub.git",
   );
   const pixel="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   await panel.getByLabel(/Background photo/).setInputFiles({name:"test.png",mimeType:"image/png",buffer:Buffer.from(pixel,"base64")});
@@ -239,12 +239,12 @@ export async function testApp(browser, origin, password,access,ticket) {
   );
   if (process.env.WITCHUP_LIVE_PR72 === "yes") {
     const changes = panel.locator(".project-changes");
-    await changes.getByLabel(/GitHub owner/).fill("zxy920319/Witchup-Hub");
+    await changes.getByLabel(/GitHub owner/).fill("zxy920319/WuMode-Hub");
     await changes.getByRole("button", { name: "Connect", exact: true }).click();
     for (let i = 0; i < 2; i++) {
       await changes
         .getByLabel("GitHub pull request")
-        .fill("https://github.com/zxy920319/Witchup-Hub/pull/72");
+        .fill("https://github.com/zxy920319/WuMode-Hub/pull/72");
       await changes
         .getByRole("button", { name: "Import", exact: true })
         .click();

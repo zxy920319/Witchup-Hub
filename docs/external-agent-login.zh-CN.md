@@ -53,7 +53,7 @@
 
 ## 旧版参考
 
-[桌面 CLI 与安装包说明](https://github.com/zxy920319/Witchup-Hub/blob/witchup-legacy-final/docs/external-agent-login.zh-CN.md) 保留在归档标签中。安装包的本地协议与 Go CLI 不通用。进行中的旧票继续在原系统核对，不以归档标签替代业务数据备份。
+[桌面 CLI 与安装包说明](https://github.com/zxy920319/WuMode-Hub/blob/witchup-legacy-final/docs/external-agent-login.zh-CN.md) 保留在归档标签中。安装包的本地协议与 Go CLI 不通用。进行中的旧票继续在原系统核对，不以归档标签替代业务数据备份。
 
 ## 移动已有票据与整棵子树
 
