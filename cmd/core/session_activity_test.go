@@ -125,7 +125,7 @@ func TestSessionActivityPostgres(t *testing.T) {
 	wait.TTL = 60
 	second := observation(wait)
 	second.Native = uuid.NewString()
-	call(token, second, 200)
+	secondSession := call(token, second, 200).Session
 	page := read(`{"limit":1}`)
 	if page.Registered != 2 || page.Total != 2 || len(page.Items) != 1 || page.Counts["waiting"] != 1 || page.Counts["running"] != 1 {
 		t.Fatalf("concurrent page %+v", page)
@@ -190,6 +190,38 @@ func TestSessionActivityPostgres(t *testing.T) {
 		t.Fatal("cross-project disclosure")
 	}
 	call(reader, remote.Request{Kind: "activity_snapshot", Project: p, Native: native, Task: json.RawMessage(`{"project_id":"` + other.String() + `"}`)}, 403)
+	// Simulate the persisted result of a handoff. A delayed session end is
+	// replayed twice *after* a resume, under the former assignee's identity.
+	replacement := uuid.New()
+	exec("UPDATE executions SET state='handed_off',ended_at=clock_timestamp() WHERE id=$1", run)
+	exec("UPDATE ticket_work SET state='in_progress',session_id=$1,assignment_epoch=2,row_version=2 WHERE id=$2", secondSession, ticket)
+	exec("INSERT INTO executions(workspace_id,project_id,id,ticket_id,session_id,assignment_epoch,snapshot_id,workspace_report) VALUES($1,$2,$3,$4,$5,2,$6,'{}')", ws, p, replacement, ticket, secondSession, snapshot)
+	call(token, observation(event("session_start", 4, 1)), 200)
+	call(token, observation(event("turn_start", 4, 2)), 200)
+	late := observation(event("session_end", 3, 5))
+	call(token, late, 200)
+	call(token, late, 200)
+	page = read(`{"session_id":"` + sid.String() + `","state":"running"}`)
+	if page.Total != 1 || page.Items[0].Generation != 4 || page.Items[0].Sequence != 2 {
+		t.Fatal("late end replaced resumed round")
+	}
+	oldFacts := string(page.Items[0].Bindings[0].Tickets)
+	if !strings.Contains(oldFacts, `"current":false`) || !strings.Contains(oldFacts, `"execution_state":"handed_off"`) || strings.Contains(oldFacts, replacement.String()) {
+		t.Fatal("old session acquired replacement")
+	}
+	page = read(`{"session_id":"` + secondSession.String() + `"}`)
+	if page.Total != 1 || page.Items[0].WaitingFor != "approval" {
+		t.Fatal("waiting session changed")
+	}
+	newFacts := string(page.Items[0].Bindings[0].Tickets)
+	if !strings.Contains(newFacts, replacement.String()) || !strings.Contains(newFacts, `"current":true`) || strings.Contains(newFacts, `"last_report"`) || strings.Contains(newFacts, `"block"`) {
+		t.Fatal("handoff leaked prior progress")
+	}
+	var intact bool
+	must(pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM ticket_work t JOIN executions e ON e.ticket_id=t.id AND e.session_id=t.session_id AND e.assignment_epoch=t.assignment_epoch WHERE t.id=$1 AND t.session_id=$2 AND t.row_version=2 AND t.assignment_epoch=2 AND t.state='in_progress' AND e.id=$3 AND e.state='active')`, ticket, secondSession, replacement).Scan(&intact))
+	if !intact {
+		t.Fatal("observations mutated business records")
+	}
 	must(g.RevokeGrant(ctx, owner, writer))
 	call(token, first, 401)
 	if read("{}").Registered != 0 || own("?project_id="+p.String()).Total != 0 || own("").Total != 1 {
