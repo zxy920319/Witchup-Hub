@@ -97,6 +97,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "manage" {
 		switch in.Kind {
+		case "activity_observe":
+			scope = authority.ExecutionReport
+		case "activity_snapshot":
+			scope = authority.Read
 		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
 		case "delivery":
@@ -173,6 +177,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "manage" && (in.Kind == "activity_observe" || in.Kind == "activity_snapshot") {
+		s.remoteActivity(w, r, in, out, id.Grant, func(q *db.Queries) error {
+			return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+		})
+		return
+	}
 	if action == "files" {
 		s.files(w, r, in, session.ActorID, out, func(ctx context.Context, q *db.Queries) error {
 			return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)

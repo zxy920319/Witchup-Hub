@@ -81,7 +81,7 @@ func (s *ownerServer) hubStream(w http.ResponseWriter, r *http.Request, token st
 			continue
 		}
 		switch domain {
-		case "board", "calendar", "projects", "vault", "assistant":
+		case "board", "calendar", "projects", "vault", "assistant", "activity":
 			if !send(domain) {
 				return
 			}
