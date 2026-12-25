@@ -41,7 +41,7 @@ TestMaterialMatrix optionally emits diagram and chart samples to an existing dis
 ## Recovery and edits
 memory artifacts accepts the ideas query and concepts format and returns current project-scoped descriptions with stable artifact IDs. Query with files artifacts for exact versions. files derive takes the artifact object_id, expected artifact row_version, request_id and task {version_id,data}. Both metadata and source version advance together or neither is published. Previous revisions remain accessible via exact_revision, stale previews are dropped. Project readers can view text up to 1 MiB inline. Larger files and unsupported formats are download-only. Script, SVG and Markdown are treated as literal text. Offline idea_export references require an authorized online fetch.
 
-Use WITCHUP_TEST_REMOTE=1, WITCHUP_TEST_HUB_ROOT pointing at this checkout, and WITCHUP_ARTIFACT_TRIAL=fixture with `go test -v ./cmd/witchup -run TestRemoteWindows -count=1` in Witchup-Client on Windows with Docker for the synthetic CLI journey. A private test directory instead of fixture opts into CPU inference with local qwen.gguf, node-llama-cpp and the ip233 Ollama model on loopback port 18673. Only disposable synthetic input is used.
+Use WITCHUP_TEST_REMOTE=1, WITCHUP_TEST_HUB_ROOT pointing at this checkout, and WITCHUP_ARTIFACT_TRIAL=fixture with `go test -v ./cmd/wumode -run TestRemoteWindows -count=1` in WuMode-Cli on Windows with Docker for the synthetic CLI journey. A private test directory instead of fixture opts into CPU inference with local qwen.gguf, node-llama-cpp and the ip233 Ollama model on loopback port 18673. Only disposable synthetic input is used.
 
 ## Direct WebDAV storage
 

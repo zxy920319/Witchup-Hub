@@ -2,7 +2,7 @@
 
 # Witchup Hub
 
-Witchup keeps project decisions, tasks and delivery evidence together. The Go service stores durable state in PostgreSQL. The React PWA is served by Core. Windows agents use the Go CLI from [Witchup-Client](https://github.com/zxy920319/Witchup-Client).
+Witchup keeps project decisions, tasks and delivery evidence together. The Go service stores durable state in PostgreSQL. The React PWA is served by Core. Windows agents use the Go CLI from [WuMode-Cli](https://github.com/zxy920319/WuMode-Cli).
 
 ## Develop
 
@@ -24,7 +24,7 @@ With no owner configuration the development server exposes a memory-backed previ
 
 ## Verification
 
-`npm run check` builds the PWA and Go packages, runs Go, web, migration and MagicMirror tests, then checks the historical specification. Integration cases opt in. Use a disposable PostgreSQL 17 database via `WITCHUP_TEST_POSTGRES`. See [CI](.github/workflows/go-core.yml) for browser, migration and restore flags. The Windows remote CLI test lives in Witchup-Client and runs with Docker Linux containers, `WITCHUP_TEST_REMOTE=1` and `WITCHUP_TEST_HUB_ROOT` pointing at this checkout.
+`npm run check` builds the PWA and Go packages, runs Go, web, migration and MagicMirror tests, then checks the historical specification. Integration cases opt in. Use a disposable PostgreSQL 17 database via `WITCHUP_TEST_POSTGRES`. See [CI](.github/workflows/go-core.yml) for browser, migration and restore flags. The Windows remote CLI test lives in WuMode-Cli and runs with Docker Linux containers, `WITCHUP_TEST_REMOTE=1` and `WITCHUP_TEST_HUB_ROOT` pointing at this checkout.
 
 ## Reference the former desktop product
 
