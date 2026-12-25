@@ -46,12 +46,49 @@ func (a acceptanceTree) Read(_ context.Context, k string, limit int64) ([]byte, 
 	return b, nil
 }
 
+func memoryClientPackage(root string) (string, error) {
+	if _, err := os.Stat(filepath.Join(root, "cmd", "wumode")); err == nil {
+		return "./cmd/wumode", nil
+	}
+	if _, err := os.Stat(filepath.Join(root, "cmd", "witchup")); err == nil {
+		return "./cmd/witchup", nil
+	}
+	return "", fmt.Errorf("client root must contain cmd/wumode or cmd/witchup")
+}
+
+func memoryClientRoot() (string, error) {
+	if root := os.Getenv("WITCHUP_TEST_CLIENT_ROOT"); root != "" {
+		if !filepath.IsAbs(root) {
+			return "", fmt.Errorf("WITCHUP_TEST_CLIENT_ROOT must be an absolute path")
+		}
+		if _, err := memoryClientPackage(root); err != nil {
+			return "", err
+		}
+		return root, nil
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(filepath.Join(wd, "..")), nil
+}
+
 // Opt-in isolated database test. Only disposable fixture credentials travel
 // over the child's stdin. Never write the grant bundle or query data to logs.
 func testMemoryArchive(t *testing.T, h *ownerServer, p uuid.UUID, b db.DeviceBundle, dir string) {
 	ctx := t.Context()
 	client := filepath.Join(t.TempDir(), "client.test")
-	if err := exec.CommandContext(ctx, "go", "test", "-c", "-o", client, "../witchup").Run(); err != nil {
+	root, err := memoryClientRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := memoryClientPackage(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := exec.CommandContext(ctx, "go", "test", "-c", "-o", client, pkg)
+	build.Dir = root
+	if err := build.Run(); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewUnstartedServer(h)
