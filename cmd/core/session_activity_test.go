@@ -190,6 +190,15 @@ func TestSessionActivityPostgres(t *testing.T) {
 		t.Fatal("cross-project disclosure")
 	}
 	call(reader, remote.Request{Kind: "activity_snapshot", Project: p, Native: native, Task: json.RawMessage(`{"project_id":"` + other.String() + `"}`)}, 403)
+	// The session filter includes child streams. Close the observed child
+	// independently before checking that only the parent resumes.
+	childEnd := event("child_end", 2, 2)
+	childEnd.Child = child.Child
+	call(token, observation(childEnd), 200)
+	page = read(`{"session_id":"` + sid.String() + `","state":"ended"}`)
+	if page.Total != 2 || page.Items[0].Child != "" || page.Items[1].Child != child.Child {
+		t.Fatal("expected independently ended parent and child")
+	}
 	// Simulate the persisted result of a handoff. A delayed session end is
 	// replayed twice *after* a resume, under the former assignee's identity.
 	replacement := uuid.New()
@@ -202,7 +211,7 @@ func TestSessionActivityPostgres(t *testing.T) {
 	call(token, late, 200)
 	call(token, late, 200)
 	page = read(`{"session_id":"` + sid.String() + `","state":"running"}`)
-	if page.Total != 1 || page.Items[0].Generation != 4 || page.Items[0].Sequence != 2 {
+	if page.Total != 1 || page.Items[0].Child != "" || page.Items[0].Generation != 4 || page.Items[0].Sequence != 2 {
 		t.Fatal("late end replaced resumed round")
 	}
 	oldFacts := string(page.Items[0].Bindings[0].Tickets)
