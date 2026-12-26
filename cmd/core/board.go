@@ -92,6 +92,10 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		s.ownerIdeas(w, r, owner)
 		return
 	}
+	if r.Method == "POST" && r.URL.Path == boardPath+"/automation" {
+		s.automation(w, r, owner)
+		return
+	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/waza" {
 		s.waza(w, r, owner)
 		return
