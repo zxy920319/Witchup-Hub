@@ -1,8 +1,8 @@
-const states = ["running", "waiting", "idle", "ended", "error", "unknown"] as const;
+export const states = ["running", "waiting", "idle", "ended", "error", "unknown"] as const;
 type Counts = Record<(typeof states)[number], number>;
 export type ActivitySummary = { as_of: string; total: number; counts: Counts };
 
-function summary(page: any, project?: string): ActivitySummary {
+export function summary(page: any, project?: string, limit = 5, offset = 0): ActivitySummary {
   const counts = {} as Counts;
   let total = 0;
   for (const state of states) {
@@ -12,7 +12,7 @@ function summary(page: any, project?: string): ActivitySummary {
     total += n;
   }
   if (!Number.isFinite(Date.parse(page.as_of)) || total !== page.total ||
-      page.items.length !== Math.min(total, 5) ||
+      page.items.length !== Math.min(Math.max(0, total - offset), limit) ||
       (project && page.items.some((item: any) => !item.bindings.length ||
         item.bindings.some((binding: any) => binding.project_id !== project)))) {
     throw Error("invalid activity page");

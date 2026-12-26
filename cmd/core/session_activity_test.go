@@ -130,6 +130,13 @@ func TestSessionActivityPostgres(t *testing.T) {
 	if page.Registered != 2 || page.Total != 2 || len(page.Items) != 1 || page.Counts["waiting"] != 1 || page.Counts["running"] != 1 {
 		t.Fatalf("concurrent page %+v", page)
 	}
+	if len(page.Devices) != 0 || len(page.Agents) != 0 {
+		t.Fatal("owner filters in remote response")
+	}
+	filters := own("?state=idle&limit=1")
+	if filters.Total != 0 || filters.Devices[device] != "PC" || len(filters.Agents) != 1 || filters.Agents[0] != "codex" {
+		t.Fatal("missing authorized filter options")
+	}
 	if page.ValidUntil == nil || !page.ValidUntil.Equal(base.Add(60*time.Second)) {
 		t.Fatal("expected earliest activity expiry before pagination")
 	}
@@ -237,7 +244,7 @@ func TestSessionActivityPostgres(t *testing.T) {
 		t.Fatal("revocation leaked source")
 	}
 	must(g.RevokeDevice(ctx, owner, device))
-	if own("").Total != 0 {
+	if cleared := own(""); cleared.Total != 0 || len(cleared.Devices) != 0 || len(cleared.Agents) != 0 {
 		t.Fatal("revoked source still visible")
 	}
 }

@@ -4,6 +4,8 @@ export async function checkControlCenter(page, projects, rows) {
   const home = "https://fixture.invalid/app/#home";
   const center = page.locator(".cc-work");
   const path = (i) => "/app/board/" + projects[i].ID + "/" + rows[i][0].ID;
+  const currentID = crypto.randomUUID(),
+    pc = crypto.randomUUID();
   let reads = 0;
   let fail = true;
   const detail = async (route) => {
@@ -13,8 +15,8 @@ export async function checkControlCenter(page, projects, rows) {
       return route.fulfill({ status: 503 });
     }
     const session = {
-      ID: crypto.randomUUID(),
-      Device: crypto.randomUUID(),
+      ID: currentID,
+      Device: pc,
       Provider: "codex",
       Native: crypto.randomUUID(),
       Directory: "fixture",
@@ -70,6 +72,7 @@ export async function checkControlCenter(page, projects, rows) {
   await late.fulfill({ json: [{ ...rows[0][0], Progress: "迟到的结果" }] });
   assert.equal(await center.getByText("迟到的结果").count(), 0);
 
+  await checkActivity(page, center, projects, rows, currentID, pc);
   await page.setViewportSize({ width: 390, height: 820 });
   await page.evaluate(() => localStorage.setItem("witchup-language", "en"));
   await page.reload();
@@ -91,4 +94,155 @@ export async function checkControlCenter(page, projects, rows) {
   await page.unroute("**" + path(0), detail);
   await page.unroute("**" + path(2));
   await page.goto("about:blank");
+}
+
+async function checkActivity(page, center, projects, rows, currentID, pc) {
+  const panel = center.locator(".cc-activity");
+  const streams = panel.locator(".cc-stream");
+  const spare = crypto.randomUUID();
+  const at = new Date().toISOString();
+  const binding = (n, session_id) => ({
+    project_id: projects[n].ID,
+    session_id,
+    tickets: [
+      {
+        ticket_id: rows[n][0].ID,
+        current: true,
+        ticket_state: rows[n][0].State,
+        last_report: { at },
+        last_verified_at: at,
+      },
+    ],
+  });
+  const first = {
+    device_id: pc,
+    agent: "codex",
+    activity: "running",
+    connection: "connected",
+    availability: "available",
+    last_activity: at,
+    last_contact: at,
+    bindings: [binding(0, currentID), binding(2, crypto.randomUUID())],
+  };
+  const observations = [
+    first,
+    {
+      ...first,
+      activity: "waiting",
+      waiting_for: "approval",
+      bindings: [binding(2, crypto.randomUUID())],
+    },
+    {
+      ...first,
+      agent: "dsh",
+      device_id: spare,
+      activity: "unknown",
+      availability: "offline",
+      connection: "disconnected",
+      bindings: [{ ...binding(0, crypto.randomUUID()), tickets: [] }],
+    },
+  ];
+  let deny = false;
+  const route = "**/app/board/activity?*";
+  await page.route(route, (r) => {
+    if (deny) return r.fulfill({ status: 403 });
+    const q = new URL(r.request().url()).searchParams;
+    const project = q.get("project_id");
+    const filtered = observations
+      .map((i) => ({
+        ...i,
+        bindings: i.bindings.filter(
+          (b) => !project || b.project_id === project,
+        ),
+      }))
+      .filter(
+        (i) =>
+          i.bindings.length &&
+          ["device_id", "agent", "state"].every(
+            (k) => !q.has(k) || q.get(k) === i[k === "state" ? "activity" : k],
+          ),
+      );
+    const counts = {};
+    for (const i of filtered)
+      counts[i.activity] = (counts[i.activity] || 0) + 1;
+    const offset = Number(q.get("offset"));
+    return r.fulfill({
+      json: {
+        as_of: new Date().toISOString(),
+        devices: { [pc]: "Studio", [spare]: "Laptop" },
+        agents: ["codex", "dsh"],
+        counts,
+        registered: observations.length,
+        total: filtered.length,
+        items: filtered.slice(offset, offset + Number(q.get("limit"))),
+      },
+    });
+  });
+  await center.getByRole("button", { name: "Agent 会话" }).click();
+  await panel.getByText("会话 · 3").waitFor();
+  await panel.getByText("等待审批").waitFor();
+  await panel.getByText("已断开", { exact: true }).waitFor();
+  assert.equal(await streams.count(), 3);
+  const one = streams.first();
+  await one.locator("summary").click();
+  assert.equal(await one.locator(".cc-linked").count(), 2);
+  await one.getByText("进度与交接").first().click();
+  await one.getByText("已完成同步测试，等待确认。").waitFor();
+  assert.equal(await one.getByText("复制交接说明").count(), 1);
+  await page.setViewportSize({ width: 390, height: 820 });
+  assert.ok(await center.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  // A matching session ID from a different device cannot offer a launch.
+  const link = one.getByText("进度与交接").first();
+  await link.click();
+  await page.route(
+    "**/app/board/" + projects[0].ID + "/" + rows[0][0].ID,
+    (r) =>
+      r.fulfill({
+        json: [
+          {
+            ...rows[0][0],
+            Sessions: [
+              { ID: currentID, Device: spare, Provider: "codex", Live: true },
+            ],
+          },
+        ],
+      }),
+    { times: 1 },
+  );
+  await link.click();
+  await one.getByText("工单或会话已变化。").waitFor();
+  assert.equal(await one.getByText("复制交接说明").count(), 0);
+  const select = (name, value) =>
+    panel.getByRole("combobox", { name, exact: true }).selectOption(value);
+  await select("项目", projects[2].ID);
+  await panel.getByText("会话 · 2").waitFor();
+  assert.equal(await streams.getByText(projects[0].Name).count(), 0);
+  await select("设备", pc);
+  await panel.locator(".cc-totals").waitFor();
+  await select("Agent", "codex");
+  await panel.locator(".cc-totals").waitFor();
+  await select("状态", "waiting");
+  await panel.getByText("会话 · 1").waitFor();
+  await panel.getByText("等待审批").waitFor();
+  for (let n = 3; n < 51; n++)
+    observations.push({
+      ...first,
+      bindings: [binding(0, crypto.randomUUID())],
+    });
+  await panel.getByText("重置").click();
+  await panel.getByText("会话 · 51").waitFor();
+  assert.equal(await streams.count(), 5);
+  await select("显示", "10");
+  await streams.nth(9).waitFor();
+  assert.equal(await streams.count(), 10);
+  await select("显示", "50");
+  await panel.getByText("下一页").click();
+  await panel.getByText("2 / 2").waitFor();
+  assert.equal(await streams.count(), 1);
+  deny = true;
+  await panel.getByRole("button", { name: "刷新会话" }).click();
+  await panel.getByText(/会话状态未知/).waitFor();
+  assert.equal(await streams.count(), 0);
+  assert.equal(await panel.locator(".cc-totals").count(), 0);
+  await page.unroute(route);
 }

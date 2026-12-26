@@ -67,3 +67,14 @@ block reasons, evidence bodies and local paths stay out of activity data.
 The owner board stream sends an `activity` invalidation for inserts and
 revocations. Refresh after reconnect, on relevant board changes and at TTL
 expiry. No stream message is needed for time alone to change a projection.
+
+### Control Center filters
+
+The owner board response also includes optional `devices` (device UUID to
+display label) and `agents` (provider names) for the authorized selection
+before state filtering and pagination. The remote API does not include
+these labels. The control center reads session data only when its session
+view is open. It reuses the authenticated board stream and fetches ticket
+details on demand. A session, device and provider must all match before
+showing handoff or launch controls. Session availability does not establish
+device or service health.

@@ -118,6 +118,7 @@ func (s *ownerServer) remoteActivity(w http.ResponseWriter, r *http.Request, in 
 var errActivityConflict = errors.New("activity identity conflict")
 
 type activityFilter struct {
+	owner   bool      // Only the owner board needs source labels for its filters.
 	Project uuid.UUID `json:"project_id"`
 	Device  uuid.UUID `json:"device_id"`
 	Session uuid.UUID `json:"session_id"`
@@ -148,7 +149,7 @@ func (s *ownerServer) ownerActivity(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	var f activityFilter
+	f := activityFilter{owner: true}
 	for key, values := range query {
 		if len(values) != 1 || values[0] == "" {
 			w.WriteHeader(400)
