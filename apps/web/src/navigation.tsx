@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cloneElement, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Columns3,
+  ChevronRight,
+  PanelLeft,
   CalendarDays,
   Ellipsis,
   House,
@@ -51,6 +53,8 @@ export type Destination = { label: string; href: string };
 export function Navigation({
   page,
   project,
+  projectName,
+  rail,
   children,
   links = [],
   review,
@@ -59,6 +63,8 @@ export function Navigation({
 }: {
   page: Page;
   project?: string;
+  projectName?: string;
+  rail?: { expanded: boolean; toggle: () => void; recent: ReactNode };
   children: ReactNode;
   links?: Destination[];
   board?: () => void;
@@ -147,6 +153,7 @@ export function Navigation({
   return (
     <>
       <nav
+        id={rail ? "board-sidebar" : undefined}
         aria-label="WuMode"
         className={"hub-rail next-rail" + (page === "board" ? " rail" : "")}
       >
@@ -155,16 +162,29 @@ export function Navigation({
           WuMode
         </strong>
         {list}
+        {rail?.recent}
         <div className="next-foot">
           {account}
           <Compare hash={hash} />
         </div>
       </nav>
       <div className="next-bar">
-        <strong>
+        {page === "board" ? (
+          <nav className="board-location" aria-label={t("Breadcrumb", "面包屑")}>
+            {rail && <button className="sidebar-switch" onClick={rail.toggle}
+              aria-label={rail.expanded ? t("Collapse sidebar","收起侧栏") : t("Expand sidebar","展开侧栏")}
+              aria-expanded={rail.expanded} aria-controls="board-sidebar"><PanelLeft size={18} aria-hidden /></button>}
+            <img src={logo} alt="" />
+            <a href="#projects">{t("Projects", "项目")}</a>
+            {projectName && <>
+              <ChevronRight size={15} aria-hidden />
+              <span aria-current="page" title={projectName}>{projectName}</span>
+            </>}
+          </nav>
+        ) : <strong>
           <img src={logo} alt="" />
           {destinations.find((d) => d[0] === page)?.[1]}
-        </strong>
+        </strong>}
         <div className="next-mobile-links">
           {list[3]}
           {list[5]}
@@ -184,7 +204,7 @@ export function Navigation({
       <nav className="next-bottom" aria-label={t("Main navigation", "主导航")}>
         {list[0]}
         {list[1]}
-        {list[2]}
+        {page === "board" ? cloneElement(list[2], {"aria-current": "page"}) : list[2]}
         {list[4]}
         <button type="button" onClick={() => more.current?.showModal()}>
           <Ellipsis size={20} />
