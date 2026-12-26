@@ -7,7 +7,7 @@ source or model. The same operations are available through POST
 `Cache-Control: no-store`. Project Memory tokens do not authenticate here.
 Keep the owner session and private requests out of logs and shell history.
 
-Migration 00085 stores original personal data in PostgreSQL. Include it in
+Migration 00086 stores original personal data in PostgreSQL. Include it in
 workspace backups. Rebuilding the project index cannot reconstruct it.
 Downgrade is refused while the table contains originals or history.
 

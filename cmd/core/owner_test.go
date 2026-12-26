@@ -329,7 +329,7 @@ func TestOwnerSessions(t *testing.T) {
 	var count int
 	must(pool.QueryRow(ctx, "SELECT count(*) FROM personal_memory_versions").Scan(&count))
 	if count > 0 {
-		if _, err := provider.DownTo(ctx, 84); err == nil || !strings.Contains(err.Error(), "preserve_personal_memories") {
+		if _, err := provider.DownTo(ctx, 85); err == nil || !strings.Contains(err.Error(), "preserve_personal_memories") {
 			t.Fatalf("expected personal memory downgrade guard, got %v", err)
 		}
 		_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions")
