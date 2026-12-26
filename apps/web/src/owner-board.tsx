@@ -849,6 +849,9 @@ export function OwnerBoard({
   const queue = cards.filter(reason);
   const [fullQueue, showQueue] = useState(false);
   useEffect(() => showQueue(false), [project]);
+  const exact = cards.find((c) => c.Key === query.trim().toUpperCase());
+  const results = useBoardSearch(project,exact ? "" : query,synced,logout,offline);
+  const searched=!!exact || !!results.ids;
   const scoped = boardScope(
     cards.map((c) => ({
       ...c,
@@ -862,14 +865,12 @@ export function OwnerBoard({
       parentId: scope || null,
       history,
       view:
-        outline || state || all || query.trim() || owner || priority || tag || props.tags.length || props.field
+        outline || state || all || searched || owner || priority || tag || props.tags.length || props.field
           ? "aggregate"
           : "level",
     },
   );
   // Exact ticket keys are already indexed, including unloaded history.
-  const exact = cards.find((c) => c.Key === query.trim().toUpperCase());
-  const results = useBoardSearch(project,exact ? "" : query,synced,logout,offline);
   const visible = exact ? [exact] : scoped.filter(
     (c) =>
       (!state || c.State === state) &&
@@ -1134,7 +1135,7 @@ export function OwnerBoard({
   const lanes = columns.map((group) =>
     visible.filter((c) => group.includes(c.State)),
   );
-  const donePage = useDonePage(project,scope,lanes[2],!!query.trim() || !!props.field, synced,logout,offline);
+  const donePage = useDonePage(project,scope,lanes[2],searched || !!props.field, synced,logout,offline);
   useLayoutEffect(()=>{
     const saved = beforeSearch.current;
     if (query.trim() || !saved) return;

@@ -53,7 +53,11 @@ function label(state: string) {
 export function History({ task, csrf }: { task: string; csrf: string }) {
   const {rows:runs,set,lost,retry,loaded} = useVaultRows<Run>("/history/" + task, csrf, true);
   const [error, fail] = useState(false);
+  const [busy,wait]=useState(false);
   async function control(id: string, action: string) {
+    const run=runs.find(item=>item.id===id);
+    if(!run || busy || (action==="stop" && !confirm([task,run.device,run.file,id,t("Request stop? Wait for the device to confirm. This does not revoke access.","请求停止？需等待设备确认，不会撤销授权。")].join("\n"))))return;
+    wait(true);
     fail(false);
     try {
       await vaultAPI("/control", csrf, { id, action });
@@ -62,8 +66,8 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
       );
       retry();
     } catch {
-      fail(true);
-    }
+      fail(true);retry();
+    }finally{wait(false)}
   }
   return (
     <section>
@@ -143,8 +147,7 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
                     <button
                       type="button"
                       key={a}
-                      disabled={
-                        lost ||
+                      disabled={busy || lost ||
                         (a === "stop"
                           ? r.control === "stop"
                           : !!r.control ||

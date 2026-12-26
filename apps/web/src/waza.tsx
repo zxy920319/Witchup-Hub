@@ -36,18 +36,41 @@ async function request<T>(
   return response.json();
 }
 
-export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
-  const [combo, setCombo] = useState(false);
+type Workspace={combo:boolean;draft?:Prompt;pending?:Change;query:string;offset:number};
+function restore(key:string):Workspace|undefined{
+  try{return JSON.parse(sessionStorage.getItem(key)||"null")}catch{return undefined}
+}
+export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean;session:string }) {
+  const key="witchup-draft::"+session+":waza";
+  const [saved]=useState(()=>restore(key));
+  const [combo, setCombo] = useState(saved?.combo??false);
   const [choices, setChoices] = useState<Pick<Prompt, "title" | "id">[]>([]);
   const names = new Map(choices.map((p) => [p.id, p.title]));
-  const [query, search] = useState("");
-  const [offset, page] = useState(0);
+  const [query, search] = useState(saved?.query??"");
+  const [offset, page] = useState(saved?.offset??0);
   const [items, setItems] = useState<Prompt[]>();
-  const [draft, edit] = useState<Prompt>();
-  const [pending, setPending] = useState<Change>();
+  const [draft, edit] = useState<Prompt|undefined>(saved?.draft);
+  const [pending, setPending] = useState<Change|undefined>(saved?.pending);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revision, refresh] = useState(0);
+  useEffect(()=>{
+    try{
+      if(draft||pending)sessionStorage.setItem(key,JSON.stringify({combo,draft,pending,query,offset}));
+      else sessionStorage.removeItem(key);
+    }catch{if(draft||pending)setError(t("Draft storage unavailable. Keep this page open.","无法暂存，请保留当前页面。"))}
+    if(!draft&&!pending)return;
+    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true};
+    const leave=(e:HashChangeEvent)=>{
+      if(location.hash!=="#waza" && !confirm(t("Leave editor? Return to Waza in this session to resume if stored.","离开编辑？已暂存的内容可在本会话返回招式时恢复。"))) {
+        history.replaceState(null,"",e.oldURL);
+        window.dispatchEvent(new HashChangeEvent("hashchange",{newURL:e.oldURL}));
+      }
+    };
+    window.addEventListener("beforeunload",guard);
+    window.addEventListener("hashchange",leave,true);
+    return ()=>{window.removeEventListener("beforeunload",guard);window.removeEventListener("hashchange",leave,true)};
+  },[draft,pending,query,combo,offset,key]);
   useEffect(() => {
     setItems(undefined);
     if (offline) return;
@@ -69,6 +92,7 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
       ])
         .then(([rows, options]) => {
           if (!controller.signal.aborted) {
+            if(!rows.length&&offset>0&&!draft){page(Math.max(0,offset-25));return}
             setItems(rows);
             setChoices(options);
           }
@@ -88,11 +112,9 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
     setError("");
     setPending(input);
     try {
-      await request(csrf, { ...input, combo });
+      await request(csrf, { ...input, combo },AbortSignal.timeout(12000));
       setPending(undefined);
       edit(undefined);
-      search("");
-      page(0);
       refresh((v) => v + 1);
     } catch (e) {
       if (["422", "400", "409", "403", "401"].includes((e as Error).message))
@@ -171,7 +193,9 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
               </p>
             )}
             {pending && !busy && (
-              <button onClick={() => change(pending)}>{retry}</button>
+              <><button onClick={() => change(pending)}>{retry}</button>
+              <button onClick={()=>refresh(v=>v+1)}>{t("Check list","核对列表")}</button>
+              {items?.some(item=>item.id===pending.id && item.version>pending.version && item.title===pending.title && item.body===pending.body && JSON.stringify(item.steps||[])===JSON.stringify(pending.steps||[])) && <button onClick={()=>{setPending(undefined);edit(undefined);setError("")}}>{t("Matching revision found · return","已查到相符版本 · 返回列表")}</button>}</>
             )}
             {draft ? (
               <form
@@ -219,8 +243,9 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => {
-                      edit(undefined);
+                onClick={() => {
+                  if((pending||draft.title||draft.body||draft.steps?.length) && !confirm(pending?t("Discard pending receipt? Check for an existing result before another save.","丢弃待核对回执？再次保存前请检查已有结果。"):t("Discard this draft?","放弃当前草稿？")))return;
+                  edit(undefined);
                       setError("");
                       setPending(undefined);
                       refresh((v) => v + 1);

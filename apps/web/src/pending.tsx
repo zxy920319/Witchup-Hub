@@ -23,6 +23,15 @@ const kinds = [
   t("Due", "到期"),
 ];
 const icons = [MessageCircleQuestion, TriangleAlert, CalendarClock];
+export function unresolved(presence:Row[]|null, items:{key:string}[]){
+  const seen=new Set(items.map(item=>item.key));
+  return (presence||[]).flatMap(r=>(r.needs||[]).flatMap(key=>{
+    const id=r.project+"/"+key;
+    if(seen.has(id))return [];
+    seen.add(id);
+    return [{r,key}];
+  }));
+}
 export function collect(
   items: Summary[],
   presence: Row[] | null,
@@ -122,11 +131,18 @@ export function Pending({
   const next = filtered.length
     ? filtered[(index + 1) % filtered.length]
     : undefined;
-  const missing = presence?.flatMap((r) =>
-    (r.needs || [])
-      .filter((key) => !items.some((x) => x.key === r.project + "/" + key))
-      .map((key) => ({ r, key })),
-  );
+  const missing=unresolved(presence,items).filter(({r})=>
+    (!scope || scope===r.project) && (!kind || kind==="0"));
+  const names=new Map(projects.map(p=>[p.ID,p.Name]));
+  presence?.forEach(r=>names.set(r.project,r.name));
+  function focusItem() {
+    const item=new URLSearchParams(location.hash.split("?")[1]).get("item")||"";
+    if(item!==selected){hold(undefined);select(item);list(false)}
+  }
+  useEffect(()=>{
+    window.addEventListener("hashchange",focusItem);
+    return ()=>window.removeEventListener("hashchange",focusItem);
+  });
   function choose(x?: Item) {
     select(x?.key || "");
     hold(x);
@@ -147,9 +163,9 @@ export function Pending({
           }}
         >
           <option value="">{t("All projects", "全部项目")}</option>
-          {projects.map((p) => (
-            <option key={p.ID} value={p.ID}>
-              {p.Name}
+          {[...names].map(([id,name]) => (
+            <option key={id} value={id}>
+              {name}
             </option>
           ))}
         </select>
@@ -172,15 +188,16 @@ export function Pending({
       <div className="next-context">
         <span>
           {t("AI requests, blockers and due tasks", "AI 请求、受阻与到期任务")}{" "}
-          · {filtered.length}
+          · {filtered.length+missing.length}
         </span>
         <button
           onClick={() => window.dispatchEvent(new Event("witchup-pending"))}
         >
           <Inbox size={16} />
-          {t("Actionable notices", "待处理通知")} · {notices}
+          {t("Actionable notices", "待处理通知")} · {notices<0?t("Unknown","待核对"):notices}
         </button>
       </div>
+      {scope && <a href={boardRoute(scope,{})}>{t("Project requests, connections and acceptance","项目待决定、连接与验收提醒")}</a>}
       {!presence && (
         <p role="status">
           {t(
@@ -193,9 +210,9 @@ export function Pending({
         ?.filter(({ r }) => !scope || scope === r.project)
         .map(({ r, key }) => (
           <a
-            key={r.device + key}
+            key={r.project + key}
             className="next-missing"
-            href={boardRoute(r.project, { ticket: key })}
+            href={boardRoute(r.project, { ticket: key })} target="_blank" rel="noopener"
           >
             {r.name} · {key} · {t("Open task", "查看请求")}
           </a>
@@ -270,7 +287,7 @@ export function Pending({
           </article>
         </div>
       ) : (
-        !failed && <p>{t("No matching tasks", "当前范围没有匹配的任务")}</p>
+        !failed && presence && !missing.length && <p>{t("No matching tasks", "当前范围没有匹配的任务")}</p>
       )}
     </main>
   );

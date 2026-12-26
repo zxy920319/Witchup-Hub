@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "./pwa-language";
 import { type Card, url } from "./board-client";
 type Target = { Kind: string; Environment: string; Steps?: string[] };
@@ -43,6 +43,7 @@ type Ledger = {
       Product: string;
       Version: string;
       Scope: string;
+      Included?:string[];
       Decision: string;
       Tickets: string[];
       Target: Target;
@@ -86,7 +87,7 @@ const labels: Record<string, string> = {
   custom: "自定义",
   git: "仅 Git 合并",
 };
-const label = (s: string) => labels[s] || s;
+const label = (s: string) => t(s,labels[s] || s);
 function stage(u: Unit) {
   if (u.Exception === "waive") return "已豁免";
   if (u.Stage === "delivered")
@@ -135,10 +136,13 @@ function lines(p?: Plan) {
 export function useDelivery(project: string, revision: number, csrf: string) {
   const [data, set] = useState<{ project: string; book: Ledger }>();
   const [error, warn] = useState("");
+  const [busy,wait]=useState(false), [receipt,report]=useState("");
+  const pending=useRef(new Map<string,string>());
   const [seq, refresh] = useState(0);
   const book = data?.project === project ? data.book : undefined;
   useEffect(() => {
     if (!project) return;
+    report('');
     const abort = new AbortController();
     fetch(url + "/" + project + "/delivery", {
       cache: "no-store",
@@ -154,30 +158,69 @@ export function useDelivery(project: string, revision: number, csrf: string) {
         }
       })
       .catch(() => {
-        if (!abort.signal.aborted) warn("交付记录读取失败，请刷新");
+        if (!abort.signal.aborted) warn(t("Could not read delivery records. Refresh to retry.","交付记录读取失败，请刷新"));
       });
     return () => abort.abort();
   }, [project, revision, seq]);
-  async function save(Change: object) {
-    if (!book) return;
-    try {
-      const r = await fetch(url + "/delivery", {
-        method: "POST",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          Project: project,
-          Request: crypto.randomUUID(),
-          Revision: book.Revision,
-          Change,
-        }),
-      });
-      if (!r.ok) throw Error();
-      refresh((x) => x + 1);
-    } catch {
-      warn("未确认保存，请刷新核对交付版本与权限");
+  async function save(Change: {Action:string;Tickets?:string[];Reason?:string;Product?:string;Release?:string;Stage?:string;[key:string]:unknown}, cards:Card[] = []) {
+    if (!book || busy) return;
+    const batch=Change.Release?book.Releases?.[Change.Release]:undefined;
+    const ids=batch?.Tickets || Change.Tickets || [];
+    const key=(id:string)=>{const card=cards.find(c=>c.ID===id);return card?card.Key+" · "+card.Title:id};
+    const scope=ids.flatMap(id=>Object.entries(book.Plans?.[id]?.Units||{})
+      .filter(([name])=>!Change.Product || name===Change.Product)
+      .map(([name,u])=>[key(id),name,u.Target.Environment,u.Version].join(" · ")));
+    if(["abandon","defer","waive","decision"].includes(Change.Action)){
+      if(Change.Action!=="decision" && !Change.Reason?.trim()){
+        warn(t("A reason is required.","请填写具体原因。"));return;
+      }
+      const product=batch?.Product || Change.Product;
+      const risk=Object.entries(book.Plans||{}).filter(([id,p])=>p.Git==="main" && !ids.includes(id) &&
+        (product?p.Units?.[product]:true) && p.Abandoned).map(([id])=>key(id));
+      const impact:Record<string,string>={
+        abandon:t("Permanently abandon delivery","永久放弃交付"),
+        waive:t("Permanently waive delivery steps","永久豁免交付阶段"),
+        defer:t("Allow completion before delivery","允许先完成，稍后交付"),
+        decision:Change.Stage==="approved"?t("Authorize this release","授权本批次发布"):t("Pause release","暂缓发布")
+      };
+      if(!confirm([impact[Change.Action],batch && [batch.Product,batch.Target.Environment,batch.Version,batch.Scope].join(" · "),
+        ...ids.map(key),...scope,Change.Steps && t("Stage index ","阶段索引 ")+String(Change.Steps),
+        Change.Reason,t("May also include","可能带入")+" · "+[...new Set([...risk,...(batch?.Included||[]).map(key)])].join(", ")
+      ].filter(Boolean).join("\n")))return;
     }
+    const previous=pending.current.get(project);
+    if(previous && JSON.stringify(JSON.parse(previous).Change)!==JSON.stringify(Change)){
+      warn(t("Verify the previous request first.","请先核对上一笔请求。"));return;
+    }
+    const body=previous||JSON.stringify({Project:project,Request:crypto.randomUUID(),Revision:book.Revision,Change});
+    pending.current.set(project,body);
+    wait(true);warn("");report("");
+    try {
+      const read=async()=>{
+        const res=await fetch(url+"/"+project+"/delivery",{cache:"no-store",redirect:"error"});
+        if(!res.ok) throw Error();
+        const latest:Ledger=await res.json();
+        set({project,book:latest});
+        if(latest.Revision===JSON.parse(body).Revision) return false;
+        pending.current.delete(project);
+        report(t("Ledger changed. Verify the decision in the history.","交付台账已更新，请核对历史与实际决定。"));
+        return true;
+      };
+      if(previous && await read())return;
+      const response=await fetch(url+"/delivery",{method:"POST",redirect:"error",
+        headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body}).catch(()=>null);
+      if(response && response.status>=400 && response.status<500){
+        pending.current.delete(project);
+        warn(t("Rejected or changed. Check permission and version.","已拒绝或版本冲突，请核对权限与版本。"));
+      }
+      if(!await read() && pending.current.has(project)) throw Error();
+    } catch { warn(t("Unconfirmed. Retry checks the ledger first.","结果未知，重试将先查台账再沿用原请求。")); }
+    finally {wait(false)}
   }
+  const retry=()=>{
+    const body=pending.current.get(project);
+    if(body) void save(JSON.parse(body).Change);
+  };
   const plan = (c: Card) => book?.Plans?.[c.ID];
   function badge(c: Card) {
     if (!book) return "";
@@ -226,7 +269,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     }
   }
   return {
-    archive,
+    archive, busy, receipt, retry, pending:pending.current.has(project),
     book,
     plan,
     save,
@@ -260,7 +303,7 @@ export function DeliverySummary({
   const kinds = new Set(items.flatMap((x) => x.rows.map((r) => r.kind)));
   const matches = (kind: string) =>
     items.filter((x) => !kind || x.rows.some((r) => r.kind === kind));
-  if (d.error) return <p role="alert">{d.error}</p>;
+  if (!d.book && d.error) return <p role="alert">{d.error}</p>;
   if (!d.book) return null;
   return (
     <details className="delivery-summary">
@@ -268,6 +311,7 @@ export function DeliverySummary({
         待交付 {items.length}　
         {[...kinds].map((k) => k + " " + matches(k).length).join(" · ")}
       </summary>
+      <DeliveryFeedback d={d}/>
       {!items.length && !Object.keys(d.book.Releases || {}).length &&
         <p>{t("No delivery plans or releases recorded for this project.", "此项目尚未登记交付批次或待交付计划。")}</p>}
       {Object.entries(d.book.Releases || {}).reverse().map(([id, batch]) =>
@@ -331,8 +375,8 @@ export function DeliverySummary({
             });
           }}
         >
-          <input required name="product" placeholder="交付物名称" />
-          <select name="kind" aria-label="模板">
+          <label>{t("Product","交付物名称")}<input required name="product" placeholder={t("Product","交付物名称")} /></label>
+          <label>{t("Template","模板")}<select name="kind">
             {[
               "service",
               "install",
@@ -347,20 +391,28 @@ export function DeliverySummary({
                 {label(k)}
               </option>
             ))}
-          </select>
-          <input name="env" placeholder="目标环境或位置" />
+          </select></label>
+          <label>{t("Environment","目标环境或位置")}<input name="env" placeholder={t("Environment","目标环境或位置")} /></label>
           <details>
             <summary>其他仓库</summary>
-            <input name="repo" type="number" placeholder="GitHub 数字 ID" />
-            <input name="fullName" placeholder="owner/repo" />
-            <input name="branch" placeholder="工作分支" />
+            <label>{t("GitHub ID","GitHub 数字 ID")}<input name="repo" type="number" placeholder={t("GitHub ID","GitHub 数字 ID")} /></label>
+            <label>{t("owner/repo","owner/repo")}<input name="fullName" placeholder={t("owner/repo","owner/repo")} /></label>
+            <label>{t("Delivery work branch","交付工作分支")}<input name="branch" placeholder={t("Delivery work branch","交付工作分支")} /></label>
           </details>
-          <input name="steps" placeholder="自定义阶段，英文逗号分隔" />
+          <label>{t("Steps separated by commas","自定义阶段，英文逗号分隔")}<input name="steps" placeholder={t("Steps separated by commas","自定义阶段，英文逗号分隔")} /></label>
           <button>保存模板</button>
         </form>
       </details>
     </details>
   );
+}
+function DeliveryFeedback({d}:{d:Delivery}){
+  return <>
+    {d.busy && <p role="status">{t("Checking ledger…","正在核对交付台账…")}</p>}
+    {d.error && <p role="alert">{d.error}</p>}
+    {d.receipt && <p role="status">{d.receipt}</p>}
+    {d.pending && !d.busy && <button type="button" onClick={d.retry}>{t("Verify and retry","核对并重试")}</button>}
+  </>;
 }
 export function DeliveryDetail({
   d,
@@ -385,20 +437,20 @@ export function DeliveryDetail({
             void d.save({
               Action: "history",
               Tickets: [c.ID],
-              Stage: f.get("stage"),
+              Stage: String(f.get("stage")),
               Evidence: f.get("evidence"),
               Next: f.get("next"),
               Branch: c.TargetBranch,
             });
           }}
         >
-          <select name="stage">
+          <label>{t("Stage","阶段")}<select name="stage">
             <option value="merge">待合并</option>
             <option value="parent">已合父分支</option>
             <option value="main">已合 main</option>
-          </select>
-          <input name="evidence" required placeholder="历史核对依据" />
-          <input name="next" required placeholder="下一步" />
+          </select></label>
+          <label>{t("Evidence","历史核对依据")}<input name="evidence" required placeholder={t("Evidence","历史核对依据")} /></label>
+          <label>{t("Next step","下一步")}<input name="next" required placeholder={t("Next step","下一步")} /></label>
           <button>记录</button>
         </form>
       </details>
@@ -420,15 +472,15 @@ export function DeliveryDetail({
       {!p.Abandoned && c.State === "cancelled" && (
         <button
           onClick={() => {
-            const Reason = prompt("永久放弃交付的原因");
-            if (Reason)
-              void d.save({ Action: "abandon", Tickets: [c.ID], Reason });
+            const Reason = prompt(t("Reason for abandoning delivery","永久放弃交付的原因"));
+            if (Reason!==null)
+              void d.save({ Action: "abandon", Tickets: [c.ID], Reason },cards);
           }}
         >
-          登记永久放弃
+          {t("Abandon delivery","登记永久放弃")}
         </button>
       )}
-      {d.error && <p role="alert">{d.error}</p>}
+              <DeliveryFeedback d={d}/>
       {Object.entries(p.Units || {}).map(([k, u]) => {
         const r = d.book?.Releases?.[u.Release];
         return (
@@ -442,7 +494,7 @@ export function DeliveryDetail({
             </p>
             {outstanding(u) && (
               <details>
-                <summary>选择部分阶段</summary>
+                <summary>{t("Choose steps","选择部分阶段")}</summary>
                 {(u.Target.Steps?.length
                   ? u.Target.Steps
                   : sequences[u.Target.Kind] || []
@@ -452,22 +504,22 @@ export function DeliveryDetail({
                       {label(s)} {u.Exceptions?.[i]}{" "}
                       {["waive", "defer"].map((a) => (
                         <button
-                          key={a}
+                          disabled={d.busy} key={a}
                           onClick={() => {
                             const Reason = prompt(
-                              k + " · " + label(s) + " · 请填写原因",
+                              k + " · " + label(s) + t(" · Reason required"," · 请填写原因"),
                             );
-                            if (Reason)
+                            if (Reason!==null)
                               void d.save({
                                 Action: a,
                                 Reason,
                                 Product: k,
                                 Tickets: [c.ID],
                                 Steps: [i],
-                              });
+                              },cards);
                           }}
                         >
-                          {a === "waive" ? "豁免此阶段" : "延期此阶段"}
+                          {a === "waive" ? t("Waive step","豁免此阶段") : t("Defer step","延期此阶段")}
                         </button>
                       ))}
                     </div>
@@ -478,31 +530,31 @@ export function DeliveryDetail({
             {outstanding(u) &&
               ["waive", "defer"].map((a) => (
                 <button
-                  key={a}
+                  disabled={d.busy} key={a}
                   onClick={() => {
                     const Reason = prompt(
-                      (a === "waive" ? "永久豁免" : "先完成，稍后交付") +
+                      (a === "waive" ? t("Permanently waive","永久豁免") : t("Defer delivery","先完成，稍后交付")) +
                         " · " +
                         k +
                         " " +
                         u.Version +
-                        " 剩余阶段，请填写原因",
+                        t(" · Reason for remaining steps"," 剩余阶段，请填写原因"),
                     );
-                    if (Reason)
+                    if (Reason!==null)
                       void d.save({
                         Action: a,
                         Reason,
                         Product: k,
                         Tickets: [c.ID],
-                      });
+                      },cards);
                   }}
                 >
-                  {a === "waive" ? "永久豁免" : "先完成，稍后交付"}
+                  {a === "waive" ? t("Permanently waive","永久豁免") : t("Defer delivery","先完成，稍后交付")}
                 </button>
               ))}
             {r && r.Decision !== "approved" && outstanding(u) && (
               <details>
-                <summary>批量发布授权 · {u.Release}</summary>
+                <summary>{t("Release authorization","批量发布授权")} · {u.Release}</summary>
                 <p>
                   {r.Product} · {r.Version} · {r.Target.Environment} · {r.Scope}
                 </p>
@@ -514,20 +566,20 @@ export function DeliveryDetail({
                     ([, v]) => v.Abandoned && v.Git === "main" && v.Units?.[k],
                   )
                   .map(([id]) => (
-                    <p key={id}>注意：已放弃的 {id} 可能被带入</p>
+                    <p key={id}>{t("May include abandoned changes","可能带入已放弃的变更")} · {id}</p>
                   ))}
                 {["approved", "paused"].map((Stage) => (
                   <button
-                    key={Stage}
+                    disabled={d.busy} key={Stage}
                     onClick={() =>
                       void d.save({
                         Action: "decision",
                         Release: u.Release,
                         Stage,
-                      })
+                      },cards)
                     }
                   >
-                    {Stage === "approved" ? "授权本批次" : "暂缓"}
+                    {Stage === "approved" ? t("Authorize release","授权本批次") : t("Pause","暂缓")}
                   </button>
                 ))}
               </details>

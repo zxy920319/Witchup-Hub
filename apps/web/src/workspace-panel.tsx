@@ -102,6 +102,7 @@ export function WorkspacePanel({
   close: () => void;
 }) {
   const [grantAfterCreate, setGrantAfterCreate] = useState(false);
+  const [uncertain,checkProject]=useState('');
   const [savedForAccess, setSavedForAccess] = useState("");
   const ref = useRef<HTMLDialogElement>(null);
   const [projects, list] = useState<Project[]>([]),
@@ -267,8 +268,26 @@ export function WorkspacePanel({
     mark(false);
     warn("");
   }
+  async function verifyProject(id:string) {
+    wait(true);
+    try {
+      const match=(await read<Project[]>("")).find(row=>row.id===id);
+      checkProject("");
+      if(!match) {
+        warn(t("Project not found. Retry with this same ID.","未查到该项目，可沿用当前编号重试。")+" "+id);
+        return;
+      }
+      mark(false);
+      if(grantAfterCreate){setSavedForAccess(id);return}
+      if(created){closePanel();created(id);return}
+      await load(id);
+    } catch {
+      checkProject(id);
+      warn(t("Creation unconfirmed. Verify this ID before saving again.","创建结果未知，再次保存前请核对原项目编号。")+" "+id);
+    } finally { wait(false) }
+  }
   async function save(publish = false, archive = false) {
-    if (!p || busy) return;
+    if (!p || busy || uncertain) return;
     const body = d
       ? {
           Action: d.kind === "retro" ? "retro" : "document",
@@ -332,6 +351,7 @@ export function WorkspacePanel({
         );
         return;
       }
+      if([401,403].includes(res.status)){warn(t("Not saved. Check project permissions.","未保存，请核对项目权限。"));return}
       if (!res.ok) throw Error();
       if (!p.row_version && grantAfterCreate) {
         mark(false);
@@ -341,6 +361,7 @@ export function WorkspacePanel({
       if (!p.row_version && created) {closePanel();created(p.id);return;}
       await load(p.id, d?.id);
     } catch {
+      if(!p.row_version && !d){ await verifyProject(p.id);return }
       warn(
         t(
           "Save unconfirmed. Reopen to verify.",
@@ -367,13 +388,15 @@ export function WorkspacePanel({
       onDismiss={exit}
     >
       {error && <p role="alert">{error}</p>}
-      <fieldset disabled={busy}>
+      {uncertain && <button disabled={busy} onClick={()=>verifyProject(uncertain)}>{t("Check project ID","核对原项目编号")} · {uncertain}</button>}
+      <fieldset disabled={busy || !!uncertain}>
         <select
           aria-label={t("Manage project", "管理项目")}
           value={p?.id || ""}
           onChange={(e) => {
-            if (discard()) void load(e.target.value);
-            else e.target.value = p?.id || "";
+            const id=e.target.value;
+            e.currentTarget.value=p?.id || "";
+            if(discard())void load(id);
           }}
         >
           {!p?.row_version && (

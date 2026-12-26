@@ -269,6 +269,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     const search=page.locator(".project-board .search input");
     await search.fill("desc");
     await search.fill("description-only");
+    await page.getByText("搜索中…").waitFor({state:"hidden"});
     await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
     assert.equal(await lane.count(),1);
     assert.deepEqual(searches,["description-only"]);

@@ -56,6 +56,7 @@ export function ProjectCharter({
   const [candidate, select] = useState<Doc>();
   const [failed, fail] = useState(false);
   const [busy, wait] = useState(false);
+  const [receipt,report]=useState("");
   const [reason, write] = useState("");
   const [space, chooseSpace] = useState("");
   const [revision, refresh] = useState(0);
@@ -102,8 +103,17 @@ export function ProjectCharter({
       alive = false;
     };
   }, [source, revision]);
+  const impact = [
+    (current?.title||"—")+" v"+(current?.revision??0)+" → "+(candidate?.title||"—")+" v"+(candidate?.published??0),
+    t("Source project","来源项目")+" · "+source,
+    space ? "Space · "+space+t(" · all current and future members follow new publications"," · 当前及新成员将跟随最新发布版") :
+      project+t(" · project readers will use this fixed revision"," · 本项目读者将使用该固定版本")
+  ].join("\n");
+  const changeScope = ()=> !(candidate || reason.trim()) ||
+    confirm(t("Changing scope clears the selection and reason. Continue?","更换范围会清除当前选择和理由，确定继续？"));
   async function adopt() {
-    if (!candidate || !body || busy || !overview) return;
+    if (!candidate || !body || busy || !overview || !reason.trim() || !confirm(impact+"\n"+reason+"\n"+t("Confirm adoption?","确认采用？"))) return;
+    report("");
     wait(true);
     fail(false);
     try {
@@ -127,7 +137,11 @@ export function ProjectCharter({
         }),
       });
       if (!res.ok) throw Error();
-      set(await get<Overview>("/overview/" + project));
+      const latest=await get<Overview>("/overview/"+project);
+      set(latest);
+      const effective=latest.Principles.find(item=>item.slot===slot);
+      if(effective?.document_id!==candidate.id || effective.revision!==candidate.published) throw Error();
+      report(t("Verified effective revision","已核对生效版本")+" · "+effective.title+" v"+effective.revision);
       select(undefined);
       write("");
     } catch {
@@ -179,7 +193,8 @@ export function ProjectCharter({
             value={space}
             disabled={busy}
             onChange={(e) => {
-              chooseSpace(e.target.value);
+              if(!changeScope()) return;
+              report('');chooseSpace(e.target.value);
               pick(project);
               select(undefined);
               write("");
@@ -210,9 +225,8 @@ export function ProjectCharter({
           disabled={busy || !!space}
           value={source}
           onChange={(e) => {
-            select(undefined);
-            list([]);
-            pick(e.target.value);
+            if(!changeScope()) return;
+            select(undefined);write("");report("");list([]);pick(e.target.value);
           }}
         >
           {projects
@@ -231,6 +245,7 @@ export function ProjectCharter({
           value={candidate?.id || ""}
           onChange={async (e) => {
             const id = e.target.value;
+            report('');
             select(undefined);
             if (!id) return;
             wait(true);
@@ -252,6 +267,8 @@ export function ProjectCharter({
           ))}
         </select>
       </label>
+      {receipt && <p role="status">{receipt}</p>}
+      {body && <pre>{impact}</pre>}
       {body && (
         <>
           <pre>
@@ -269,7 +286,7 @@ export function ProjectCharter({
                   "Reason for sharing this revision with project readers",
                   "向本项目读者共享此版本的理由",
                 )}
-            <input value={reason} onChange={(e) => write(e.target.value)} />
+            <input disabled={busy} value={reason} onChange={(e) => write(e.target.value)} />
           </label>
           <button
             disabled={
