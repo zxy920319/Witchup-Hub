@@ -18,6 +18,9 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	SummaryRead                                         *bool                `json:"summaryRead,omitempty"`
+	SummaryVersion                                      int64                `json:"summaryVersion,omitempty"`
+	Policy                                              *collaborationPolicy `json:"policy,omitempty"`
 	Control                                             string               `json:",omitempty"`
 	Result                                              *developmentResult   `json:",omitempty"`
 	Delivery                                            bool                 `json:",omitempty"`
@@ -41,14 +44,16 @@ type assistantInput struct {
 	Capabilities                                        []string
 }
 type assistantDevice struct {
-	CanDeliver  bool      `json:"canDeliver"`
-	Computer    string    `json:"computer"`
-	Workspace   bool      `json:"workspace"`
-	Development bool      `json:"development"`
-	DeviceID    uuid.UUID `json:"deviceId"`
-	LeaseID     uuid.UUID `json:"leaseId"`
-	Model       string    `json:"model"`
-	Available   bool      `json:"available"`
+	SummaryRead    bool      `json:"summaryRead"`
+	SummaryVersion int64     `json:"summaryVersion"`
+	CanDeliver     bool      `json:"canDeliver"`
+	Computer       string    `json:"computer"`
+	Workspace      bool      `json:"workspace"`
+	Development    bool      `json:"development"`
+	DeviceID       uuid.UUID `json:"deviceId"`
+	LeaseID        uuid.UUID `json:"leaseId"`
+	Model          string    `json:"model"`
+	Available      bool      `json:"available"`
 }
 
 const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND model<>''"
@@ -82,6 +87,10 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		json.NewEncoder(w).Encode(value)
 	}
 	const key = "workspace_id=$1 AND project_id=$2 AND device_id=$3"
+	if !native && (op == "project-summary" || op == "savePolicy" || op == "summaryAccess") {
+		s.projectSummary(w, r, tx, in, owner, op, respond)
+		return
+	}
 	if !native && op == "presence" {
 		var rows json.RawMessage
 		err = tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -98,7 +107,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		return
 	}
 	if !native && op == "list" {
-		rows, e := tx.Query(ctx, "SELECT can_deliver,computer,workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
+		rows, e := tx.Query(ctx, "SELECT summary_read,summary_version,can_deliver,computer,workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
 		if e != nil {
 			w.WriteHeader(503)
 			return
@@ -137,6 +146,10 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		hash := sha256.Sum256([]byte(secret))
 		if !assistantAccess(ctx, tx, ws, p, d, hash, op == "reconcile", op == "projects") {
 			w.WriteHeader(403)
+			return
+		}
+		if op == "project-summary" {
+			s.projectSummary(w, r, tx, in, owner, op, respond)
 			return
 		}
 		if op == "projects" {
