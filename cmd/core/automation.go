@@ -14,7 +14,13 @@ import (
 func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	w.Header().Set("Cache-Control", "no-store")
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
-	var in db.DefinitionRequest
+	var in struct {
+		db.DefinitionRequest
+		Project uuid.UUID            `json:"project_id"`
+		Caller  *db.CallerPermission `json:"caller,omitempty"`
+		Request *a.Request           `json:"request,omitempty"`
+		Offset  int                  `json:"offset,omitempty"`
+	}
 	if err != nil || a.Strict(raw, &in) != nil {
 		w.WriteHeader(400)
 		return
@@ -24,15 +30,32 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 	switch in.Kind {
 	case "get", "simulate", "impact":
 		var view db.DefinitionView
-		view, err = db.New(pool).Definition(ctx, ws, owner, in)
+		view, err = db.New(pool).Definition(ctx, ws, owner, in.DefinitionRequest)
 		if err == nil {
 			result, err = json.Marshal(view)
 		}
-	case "draft", "publish", "select":
+	case "runs", "run":
+		if in.Request == nil || in.Project == uuid.Nil || in.Offset < 0 {
+			w.WriteHeader(400)
+			return
+		}
+		s.ownerAutomationRun(w, r, owner, in.Project, in.Key, in.Kind, *in.Request, in.Offset)
+		return
+	case "draft", "publish", "select", "caller":
 		cmd := db.Command{WorkspaceID: ws, ProjectID: s.app.project, ActorID: owner, Key: in.Key, Operation: "POST /app/board/automation", Payload: raw}
+		if in.Kind == "caller" {
+			if in.Caller == nil || in.Project == uuid.Nil {
+				w.WriteHeader(400)
+				return
+			}
+			cmd.ProjectID = in.Project
+		}
 		var reply db.Reply
 		reply, _, err = db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
-			view, err := q.Definition(ctx, ws, owner, in)
+			if in.Kind == "caller" {
+				return q.SetCaller(ctx, cmd, in.DefinitionRequest, *in.Caller)
+			}
+			view, err := q.Definition(ctx, ws, owner, in.DefinitionRequest)
 			if err != nil {
 				return db.Reply{}, nil, err
 			}

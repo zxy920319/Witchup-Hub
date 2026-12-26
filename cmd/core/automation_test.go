@@ -1,0 +1,349 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
+)
+
+// Keep the TLS listener in the parent and serve the invocation in a
+// short-lived Core process. Only this fixture's private pipe carries the
+// synthetic credential. The next CLI command reaches a different process.
+func TestAutomationInvokeProcess(t *testing.T) {
+	if os.Getenv("WUMODE_TEST_INVOKE_PROCESS") != "1" {
+		t.Skip("test helper")
+	}
+	schema := os.Getenv("WUMODE_TEST_INVOKE_SCHEMA")
+	if !strings.HasPrefix(schema, "core_test_") {
+		t.Fatal("expected disposable schema")
+	}
+	cfg, err := pgxpool.ParseConfig(os.Getenv("WUMODE_TEST_POSTGRES"))
+	if err != nil {
+		t.Fatal("test database configuration")
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal("database unavailable")
+	}
+	defer pool.Close()
+	origin := os.Getenv("WUMODE_TEST_INVOKE_ORIGIN")
+	workspace := uuid.MustParse(os.Getenv("WUMODE_TEST_INVOKE_WORKSPACE"))
+	h, err := ownerHandler(db.Owners{Workspace: workspace, Pool: pool}, origin, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.keys = testKeys{}
+	var input struct {
+		Authorization string
+		Body          json.RawMessage
+	}
+	if json.NewDecoder(os.Stdin).Decode(&input) != nil {
+		t.Fatal("request")
+	}
+	r := httptest.NewRequest("POST", origin+remote.Prefix+"manage", bytes.NewReader(input.Body))
+	r.URL.Scheme, r.URL.Host = "", ""
+	r.Header.Set("Authorization", input.Authorization)
+	r.Header.Set("WuMode-Version", remote.Version)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", origin)
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, r)
+	if res.Code != 200 {
+		t.Fatalf("invoke status %d", res.Code)
+	}
+	fmt.Println(res.Body.String())
+}
+
+// No real profiles or credentials. Optional installed CLI is executed as a
+// separate process for each call against a loopback TLS Hub and disposable DB.
+func TestAutomationCaller(t *testing.T) {
+	pool := migratedTestPool(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, p, ticket, def, prompt := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	store := db.Owners{Pool: pool, Workspace: w}
+	password := uuid.NewString()
+	must(store.Bootstrap(ctx, password))
+	cookie, err := store.OpenBrowserSession(ctx)
+	must(err)
+	who, err := store.Resolve(ctx, cookie)
+	must(err)
+	owner := uuid.MustParse(who.ActorID)
+	q := db.New(pool)
+	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "DEMO", Name: "Demo", DefaultTicketType: "general"})
+	must(err)
+	_, err = pool.Exec(ctx, `INSERT INTO board_properties(workspace_id,project_id,version,data) VALUES($1,$2,1,'{"Labels":[{"Name":"Reviewed","Color":"#228855"}],"Fields":[],"Values":{}}')`, w, p)
+	must(err)
+	_, _, err = q.ChangePrompt(ctx, w, prompt, 0, "Check", "Is a target and output specified?", false)
+	must(err)
+	e := db.BoardEdit{Project: p, ID: ticket, Title: "Export active tasks", Description: "Export all open tasks to a UTF-8 CSV", Tags: []string{"existing"}, Version: 1, Create: true, Request: uuid.New()}
+	must(q.CaptureBoardTask(ctx, w, owner, e))
+	raw, _ := json.Marshal(e)
+	_, _, err = db.ExecuteOnce(ctx, pool, db.Command{WorkspaceID: w, ProjectID: p, ActorID: owner, Key: e.Request, Operation: "POST /app/board/edit/" + ticket.String(), Payload: raw}, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+		return q.ApplyBoardEdit(ctx, w, e)
+	})
+	must(err)
+	server := httptest.NewUnstartedServer(nil)
+	origin := "https://" + server.Listener.Addr().String()
+	var live atomic.Pointer[ownerServer]
+	restart := func() {
+		h, err := ownerHandler(store, origin, "")
+		must(err)
+		h.keys = testKeys{}
+		h.app = &installedCalendar{root: "../../apps/web/calendar-dist", project: p}
+		live.Store(h)
+	}
+	restart()
+	var drop, child atomic.Bool
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == remote.Prefix+"manage" && child.CompareAndSwap(true, false) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				w.WriteHeader(500)
+				return
+			}
+			input, _ := json.Marshal(map[string]any{"Authorization": r.Header.Get("Authorization"), "Body": json.RawMessage(body)})
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAutomationInvokeProcess$")
+			cmd.Env = append(os.Environ(), "WUMODE_TEST_INVOKE_PROCESS=1", "WUMODE_TEST_INVOKE_SCHEMA="+pool.Config().ConnConfig.RuntimeParams["search_path"], "WUMODE_TEST_INVOKE_ORIGIN="+origin, "WUMODE_TEST_INVOKE_WORKSPACE="+store.Workspace.String())
+			cmd.Stdin = bytes.NewReader(input)
+			out, err := cmd.Output()
+			line, _, _ := bytes.Cut(out, []byte("\n"))
+			if err != nil || !json.Valid(line) {
+				t.Error("isolated invocation failed")
+				w.WriteHeader(500)
+				return
+			}
+			w.Header().Set("WuMode-Version", remote.Version)
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(line)
+			return
+		}
+		if r.URL.Path == remote.Prefix+"manage" && drop.CompareAndSwap(true, false) {
+			rec := httptest.NewRecorder()
+			live.Load().ServeHTTP(rec, r)
+			if rec.Code != 200 {
+				t.Errorf("dropped request failed: %d", rec.Code)
+			}
+			panic(http.ErrAbortHandler)
+		}
+		live.Load().ServeHTTP(w, r)
+	})
+	server.StartTLS()
+	defer server.Close()
+	dir := t.TempDir()
+	native := uuid.NewString()
+	sid, _ := registerBoundSession(t, ctx, q, w, p, native, dir)
+	grants := db.Grants{Owners: store, Keys: testKeys{}}
+	_, token, err := grants.Issue(ctx, uuid.MustParse(who.SessionID), db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.PlanWrite}, Expires: time.Now().Add(time.Hour)})
+	must(err)
+	ownerCall := func(in any) []byte {
+		t.Helper()
+		buf, err := json.Marshal(in)
+		must(err)
+		req, err := http.NewRequestWithContext(ctx, "POST", origin+"/app/board/automation", bytes.NewReader(buf))
+		must(err)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", csrf(cookie))
+		req.AddCookie(&http.Cookie{Name: ownerCookie, Value: cookie})
+		res, err := server.Client().Do(req)
+		must(err)
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		must(err)
+		if res.StatusCode != 200 {
+			t.Fatalf("owner %d %s", res.StatusCode, data)
+		}
+		return data
+	}
+	draft := a.Recipe{Protocol: 1, Title: "Check export requirements", Trigger: "invoke", Projects: map[string]a.Mapping{p.String(): {Label: "Reviewed"}}, Steps: []a.Operation{{Kind: "load", ID: "data"}, {Kind: "analyze", ID: "judge", Input: "data", Prompt: prompt}, {Kind: "label", ID: "mark", Input: "data", When: "judge"}}}
+	write := func(kind string, revision uuid.UUID, v int64, preview string) db.DefinitionView {
+		t.Helper()
+		in := db.DefinitionRequest{Kind: kind, Key: uuid.New(), ID: def, Revision: revision, Version: v, Preview: preview}
+		if kind == "draft" {
+			in.Draft = &draft
+		}
+		var out db.DefinitionView
+		must(json.Unmarshal(ownerCall(in), &out))
+		return out
+	}
+	write("draft", uuid.Nil, 0, "")
+	sim := write("simulate", uuid.Nil, 0, "")
+	rev := write("publish", uuid.Nil, sim.Version, sim.Preview).Revision
+	sim = write("simulate", rev, 0, "")
+	write("select", rev, sim.Version, sim.Preview)
+	grant := func(version int, on bool) {
+		ownerCall(map[string]any{"kind": "caller", "id": def, "request_id": uuid.New(), "project_id": p, "revision_id": rev, "version": version, "caller": map[string]any{"session_id": sid, "provider": "codex", "enabled": on}})
+	}
+	cli := os.Getenv("WUMODE_TEST_CALLER_EXE")
+	execute := func(input string, fail bool, args ...string) []byte {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, cli, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "APPDATA="+dir, "LOCALAPPDATA="+dir, "WUMODE_SESSION_ID="+native, "CODEX_THREAD_ID="+native)
+		cmd.Stdin = strings.NewReader(input)
+		b, err := cmd.CombinedOutput()
+		if bytes.Contains(b, []byte(token)) {
+			t.Fatal("credential printed")
+		}
+		if (err != nil) != fail {
+			t.Fatalf("CLI %s %v %s", args[0], err, b)
+		}
+		return b
+	}
+	if cli != "" {
+		cert := filepath.Join(dir, "fixture.pem")
+		must(os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+		execute("", false, "config", origin, p.String(), cert)
+		execute(token, false, "login")
+	}
+	call := func(req a.Request, key uuid.UUID, want int) json.RawMessage {
+		t.Helper()
+		task, err := json.Marshal(req)
+		must(err)
+		in := remote.Request{Kind: "automation", Task: task, Key: key}
+		var data []byte
+		if cli != "" {
+			raw, _ := json.Marshal(in)
+			data = execute(string(raw), want != 200, "manage")
+		} else {
+			in.Native = native
+			in.Project = p
+			raw, _ := json.Marshal(in)
+			r, err := http.NewRequestWithContext(ctx, "POST", origin+remote.Prefix+"manage", bytes.NewReader(raw))
+			must(err)
+			r.Header.Set("WuMode-Version", remote.Version)
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Authorization", "Bearer "+token)
+			r.Header.Set("Content-Type", "application/json")
+			res, err := server.Client().Do(r)
+			if want == 0 && err != nil {
+				return nil
+			}
+			must(err)
+			defer res.Body.Close()
+			data, err = io.ReadAll(res.Body)
+			must(err)
+			if res.StatusCode != want {
+				t.Fatalf("%s got %d want %d %s", req.Action, res.StatusCode, want, data)
+			}
+		}
+		if want != 200 {
+			return nil
+		}
+		var out remote.Response
+		must(json.Unmarshal(data, &out))
+		return out.Context
+	}
+	invoke := a.Request{Action: "invoke", Definition: def, Ticket: ticket}
+	call(invoke, uuid.New(), 403)
+	grant(0, true)
+	if !bytes.Contains(call(a.Request{Action: "discover"}, uuid.Nil, 200), []byte(def.String())) {
+		t.Fatal("missing discovery")
+	}
+	startKey := uuid.New()
+	var start a.Receipt
+	child.Store(cli != "")
+	must(json.Unmarshal(call(invoke, startKey, 200), &start))
+	if start.Status != "waiting_ai" {
+		t.Fatal(start)
+	}
+	restart()
+	step := func(id uuid.UUID) a.View {
+		call(a.Request{Action: "next", Run: id}, uuid.New(), 200)
+		var v a.View
+		must(json.Unmarshal(call(a.Request{Action: "step", Run: id}, uuid.Nil, 200), &v))
+		if len(v.Prompt) != 1 || v.Description != e.Description || v.Progress.Assignment == nil || !json.Valid(v.OutputSchema) {
+			t.Fatal("step projection")
+		}
+		return v
+	}
+	v := step(start.ID)
+	output := json.RawMessage(`{"ready":true,"missing":[],"reason":"Scope and CSV specified"}`)
+	if os.Getenv("WUMODE_TEST_CALLER_INPUT") == "1" && cli != "" {
+		fmt.Println("TEST STEP", v.Prompt[0].Body, v.Title, v.Description)
+		must(json.NewDecoder(os.Stdin).Decode(&output))
+	}
+	req := a.Request{Action: "submit", Run: v.ID, Submission: &a.Submission{Step: v.Progress.Assignment.Step, Output: output}}
+	key := uuid.New()
+	drop.Store(true)
+	call(req, key, 0)
+	var done a.View
+	must(json.Unmarshal(call(a.Request{Action: "reconcile"}, startKey, 200), &done))
+	if done.ID != v.ID || done.Progress.Status != "succeeded" {
+		t.Fatal("reconcile")
+	}
+	call(req, key, 200)
+	var web a.View
+	inspect := func(id uuid.UUID) a.View {
+		var view a.View
+		must(json.Unmarshal(ownerCall(map[string]any{"kind": "run", "project_id": p, "request": a.Request{Action: "get", Run: id, Ticket: ticket}}), &view))
+		return view
+	}
+	web = inspect(v.ID)
+	if len(web.Events) != 6 || len(done.Events) != 6 || web.Events[4].Effect == nil || done.Events[4].Effect == nil || *web.Events[4].Effect != *done.Events[4].Effect || len(web.Prompt) > 0 {
+		t.Fatal("effect or redaction mismatch")
+	}
+	t.Logf("Run %s effect %s; lost-response replay reconciled", done.ID, *web.Events[4].Effect)
+	grant(1, false)
+	call(req, key, 403)
+	grant(2, true)
+	must(json.Unmarshal(call(invoke, uuid.New(), 200), &start))
+	v = step(start.ID)
+	req.Run = v.ID
+	req.Submission.Step = v.Progress.Assignment.Step
+	req.Submission.Input++
+	call(req, uuid.New(), 409)
+	call(a.Request{Action: "cancel", Run: v.ID, Cursor: v.Progress.Cursor, Reason: "stop"}, uuid.New(), 200)
+	if inspect(v.ID).Progress.Status != "cancelled" {
+		t.Fatal("caller stop")
+	}
+	must(json.Unmarshal(call(invoke, uuid.New(), 200), &start))
+	if os.Getenv("WUMODE_TEST_CALLER_BROWSER") == "1" {
+		cmd := exec.CommandContext(ctx, "node", "automation.browser.mjs")
+		input, _ := json.Marshal(map[string]any{"origin": origin, "password": password, "ticket": ticket, "project": p, "completed": done.ID, "waiting": start.ID})
+		cmd.Stdin = bytes.NewReader(input)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		must(cmd.Run())
+	} else {
+		ownerCall(map[string]any{"kind": "run", "project_id": p, "request_id": uuid.New(), "request": a.Request{Action: "cancel", Run: start.ID, Ticket: ticket, Cursor: start.Cursor, Reason: "owner stop"}})
+	}
+	var status a.View
+	must(json.Unmarshal(call(a.Request{Action: "get", Run: start.ID}, uuid.Nil, 200), &status))
+	if status.Progress.Status != "cancelled" {
+		t.Fatal("owner stop")
+	}
+	liveCard, err := q.LiveContext(ctx, db.RemoteContextParams{WorkspaceID: w, ProjectID: p, ID: ticket})
+	must(err)
+	var card struct{ Ticket db.BoardEdit }
+	must(json.Unmarshal([]byte(liveCard.CanonicalJson), &card))
+	if liveCard.RowVersion != 3 || strings.Join(card.Ticket.Tags, ",") != "existing,Reviewed" {
+		t.Fatal("unexpected ticket writes")
+	}
+}
