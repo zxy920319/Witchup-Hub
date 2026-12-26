@@ -47,7 +47,7 @@ function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(actio
   </div>
  </div>
 }
-type Device = {computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+type Device = {summaryRead?:boolean;summaryVersion?:number;computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
 type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
@@ -193,6 +193,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
          <button type="button" disabled={busy} onClick={()=>submit("pair",{deviceId:incoming,fingerprint})}>{t("Codes match, connect","短码一致，确认连接")}</button></>}
        </div> :
        <p>{devices.some(d=>d.deviceId===incoming)?t("Already paired. Start Assistant to go online.","这台电脑已配对。启动 Assistant 即可上线。"):t("Check Settings → Device connection in WuMode. Only legacy Witchup Assistant uses Start → Witchup Assistant → Connect Hub and code comparison.","使用 WuMode 时，请先在「设置 → 设备连接」检查这台电脑。这里只列出当前项目的助手设备。仅旧版 Witchup Assistant 使用「开始 → Witchup Assistant → 连接 Hub」核对短码。")}</p>}
+     {current && current.summaryVersion!==undefined && <label><input type="checkbox" checked={!!current.summaryRead} disabled={busy||offline} onChange={e=>void submit("summaryAccess",{deviceId:device,summaryVersion:current.summaryVersion,summaryRead:e.target.checked})}/>{t("Share this project’s name, repository and workflow settings with this computer","允许这台电脑读取本项目名称、仓库和协作设置")}</label>}
      {current && <button type="button" disabled={busy} onClick={()=>{if(current.workspace){if(confirm(t("Disconnect this computer from all projects?","断开这台电脑与所有项目的连接？")))void submit("disconnect",{deviceId:device});return}if(confirm(t("Disconnect this device from this project?","断开这台设备与当前项目的连接？")+" "+device))void submit("revoke",{deviceId:device})}}>{t("Disconnect","断开连接")}</button>}
    </>}
    {offline&&<p role="status">{t("Offline · retrying. Your text is preserved.","同步中断，正在重试。已保留当前输入。")}</p>}
