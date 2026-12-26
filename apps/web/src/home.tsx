@@ -13,6 +13,7 @@ import { t, language } from "./pwa-language";
 import { HubRail } from "./hub-rail";
 import "./home.css";
 import { ControlCenter } from "./control-center";
+import { PersonalMemory } from "./personal-memory";
 
 type Summary = Pick<Card,"ID"|"Key"|"Title"|"State"|"Due">;
 type Item = { p: Project; c: Summary };
@@ -73,6 +74,7 @@ export function Home({
 }) {
   const [presence, report]=useState<Row[]|null>(null);
   const drafts=useRef(new Map<string,string>());
+  const [personal, showPersonal] = useState(false);
   const [pendingNotices,attention]=useState(-1);
   const [projects, list] = useState<Project[]>([]),
     [items, set] = useState<Item[]>([]),
@@ -477,6 +479,12 @@ export function Home({
                   <small>{t("No plans today", "今天暂无日程")}</small>
                 )}
               </section>
+              <section className="personal-entry">
+                <button disabled={offline} onClick={() => showPersonal(true)}>
+                  {t("My memories", "我的记忆")}<HubIcon name="ArrowUpRight" />
+                </button>
+                <small>{t("Preferences, habits, goals and notes", "偏好、习惯、目标与笔记")}</small>
+              </section>
               {!!history.length && (
                 <section>
                   <h2>{t("Recent", "最近访问")}</h2>
@@ -487,6 +495,7 @@ export function Home({
           </div>
         </div>
       </div>
+      {personal && !offline && <PersonalMemory csrf={csrf} close={() => showPersonal(false)} logout={logout} />}
     </div>
   );
 }
