@@ -14,6 +14,7 @@ export function EditTicket({
   project,
   csrf,
   cancel,
+  stashed,
   saved,
 }: {
   ref: Ref<{ canDismiss: () => boolean }>;
@@ -25,6 +26,7 @@ export function EditTicket({
   project: string;
   csrf: string;
   cancel: () => void;
+  stashed?: () => void;
   saved: (c: Card, changedAgain: boolean) => void;
 }) {
   const [labelQuery, searchLabel]=useState("");
@@ -193,6 +195,15 @@ export function EditTicket({
       refs.join() !== (card.Specs || []).join() ||
       deps.join() !== (card.Dependencies || []).join()
   );
+  const parents=cards.filter(c=>c.ID!==card.ID && !Object.hasOwn(descendants,c.ID) &&
+    !c.Archived && (["todo","backlog","in_progress","done"].includes(c.State) || c.ID===card.Parent));
+  const states=creating ? ["todo","backlog"] : card.Restorable ? ["cancelled","todo"]
+    : structural ? [...new Set(["todo","backlog","cancelled",card.State])] : [card.State];
+  const missingParent=!!parent && !parents.some(c=>c.ID===parent);
+  const illegalState=!states.includes(state);
+  const issue=!pending && ((parent!==(card.Parent||"") && (missingParent || !structural)) || illegalState);
+  const errorRef=useRef<HTMLParagraphElement>(null);
+  useEffect(()=>{ if(message || issue) errorRef.current?.focus(); },[message,issue]);
   const dirty = otherChanges || archived !== card.Archived;
   const closed = card.State === "done" || card.State === "cancelled";
   const confirmDiscard = () => window.confirm(
@@ -203,7 +214,8 @@ export function EditTicket({
       if (busy) return false;
       if (!dirty) return true;
       if (prior?.id === card.ID && prior.version !== card.Version) return confirmDiscard();
-      return stash() || confirmDiscard();
+      if (stash()) { stashed?.(); return true; }
+      return confirmDiscard();
     },
   }));
   useEffect(() => {
@@ -240,15 +252,16 @@ export function EditTicket({
       sessionStorage.removeItem(editorKey);
   }
   useEffect(() => {
+    if (!dirty && !pending && !busy) return;
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, []);
+  }, [dirty,pending,busy]);
   async function submit() {
-    if (busy) return;
+    if (busy || issue) return;
     const planChanged = creating || kind !== (card.Type || "general") ||
       branch !== (card.WorkBranch || "") || target !== (card.TargetBranch || "") ||
       criteria !== (card.Criteria || []).join("\n") || JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
@@ -637,15 +650,8 @@ export function EditTicket({
           onChange={(e) => reparent(e.target.value)}
         >
           <option value="">{t("Project root", "项目顶层")}</option>
-          {cards
-            .filter(
-              (c) =>
-                c.ID !== card.ID && !Object.hasOwn(descendants, c.ID) &&
-                !c.Archived &&
-                (["todo", "backlog", "in_progress"].includes(c.State) ||
-                  c.State === "done" || c.ID === card.Parent),
-            )
-            .map((c) => (
+          {missingParent && <option value={parent} disabled>{t("Parent unavailable","原父卡不可选")} · {parent}</option>}
+          {parents.map((c) => (
               <option key={c.ID} value={c.ID}>
                 {c.Key} · {c.Title}
               </option>
@@ -690,10 +696,8 @@ export function EditTicket({
           value={state}
           onChange={(e) => transition(e.target.value)}
         >
-          {(creating ? ["todo", "backlog"]
-            : card.Restorable ? ["cancelled", "todo"]
-            : structural ? ["todo", "backlog", "cancelled"] : [card.State]
-          ).map((v) => (
+          {illegalState && <option disabled value={state}>{labels[state] || state} · {t("Unavailable","不可选")}</option>}
+          {states.map((v) => (
             <option key={v} value={v}>
               {labels[v]}
             </option>
@@ -725,9 +729,11 @@ export function EditTicket({
           </button>
         </details>
       )}
-      {message && <p role="alert">{message}</p>}
+      {(issue || message) && <p role="alert" ref={errorRef} tabIndex={-1}>{issue ?
+        t("Draft parent or status no longer available. Reselect or restore current task values.","草稿中的父卡或状态已不可选，请重新选择或恢复任务当前值。") : message}
+        {issue && <button type="button" onClick={()=>{reparent(card.Parent||"");transition(card.State)}}>{t("Restore parent and status","恢复原父卡和状态")}</button>}</p>}
       <div>
-        <button className="primary" disabled={busy || !title.trim()}>
+        <button className="primary" disabled={busy || issue || !title.trim()}>
           {pending
             ? t("Retry save", "重试保存")
             : t("Save changes", "保存修改")}
