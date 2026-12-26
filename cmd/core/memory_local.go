@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/localgit"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
+	"strconv"
+	"time"
+)
+
+func (s *ownerServer) configureLibrary() (*githubapp.MemorySource, error) {
+	dir, id, branch := compat.Getenv("WUMODE_MEMORY_GIT_DIR"), compat.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), compat.Getenv("WUMODE_MEMORY_BRANCH")
+	if dir == "" {
+		return configuredMemory(s.github, id, branch)
+	}
+	var repo int64
+	if id != "" {
+		n, err := strconv.ParseInt(id, 10, 64)
+		if err != nil || n <= 0 {
+			return nil, localgit.ErrSource
+		}
+		repo = n
+	}
+	if branch == "" {
+		branch = "main"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	r, err := localgit.Open(ctx, dir, branch)
+	if err != nil {
+		return nil, err
+	}
+	s.localMemory = r
+	return &githubapp.MemorySource{RepositoryID: repo, Branch: branch}, nil
+}
+func (s *ownerServer) memoryCurrent(ctx context.Context, index db.MemoryIndex) bool {
+	var sha string
+	err := s.store.Pool.QueryRow(ctx, `SELECT head FROM memory_local_refs WHERE workspace_id=$1 AND source_id=$2`, index.Workspace, index.Source).Scan(&sha)
+	if s.localMemory == nil {
+		return errors.Is(err, pgx.ErrNoRows)
+	}
+	if err != nil {
+		return false
+	}
+	tip, err := s.localMemory.Head(ctx)
+	if err != nil || tip != sha {
+		return false
+	}
+	active, err := index.Active(ctx)
+	return err == nil && active.CommitSha == tip
+}
+func (s *ownerServer) finishMemory(ctx context.Context) error { return s.localAdmin(ctx, "reconcile") }
+func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
+	repo, src := s.localMemory, s.memorySource
+	if repo == nil || src == nil {
+		return localgit.ErrSource
+	}
+	if action == "memory-status" {
+		return nil
+	}
+	idx := s.store.MemoryIndex(src.RepositoryID, src.Branch)
+	w := s.store.Workspace
+	return pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 451))", w.String()); err != nil {
+			return err
+		}
+		tip, err := repo.Head(ctx)
+		if err != nil {
+			return err
+		}
+		var base, head string
+		var bound uuid.UUID
+		err = tx.QueryRow(ctx, "SELECT baseline,head,source_id FROM memory_local_refs WHERE workspace_id=$1", w).Scan(&base, &head, &bound)
+		fresh := errors.Is(err, pgx.ErrNoRows)
+		if !fresh && err != nil {
+			return err
+		}
+		if !fresh && bound != idx.Source {
+			return localgit.ErrSource
+		}
+		if fresh {
+			if action != "memory-local-enable" {
+				return localgit.ErrSource
+			}
+			// A migrated repository must first match the currently published source.
+			if src.RepositoryID > 0 {
+				active, e := idx.Active(ctx)
+				if e != nil || active.CommitSha != tip {
+					return localgit.ErrSource
+				}
+			}
+			head = tip
+			base = tip
+		}
+		var pending, parent string
+		err = tx.QueryRow(ctx, "SELECT parent,commit_sha FROM memory_writes WHERE workspace_id=$1 AND state='pending'", w).Scan(&parent, &pending)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if pending != "" {
+			if fresh || head != parent {
+				return localgit.ErrSource
+			}
+			if err = repo.Publish(ctx, parent, pending); err != nil {
+				return err
+			}
+			head = pending
+		} else if tip != head {
+			return localgit.ErrSource
+		}
+		active, e := idx.Active(ctx)
+		if e != nil || active.CommitSha != head || action == "memory-rebuild" || action == "memory-sync" || fresh {
+			if err = idx.Sync(ctx, src.RepositoryID, src.Branch, func(ctx context.Context) (string, error) {
+				actual, e := repo.Head(ctx)
+				if e != nil || actual != head {
+					return "", localgit.ErrSource
+				}
+				return actual, nil
+			}, repo.Tree, action == "memory-rebuild"); err != nil {
+				return err
+			}
+		}
+		if pending != "" {
+			if _, err = tx.Exec(ctx, "UPDATE memory_writes SET state='indexed' WHERE workspace_id=$1 AND commit_sha=$2", w, pending); err != nil {
+				return err
+			}
+		}
+		switch action {
+		case "memory-local-rollback":
+			if head != base {
+				// Keep the entire chain readable in the restored local copy. Never put
+				// the older remote back in service when it cannot supply the new head.
+				_, err = tx.Exec(ctx, "UPDATE memory_local_refs SET writable=false,head=$2 WHERE workspace_id=$1", w, head)
+				return err
+			}
+			_, err = tx.Exec(ctx, "DELETE FROM memory_local_refs WHERE workspace_id=$1", w)
+		case "memory-local-enable", "memory-local-freeze":
+			_, err = tx.Exec(ctx, `INSERT INTO memory_local_refs(workspace_id,source_id,baseline,head,writable) VALUES($1,$2,$3,$4,$5)
+     ON CONFLICT(workspace_id) DO UPDATE SET head=$4,writable=$5`, w, idx.Source, base, head, action == "memory-local-enable")
+		default:
+			_, err = tx.Exec(ctx, "UPDATE memory_local_refs SET head=$2 WHERE workspace_id=$1", w, head)
+		}
+		return err
+	})
+}
+func (m *workSession) validateCommit(sha string) error {
+	tree, err := m.localMemory.Tree(m.ctx, sha)
+	if err != nil {
+		return err
+	}
+	rows, err := m.tx.Query(m.ctx, "SELECT id::text FROM projects WHERE workspace_id=$1", m.ws)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	known := map[string]bool{}
+	for _, id := range ids {
+		known[id] = true
+	}
+	_, err = knowledge.LoadCorpus(m.ctx, tree, func(id string) bool { return known[id] }, knowledge.CorpusLimit)
+	return err
+}

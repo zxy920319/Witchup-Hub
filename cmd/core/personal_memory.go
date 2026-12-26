@@ -1,18 +1,16 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 )
 
 type personalRequest struct {
 	Action                       string
+	Context, Origin              string
 	ID, RequestID                uuid.UUID
 	Revision                     int64
 	Category, Title, Body, Query string
@@ -21,7 +19,7 @@ type personalRequest struct {
 }
 
 func (in personalRequest) valid() bool {
-	if strings.ContainsRune(in.Title+in.Body+in.Query, 0) {
+	if strings.ContainsRune(in.Title+in.Body+in.Query+in.Context+in.Origin, 0) || len(in.Context) > 1024 || len(in.Origin) > 1024 {
 		return false
 	}
 	switch in.Action {
@@ -40,35 +38,11 @@ func (in personalRequest) valid() bool {
 	return false
 }
 
-func (s *ownerServer) personalMemory(w http.ResponseWriter, r *http.Request) {
-	var in personalRequest
-	if !readLimited(w, r, &in, 128<<10) || !in.valid() {
+func (s *ownerServer) personalMemory(w http.ResponseWriter, r *http.Request, session uuid.UUID) {
+	var in memoryCommand
+	if !readLimited(w, r, &in, 2<<20) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	if in.Action == "save" {
-		m, err := s.store.SavePersonal(r.Context(), in.RequestID, db.PersonalMemory{
-			ID: in.ID, Revision: in.Revision, Title: in.Title, Body: in.Body, Category: in.Category, Disabled: in.Disabled,
-		})
-		if errors.Is(err, db.ErrPersonalConflict) {
-			w.WriteHeader(http.StatusConflict)
-			return
-		}
-		if err != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(m)
-		return
-	}
-	items, err := s.store.PersonalMemories(r.Context(), in.ID, strings.TrimSpace(in.Query), in.Disabled, in.Offset)
-	if err != nil {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		return
-	}
-	_ = json.NewEncoder(w).Encode(struct {
-		Items []db.PersonalMemory
-		More  bool
-	}{items[:min(25, len(items))], len(items) > 25})
+	s.memoryWork(w, r, in, workCaller{owner: true, session: session, actor: s.store.Workspace, project: in.Project}, nil)
 }

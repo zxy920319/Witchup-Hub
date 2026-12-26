@@ -257,6 +257,10 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+	if !s.memoryCurrent(ctx, index) {
+		memoryError(w, 503)
+		return
+	}
 	v, err := index.View(ctx, who, req.shared)
 	if errors.Is(err, pgx.ErrNoRows) {
 		memoryError(w, 404)

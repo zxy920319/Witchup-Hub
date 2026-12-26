@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Modal } from "./modal";
 import { t } from "./pwa-language";
 import "./personal-memory.css";
+import { MemoryTools, exportFile } from "./memory-tools";
 
 type Entry = {
   ID: string;
@@ -10,6 +11,8 @@ type Entry = {
   Body: string;
   Category: "preference" | "habit" | "goal" | "note";
   Disabled: boolean;
+  Context?: string;
+  Origin?: string;
   SavedAt?: string;
 };
 type Page = { Items: Entry[]; More: boolean };
@@ -41,11 +44,12 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
   const [draft, edit] = useState<Entry>();
   const [base, select] = useState<Entry>();
   const [busy, wait] = useState(false);
+  const [chosen, choose] = useState<Entry[]>([]);
   const [error, warn] = useState("");
   const [latest, compare] = useState<Entry>();
   const request = useRef({ payload: "", key: "" });
   const dirty = draft && (draft.Title !== base?.Title || draft.Body !== base.Body ||
-    draft.Category !== base.Category || draft.Disabled !== base.Disabled);
+    draft.Context !== base.Context || draft.Category !== base.Category || draft.Disabled !== base.Disabled);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   function post(input: object, signal?: AbortSignal) {
@@ -88,7 +92,7 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
   }
   async function save(entry: Entry) {
     const { ID, Revision, Category, Title, Body, Disabled } = entry;
-    const input = { Action: "save", ID, Revision, Category, Title, Body, Disabled };
+    const input = { Action: "save", ID, Revision, Category, Title, Body, Disabled, Context:entry.Context, Origin:entry.Origin };
     const payload = JSON.stringify(input);
     if (request.current.payload !== payload)
       request.current = { payload, key: crypto.randomUUID() };
@@ -108,10 +112,23 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
       if (!r.ok) throw Error();
       const receipt: Entry = await r.json();
       if (receipt.ID !== ID || receipt.Revision !== Revision + 1) throw Error();
-      filter(Disabled); search(""); move(0); edit(undefined); history(""); select(undefined);
+      choose([]); filter(Disabled); search(""); move(0); edit(undefined); history(""); select(undefined);
     } catch {
       warn(t("Save not confirmed. Retry without changing the draft.", "未确认保存。可原样重试。"));
     } finally { wait(false); }
+  }
+  async function forget(entry: Entry) {
+    if (!confirm(t("Permanently forget this memory and all versions?", "彻底忘记这条记忆及全部历史版本？"))) return;
+    wait(true); warn("");
+    const payload="forget-"+entry.ID+"-"+entry.Revision;
+    if(request.current.payload!==payload) request.current={payload,key:crypto.randomUUID()};
+    try {
+      const r=await post({Action:"forget",ID:entry.ID,Revision:entry.Revision,Confirm:true,RequestID:request.current.key});
+      if(r.status===401)return logout();
+      if(!r.ok)throw Error();
+      choose([]);select(undefined);display(undefined);reload(refresh+1);
+    } catch { warn(t("Deletion unconfirmed. Verify the current version and erasure journal.","删除未确认，请核对当前版本和遗忘记录卷。")); }
+    finally {wait(false);}
   }
   return <Modal dialog={dialog} heading={label} label={label} className="personal-memory"
     onDismiss={() => { if (discard()) close(); }}>
@@ -133,6 +150,11 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
         <label>{t("Content", "内容")}
           <textarea aria-label={t("Content", "内容")} rows={7} maxLength={16384} value={draft.Body} onChange={e => edit({...draft, Body: e.target.value})} />
         </label>
+        <label>{t("Applies to (leave blank for all tasks)", "适用情境（留空表示所有任务）")}
+          <input value={draft.Context||""} maxLength={256} onChange={e=>edit({...draft,Context:e.target.value})}/>
+        </label>
+        {base && draft.Revision>0 && dirty && <details><summary>{t("Compare saved version","对比已保存版本")} v{base.Revision}</summary>
+          <strong>{base.Title}</strong><pre>{base.Body}</pre><small>{base.Context} · {types[base.Category]} · {base.Disabled?t("Disabled","已停用"):t("Active","使用中")}</small></details>}
         <label><input type="checkbox" checked={draft.Disabled} onChange={e => edit({...draft, Disabled: e.target.checked})} />
           {t("Disable and keep history", "停用并保留历史")}</label>
         {latest && <article>
@@ -148,6 +170,9 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
           onClick={() => void save(draft)}>{busy ? t("Saving…","保存中…") : t("Save", "保存")}</button>
       </fieldset>
     </> : <>
+      {!historyID&&<MemoryTools csrf={csrf} reload={()=>{choose([]);reload(n=>n+1);}}/>}
+      {chosen.length>0&&<div className="pm-row"><button onClick={()=>exportFile("personal-memory.json",{format:"wumode-personal-v1",entries:chosen})}>{t("Export selected","导出所选")} · {chosen.length}</button>
+        <button onClick={()=>choose([])}>{t("Clear","清空选择")}</button></div>}
       {historyID ? <div className="pm-row">
         <button onClick={back}>{t("Back", "返回")}</button>
         <strong>{t("Version history", "版本历史")}</strong>
@@ -168,10 +193,13 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
       {page?.Items.map(entry => <article key={entry.ID + entry.Revision}>
         <small>{types[entry.Category]} · v{entry.Revision} · {new Date(entry.SavedAt!).toLocaleString()}
           {entry.Disabled && t(" · Disabled"," · 已停用")}</small>
-        <h3>{entry.Title}</h3>
+        <h3>{!historyID&&<input type="checkbox" aria-label={t("Select ","选择 ")+entry.Title}
+          checked={chosen.some(x=>x.ID===entry.ID)} onChange={e=>choose(e.target.checked?[...chosen,entry]:chosen.filter(x=>x.ID!==entry.ID))}/>} {entry.Title}</h3>
+        <small>{[entry.Context,entry.Origin].filter(Boolean).join(" · ")}</small>
         <pre>{entry.Body}</pre>
         <div className="pm-row">
           {!historyID ? <>
+            <button disabled={busy} onClick={()=>void forget(entry)}>{t("Forget","忘记")}</button>
             <button onClick={() => begin(entry)}>{t("Edit", "编辑")}</button>
             <button onClick={() => { select(entry); history(entry.ID); move(0); }}>{t("History", "历史")}</button>
           </> : base && entry.Revision < base.Revision &&

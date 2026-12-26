@@ -241,6 +241,10 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+	if !s.memoryCurrent(ctx, index) {
+		memoryError(w, 503)
+		return
+	}
 	v, err := index.View(ctx, db.MemoryIdentity{Project: in.Project}, true)
 	if err != nil {
 		memoryError(w, 503)
@@ -250,7 +254,7 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		memoryError(w, 409)
 		return
 	}
-	out := memoryResult{"snapshot": v.Snapshot, "commit": v.Commit}
+	out := memoryResult{"snapshot": v.Snapshot, "commit": v.Commit, "local": s.localMemory != nil}
 	q := db.New(pool)
 	switch in.Action {
 	case "library":
@@ -261,11 +265,17 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 			return
 		}
 		if in.Document == "reference:wumode-collaboration" || in.Document == "reference:witchup-collaboration" {
-			if s.github == nil {
+			if s.github == nil && s.localMemory == nil {
 				memoryError(w, 503)
 				return
 			}
-			tip, e := s.github.MemoryTip(ctx, *s.memorySource)
+			var tip string
+			var e error
+			if s.localMemory != nil {
+				tip, e = s.localMemory.Head(ctx)
+			} else {
+				tip, e = s.github.MemoryTip(ctx, *s.memorySource)
+			}
 			if e != nil || tip != v.Commit {
 				memoryError(w, 409)
 				return

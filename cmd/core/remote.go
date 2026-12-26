@@ -99,7 +99,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		switch in.Kind {
 		case "activity_observe":
 			scope = authority.ExecutionReport
-		case "activity_snapshot":
+		case "activity_snapshot", "memory_read":
 			scope = authority.Read
 		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
@@ -176,6 +176,25 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
+	if action == "manage" && (in.Kind == "memory_work" || in.Kind == "memory_read") {
+		var cmd memoryCommand
+		if !decodeWork(in.Task, &cmd) || cmd.Project != uuid.Nil {
+			w.WriteHeader(400)
+			return
+		}
+		if cmd.Scope == "personal" {
+			cmd.Scope = ""
+		} else {
+			cmd.Project = in.Project
+		}
+		s.memoryWork(w, r, cmd, workCaller{actor: session.ActorID, session: sid, device: session.DeviceID, project: in.Project, mayWrite: scopes[authority.PlanWrite], readOnly: in.Kind == "memory_read", recheck: func(q *db.Queries) error {
+			if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
+				return err
+			}
+			return q.CheckMemorySession(ctx, workspace, session.DeviceID, in.Project, id.Grant)
+		}}, &out)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if action == "manage" && in.Kind == "automation" {
 		if !scopes[authority.Read] || !scopes[authority.PlanWrite] {

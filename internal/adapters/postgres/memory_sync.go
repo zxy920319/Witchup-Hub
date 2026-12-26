@@ -14,6 +14,9 @@ import (
 
 func (o Owners) MemoryIndex(repo int64, branch string) MemoryIndex {
 	id := uuid.NewSHA1(o.Workspace, []byte(fmt.Sprintf("github/%d/%s", repo, branch)))
+	if repo == 0 {
+		id = uuid.NewSHA1(o.Workspace, []byte("local/"+branch))
+	}
 	return MemoryIndex{o.Pool, o.Workspace, id}
 }
 

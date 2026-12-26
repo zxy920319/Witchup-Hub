@@ -1,0 +1,185 @@
+import { useRef, useState } from "react";
+import { t } from "./pwa-language";
+
+type Row = { ID: string; Revision: number; Title: string; Body: string; Context?: string;
+  Evidence?: string; Scope?: string; Space?: string; Commit?: string; Category?: string;
+  Disabled?: boolean; Origin?: string };
+type Event = {Time: string; ID: string; Revision?: number; Kind?: string; Outcome?: string;
+  Evidence?: string; Note?: string; Status?: string; RequestID?: string; Event?: string; Commit?: string};
+type Proposal = { Proposal: string; Entry: Row };
+type Settings = { Mode: string; Preferences: boolean; Revision: number };
+type Preview = { Preview: string; Changes: {Action: string; Entry: Row; Current?: Row}[] };
+type Input = Record<string, unknown>;
+type Props = { project?: string; csrf: string; reload: () => void };
+function show(row: Row) {
+  return <><strong>{row.Title}</strong> <small>{row.Category || row.Scope} · v{row.Revision}</small>
+    <pre>{row.Body}</pre><small>{[row.Context, row.Origin, row.Evidence, row.Commit].filter(Boolean).join(" · ")}</small></>;
+}
+export function exportFile(name: string, value: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], {type:"application/json"}));
+  const link = document.createElement("a");
+  link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export function MemoryTools({project, csrf, reload}: Props) {
+  const [tab, select] = useState("");
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [message, notify] = useState("");
+  const [options, settings] = useState<Settings>();
+  const [events, log] = useState<Event[]>([]);
+  const [edits, revise] = useState<Record<string, Row>>({});
+  const [proposals, pending] = useState<Proposal[]>([]);
+  const [changes, preview] = useState<Preview>();
+  const [selection, choose] = useState<number[]>([]);
+  const [source, input] = useState<Input>({});
+  const [entries, list] = useState<Row[]>([]);
+  const [draft, edit] = useState<Row>();
+  const [current, version] = useState<Row>();
+  const [query, search] = useState("");
+  const [offset, page] = useState(0);
+  const [more, next] = useState(false);
+  const key = useRef({json:"", id:""});
+  async function send<T>(cmd: Input, write=false): Promise<T> {
+    const json = JSON.stringify(cmd);
+    if (write && key.current.json!==json) key.current={json,id:crypto.randomUUID()};
+    const res = await fetch("/owner/personal-memory", {method:"POST", cache:"no-store",
+      headers:{"X-CSRF-Token":csrf,"Content-Type":"application/json"},
+      body: JSON.stringify({...cmd, Project:project, RequestID:write ? key.current.id : undefined})});
+    if(!res.ok) throw Error(String(res.status));
+    const data = await res.json();
+    if(write) {
+      key.current={json:"",id:""};
+      notify((data.Status || t("Saved","已保存"))+" · "+(data.Commit || ""));
+      reload();
+    }
+    return data;
+  }
+  async function run(fn:()=>Promise<void>) {
+    wait(true); fail(""); notify("");
+    try { await fn(); }
+    catch(e) {fail(e instanceof Error && e.message==="409"
+      ? t("Changed since preview. Reload before applying.","版本已变化，请重新读取后再操作。")
+      : t("Operation unconfirmed. Verify access and the library, then retry.","操作未确认，请核对登录、资料库状态后原样重试。"));}
+    finally {wait(false);}
+  }
+  async function open(action:string, pos=0, row?:Row) {
+    const cmd={Action:action, Offset:pos};
+    let hasMore=false;
+    if(action==="capabilities") settings((await send<{Settings:Settings}>(cmd)).Settings);
+    if(action==="activity"||action==="events"||action==="reviews"){
+      const data=await send<Event[]>(cmd); log(data);hasMore=data.length===25;
+    }
+    if(action==="pending"){
+      const data=await send<Proposal[]>(cmd);pending(data);hasMore=data.length===25;
+    }
+    if(action==="lessons"||action==="history"){
+      const data=await send<{Items:Row[];More:boolean}>({...cmd,Query:row?"":query,ID:row?.ID,Shared:true});
+      list(data.Items);hasMore=data.More;version(row);
+    }
+    if(action==="organize"){preview(await send<Preview>(cmd));input({});}
+    choose([]);select(action);edit(undefined);page(pos);next(hasMore);
+  }
+  async function read(file: File) {
+    if(file.size>1048576) throw Error();
+    const Data = await new Promise<string>((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(String(reader.result).split(",")[1]);
+      reader.onerror=reject;reader.readAsDataURL(file);
+    });
+    const data={Filename:file.name,Data};
+    const result=await send<Preview>({...data,Action:"preview"});
+    input(data);preview(result);choose([]);select("preview");next(false);page(0);
+  }
+  const buttons = [["capabilities",t("Settings","设置")],["pending",t("Candidates","待确认")],
+    ["activity",t("Activity","活动")],...(project?[["lessons",t("Lessons","经验")],["events",t("Evidence","引用与效果")],["reviews",t("Review coverage","漏检与复盘")]]:[["organize",t("Review duplicates","手动整理")]])];
+  return <section className="personal-memory pm-tools">
+    <fieldset disabled={busy}>
+      <div className="pm-row">
+        {buttons.map(([action,label])=><button key={action} aria-pressed={tab===action}
+          onClick={()=>void run(()=>open(tab===action?"":action))}>{label}</button>)}
+        {<label className="pm-picker">{t("Import","导入")}
+          <input type="file" accept={project?".json":".json,.md,.txt,.zip,.jsonl"} onChange={e=>{
+            const file=e.target.files?.[0];e.target.value="";if(file)void run(()=>read(file));
+          }}/></label>}
+      </div>
+      {error&&<p role="alert">{error}</p>}
+      {message&&<small role="status">{message}</small>}
+      {tab==="capabilities"&&options&&<>
+        <label>{t("Agent contributions","Agent 记忆写入")}
+          <select value={options.Mode} onChange={e=>settings({...options,Mode:e.target.value})}>
+            <option value="off">{t("Off","关闭")}</option><option value="candidate">{t("Suggest only","仅候选")}</option>
+            <option value="auto">{project?t("Save new lessons","自动保存新经验"):t("Save explicit preferences","自动保存明确要求记住的偏好")}</option>
+          </select></label>
+        {!project&&<label><input type="checkbox" checked={options.Preferences}
+          onChange={e=>settings({...options,Preferences:e.target.checked})}/>{t("Use applicable preferences and habits in authorized sessions","已授权会话可使用适用的偏好和习惯")}</label>}
+        <button onClick={()=>void run(async()=>settings(await send<Settings>({...options,Action:"settings"},true)))}>{t("Save settings","保存设置")}</button>
+      </>}
+      {tab==="pending"&&(proposals.length===0?<small>{t("No candidates","暂无候选")}</small>:proposals.map(({Entry,Proposal})=>
+        <article key={Proposal}>{show(Entry)}
+          {edits[Proposal]&&<>
+            <label>{t("Revised title","修订标题")}<input value={edits[Proposal].Title} onChange={e=>revise({...edits,[Proposal]:{...edits[Proposal],Title:e.target.value}})}/></label>
+            <label>{t("Revised content","修订内容")}<textarea rows={5} value={edits[Proposal].Body} onChange={e=>revise({...edits,[Proposal]:{...edits[Proposal],Body:e.target.value}})}/></label>
+          </>}
+          <button onClick={()=>revise({...edits,[Proposal]:Entry})}>{t("Edit before accepting","修改后采纳")}</button>
+          <div className="pm-row">{[["accept",t("Accept","采纳")],["reject",t("Reject","拒绝")],["hold",t("Later","暂缓")]].map(([Decision,name])=>
+            <button key={Decision} onClick={()=>void run(async()=>{
+              const edited=Decision==="accept"?edits[Proposal]:undefined;
+              if(edited&&(!edited.Title.trim()||!edited.Body.trim()))throw Error();
+              await send({Action:"decide",ID:Entry.ID,Revision:Entry.Revision,Decision,Proposal,Title:edited?.Title,Body:edited?.Body},true);
+              revise({});
+              await open("pending");
+            })}>{name}</button>)}</div></article>))}
+      {(tab==="activity"||tab==="events"||tab==="reviews")&&(events.length===0?<small>{t("No activity","暂无记录")}</small>:events.map((event,i)=>
+        <div key={i}><strong>{event.Kind||event.Status} {event.Outcome}</strong> · {new Date(event.Time).toLocaleString()}
+        <br/><small>{[event.ID,event.Revision&&"v"+event.Revision,event.Event,event.Evidence,event.Note,event.Commit,event.RequestID].filter(Boolean).join(" · ")}</small>
+        {event.RequestID&&<button onClick={()=>void run(async()=>{
+          const receipt=await send<{Status?:string;Revision?:number;Commit?:string}>({Action:"receipt",Receipt:event.RequestID});
+          notify([receipt.Status||t("Saved","已保存"),receipt.Revision&&"v"+receipt.Revision,receipt.Commit].filter(Boolean).join(" · "));
+        })}>{t("Check receipt","核对回执")}</button>}</div>))}
+      {(tab==="preview"||tab==="organize")&&changes&&<>
+        <strong>{tab==="preview"?t("Import preview","导入预览"):t("Disable exact duplicates","停用完全重复的副本")} · {changes.Changes.length}</strong>
+        {changes.Changes.map(({Entry,Current,Action},i)=><article key={i}>
+          <label><input type="checkbox" disabled={Action==="same"} checked={selection.includes(i)}
+            onChange={e=>choose(e.target.checked?[...selection,i]:selection.filter(x=>x!==i))}/>
+            {Action==="candidate"?t("Import as candidate","作为候选导入"):Action==="conflict"?t("Replace current version","替换当前版本"):Action==="same"?t("Unchanged","无变化"):Action==="add"?t("Add","新增"):t("Disable copy","停用副本")}</label>
+          <div>{show(Entry)}</div>{Current&&<details><summary>{t("Compare current","对比现有版本")}</summary>{show(Current)}</details>}
+        </article>)}
+        <div className="pm-row"><button disabled={!selection.length} onClick={()=>void run(async()=>{
+          if(selection.some(i=>changes.Changes[i].Action==="conflict")&&!confirm(t("Replace selected versions?","用导入内容替换所选版本？")))return;
+          await send({...source,Action:tab==="preview"?"import":"apply",Preview:changes.Preview,Selected:selection,Confirm:true},true);
+          preview(undefined);input({});select("");
+        })}>{t("Apply selected","应用所选")} · {selection.length}</button>
+        <button onClick={()=>{preview(undefined);input({});select("");}}>{t("Cancel","取消")}</button></div>
+      </>}
+      {(tab==="lessons"||tab==="history")&&<>
+        <div className="pm-row">{current?<button onClick={()=>void run(()=>open("lessons"))}>{t("Back to lessons","返回经验")}</button>:<>
+          <input type="search" value={query} placeholder={t("Search lessons","搜索经验")} onChange={e=>search(e.target.value)}/>
+          <button onClick={()=>void run(()=>open("lessons"))}>{t("Search","搜索")}</button>
+          <button onClick={()=>edit({ID:crypto.randomUUID(),Revision:0,Title:"",Body:"",Evidence:"",Scope:"project"})}>{t("New lesson","新增经验")}</button></>}</div>
+        {draft&&<>
+          {(["Title","Context","Body","Evidence"] as const).map((field,i)=><label key={field}>{[t("Title","标题"),t("Applies to","适用条件"),t("Steps and limits","步骤和限制"),t("Evidence","依据")][i]}
+            <textarea rows={field==="Body"?6:1} value={draft[field]||""} onChange={e=>edit({...draft,[field]:e.target.value})}/></label>)}
+          {!draft.Revision&&<label>{t("Audience","范围")}<select value={draft.Scope} onChange={e=>edit({...draft,Scope:e.target.value})}>
+            <option value="project">{t("This project","本项目")}</option><option value="global">{t("Global","全局")}</option><option value="space">Space</option></select></label>}
+          {draft.Scope==="space"&&<label>Space ID<input disabled={draft.Revision>0} value={draft.Space||""} onChange={e=>edit({...draft,Space:e.target.value})}/></label>}
+          <button disabled={!draft.Title||!draft.Body||!draft.Evidence} onClick={()=>void run(async()=>{
+            if(draft.Scope!=="project"&&!confirm(t("Share only generalized steps with no private context?","确认已去除项目私有信息并共享这些步骤？")))return;
+            await send({...draft,Action:"save",Category:"lesson",Shared:true,Confirm:true},true);
+            await open("lessons");
+          })}>{t("Save lesson","保存经验")}</button><button onClick={()=>edit(undefined)}>{t("Cancel","取消")}</button>
+        </>}
+        {!draft&&entries.map(row=><article key={row.ID+row.Revision}>{show(row)}
+          <div className="pm-row">
+            {!current&&<button onClick={()=>void run(()=>open("history",0,row))}>{t("History","历史")}</button>}
+            <button onClick={()=>edit({...row,Revision:current?.Revision||row.Revision})}>{current?t("Review restore","预览恢复"):t("Edit","编辑")}</button>
+            <button onClick={()=>exportFile("lesson-"+row.ID+".json",{format:"wumode-lessons-v1",entries:[row]})}>{t("Export","导出")}</button>
+          </div></article>)}
+      </>}
+      {(more||offset>0)&&<div className="pm-row">
+        {offset>0&&<button onClick={()=>void run(()=>open(tab,offset-25,current))}>{t("Previous","上一页")}</button>}
+        {more&&<button onClick={()=>void run(()=>open(tab,offset+25,current))}>{t("Next","下一页")}</button>}
+      </div>}
+    </fieldset>
+  </section>;
+}

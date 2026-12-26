@@ -324,6 +324,8 @@ func TestOwnerSessions(t *testing.T) {
 		}
 	})
 	testWorkspaceDrill(t, schema)
+	_, err = pool.Exec(ctx, "TRUNCATE memory_actions,memory_settings,memory_proposals,memory_erasure_roots; UPDATE personal_memory_versions SET context_hint='',origin=''")
+	must(err)
 	// Verify the new guard before older rollback checks so a newer
 	// constraint cannot mask a broken historical downgrade.
 	var count int
@@ -493,7 +495,7 @@ func TestOwnerSessions(t *testing.T) {
 			}
 			must(g.RevokeGrant(ctx, login(), gid))
 			// Clear browser-only entries in this disposable schema before downgrade.
-			_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions")
+			_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions,memory_actions,memory_settings,memory_proposals,memory_erasure_roots")
 			must(err)
 			// Clear browser-only Ideas before testing the guarded downgrade.
 			_, err = pool.Exec(ctx, "TRUNCATE agent_access_events,idea_artifacts,file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")

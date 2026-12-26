@@ -200,6 +200,11 @@ const liveFilter = deviceFilter + " AND c.project_id=$3"
 
 const liveConsent = consentJoins + liveFilter
 
+func (q *Queries) CheckMemorySession(ctx context.Context, w, d, p, grant uuid.UUID) error {
+	var id uuid.UUID
+	return q.db.QueryRow(ctx, "SELECT g.id"+liveConsent+" AND c.memory_hash IS NOT NULL AND g.id=$4 FOR SHARE", w, d, p, grant).Scan(&id)
+}
+
 func (g Grants) CheckMemory(ctx context.Context, d, p uuid.UUID, token string) error {
 	h := sha256.Sum256([]byte(token))
 	var id uuid.UUID
