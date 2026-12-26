@@ -144,8 +144,9 @@ export function WorkspacePanel({
     [note, change] = useState(""),
     [revision, compare] = useState(0),
     [dirty, mark] = useState(false);
+  const [recordEditing, setRecordEditing] = useState(false);
   const discard = () =>
-    (!dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+    (!recordEditing && !dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
   function closePanel() {
     ref.current?.close();
     if (window.history.state?.workspacePanel) window.history.back();
@@ -158,7 +159,7 @@ export function WorkspacePanel({
   };
   const [updates, background] = useState(0);
   // An unsaved document has no server copy to reconcile yet.
-  const paused = !!(busy || dirty || note || revision || !p?.row_version || (d && !d.row_version));
+  const paused = !!(busy || dirty || recordEditing || note || revision || !p?.row_version || (d && !d.row_version));
   useLive("projects", () => background(v => v + 1), paused);
   useEffect(() => {
     if (!updates || paused || !p) return;
@@ -241,14 +242,14 @@ export function WorkspacePanel({
     return () => window.removeEventListener("popstate", back);
   });
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !recordEditing) return;
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty]);
+  }, [dirty, recordEditing]);
   useEffect(() => {
     // Let the unsaved-changes guard detach before leaving this dialog.
     if (savedForAccess && !dirty) window.location.replace("/owner/#grant=" + savedForAccess);
@@ -372,6 +373,7 @@ export function WorkspacePanel({
           value={p?.id || ""}
           onChange={(e) => {
             if (discard()) void load(e.target.value);
+            else e.target.value = p?.id || "";
           }}
         >
           {!p?.row_version && (
@@ -949,6 +951,7 @@ export function WorkspacePanel({
                     </>
                   )}
                   <ProjectRecords
+                    onEditing={setRecordEditing}
                     key={p.id}
                     project={p.id}
                     csrf={csrf}
@@ -1040,6 +1043,7 @@ export function WorkspacePanel({
                 accept=".md,.txt"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = "";
                   if (!file) return;
                   if (file.size > 1048576) {
                     warn(t("Maximum 1 MiB", "最大 1 MiB"));
@@ -1047,7 +1051,13 @@ export function WorkspacePanel({
                   }
                   wait(true);
                   try {
-                    edit({ ...d, body: await file.text() });
+                    const body = await file.text();
+                    if (d.body && d.body !== body && !confirm(t(
+                      "Replace the current Markdown with ", "用以下文件替换当前 Markdown 正文？\n"
+                    ) + file.name)) return;
+                    edit({ ...d, body });
+                  } catch {
+                    warn(t("Import failed. Original text kept.", "导入失败，原正文已保留。"));
                   } finally {
                     wait(false);
                   }

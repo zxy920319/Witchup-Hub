@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useDraftGuard } from "./use-draft-guard";
 import { TaskFrom } from "./task-from";
 import { modern } from "./experience";
 import Markdown from "react-markdown";
@@ -123,7 +124,22 @@ export function IdeaDetail({
     [address, url] = useState("");
   const [count, reload] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
-  const [retry, pending] = useState<object>();
+  type Metadata = { title: string; tags: string; status: string; summary: string };
+  const [changes, change] = useState<Partial<Metadata>>({});
+  const original = {title:v?.title ?? "", tags:v?.tags.join(", ") ?? "", status:v?.status ?? "", summary:v?.summary ?? ""};
+  const meta = { ...original, ...changes };
+  const [retry, pending] = useState<{ task: object; manualLink: boolean; request: object }>();
+  const noteDirty = JSON.stringify(draft) !== JSON.stringify(empty);
+  const dirty = noteDirty || !!(caption || address || target || retry || fresh) ||
+    relation !== "related" || scope !== project ||
+    (Object.keys(changes) as (keyof Metadata)[]).some(k => meta[k] !== original[k]);
+  function canLeave() {
+    return !busy && (!dirty || confirm(retry
+      ? t("Save unconfirmed. Leave without the retry information?", "保存结果未知，确认放弃重试信息并离开？")
+      : t("Discard unsaved changes?", "放弃未保存的修改？")));
+  }
+  useDraftGuard(busy || dirty, canLeave);
+  function exit() { if (canLeave()) close(); }
   function read<T>(kind: string, extra: object = {}) {
     return ideasApi<T>(csrf, {
       kind,
@@ -159,10 +175,10 @@ export function IdeaDetail({
       active = false;
     };
   }, [id, count, scope]);
-  async function save(task: object, p = scope, again = false) {
-    if (!v || busy || fresh) return;
+  async function save(task: object, p = scope, again = false, manualLink = false) {
+    if (!v || busy || fresh || (retry && !again)) return;
     const request = again
-      ? retry
+      ? retry?.request
       : {
           kind: "idea_write",
           object_id: id,
@@ -178,7 +194,12 @@ export function IdeaDetail({
       const result = await ideasApi<Full>(csrf, request);
       set(result);
       pending(undefined);
-      if ("note" in task || again) edit(empty);
+      const saved = again && retry ? retry.task : task;
+      if ("note" in saved) edit(empty);
+      if ("title" in saved) change({});
+      if (again ? retry?.manualLink : manualLink) {
+        point(""); name(""); url(""); choose("related");
+      }
       reload((x) => x + 1);
       say(t("Saved", "已保存"));
     } catch (e) {
@@ -191,7 +212,7 @@ export function IdeaDetail({
           say(problem(err));
         }
       } else if (!["400", "403", "401", "404"].includes((e as Error).message))
-        pending(request);
+        pending(retry ?? {request, task, manualLink});
       else if ((e as Error).message === "400")
         say(t("Check fields and linked object.", "请检查字段与关联对象。"));
     } finally {
@@ -223,6 +244,7 @@ export function IdeaDetail({
   const disabled = busy || !!fresh || !!retry;
   const notes = v?.context || [];
   function start(n: Note, withdraw = false) {
+    if (disabled || (noteDirty && !confirm(t("Replace the current note?", "替换当前未保存的内容？")))) return;
     edit({
       section: n.section,
       kind: withdraw ? "withdraw" : n.kind,
@@ -239,13 +261,12 @@ export function IdeaDetail({
       ref={dialog}
       onCancel={(event) => {
         event.preventDefault();
-        const dirty = draft.text || draft.source || caption || address || retry;
-        if (!busy && (!dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？")))) close();
+        exit();
       }}
       aria-label={v?.title || "Idea"}
     >
       <header>
-        <button onClick={close}>{t("Close", "关闭")}</button>
+        <button disabled={busy} onClick={exit}>{t("Close", "关闭")}</button>
         <button onClick={() => share(true)}>{t("Copy", "复制")}</button>
         <button onClick={() => share(false)}>↓ Markdown</button>
       </header>
@@ -307,17 +328,7 @@ export function IdeaDetail({
           </nav>
           {tab === 0 && (
             <>
-              {sections.slice(0, 2).map((s, i) => (
-                <section key={s}>
-                  <h3>{names[i]}</h3>
-                  {notes
-                    .filter((n) => n.section === s)
-                    .map((n) => (
-                      <Safe key={n.version} text={n.text} />
-                    ))}
-                  {!notes.some((n) => n.section === s) && t("Unknown", "未知")}
-                </section>
-              ))}
+              <fieldset disabled={busy || !!retry} className="idea-edit-fields">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -419,20 +430,20 @@ export function IdeaDetail({
                 >
                   <label>
                     {t("Title", "标题")}
-                    <input name="title" defaultValue={v.title} required />
+                    <input name="title" value={meta.title} onChange={e => change({...changes, title:e.target.value})} required />
                   </label>
                   <label>
                     {t("Summary", "摘要")}
-                    <textarea name="summary" defaultValue={v.summary} />
+                    <textarea name="summary" value={meta.summary} onChange={e => change({...changes, summary:e.target.value})} />
                   </label>
                   <label>
                     {t("Tags", "标签")}
-                    <input name="tags" defaultValue={v.tags.join(", ")} />
+                    <input name="tags" value={meta.tags} onChange={e => change({...changes, tags:e.target.value})} />
                   </label>
                   <select
                     name="status"
                     aria-label="Status"
-                    defaultValue={v.status}
+                    value={meta.status} onChange={e => change({...changes, status:e.target.value})}
                   >
                     {states.map((x) => (
                       <option value={x} key={x}>
@@ -443,9 +454,11 @@ export function IdeaDetail({
                   <button disabled={disabled}>{t("Save", "保存")}</button>
                 </form>
               </details>
+              </fieldset>
               {sections.map((s, i) => (
                 <section key={s}>
                   <h3>{names[i]}</h3>
+                  {i < 2 && !notes.some(n => n.section === s) && t("Unknown", "未知")}
                   {notes
                     .filter((n) => n.section === s)
                     .map((n) => (
@@ -527,6 +540,7 @@ export function IdeaDetail({
               <select
                 aria-label={t("Reference project", "引用项目")}
                 value={scope}
+                disabled={disabled}
                 onChange={(e) => select(e.target.value)}
               >
                 <option value="">{t("Default project", "默认项目")}</option>
@@ -553,7 +567,7 @@ export function IdeaDetail({
                         projects.find((p) => p.ID === other)?.Name ||
                         other}
                       {["related", "part", "derived"].includes(l.kind) && (
-                        <button onClick={() => open(other)}>
+                        <button onClick={() => { if (canLeave()) open(other); }}>
                           {t("Open", "打开")}
                         </button>
                       )}
@@ -584,6 +598,7 @@ export function IdeaDetail({
                     </section>
                   );
                 })}
+              <fieldset className="idea-edit-fields" disabled={busy || !!retry}>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -597,13 +612,14 @@ export function IdeaDetail({
                       label: caption,
                       address,
                     },
-                  });
+                  }, scope, false, true);
                 }}
               >
                 <select
                   aria-label={t("Relation", "关系")}
                   value={relation}
                   onChange={(e) => {
+                    if(target && !confirm(t("Clear the current target?", "清除当前关联对象？"))) return;
                     choose(e.target.value);
                     point("");
                   }}
@@ -651,6 +667,7 @@ export function IdeaDetail({
                   {t("Link", "添加关联")}
                 </button>
               </form>
+              </fieldset>
             </>
           )}
         </>

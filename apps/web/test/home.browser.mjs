@@ -8,6 +8,7 @@ try {
   const page = await browser.newPage({
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
+    hasTouch: process.env.WUMODE_DRAFT_TEST === "mobile",
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(4000);
@@ -147,6 +148,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_DRAFT_TEST) {
+    const {checkDrafts} = await import("./drafts.browser.mjs");
+    await checkDrafts(page, projects, process.env.WUMODE_DRAFT_TEST === "mobile");
+    assert.deepEqual(errors, []);
+    await browser.close();
+    process.exit(0);
+  }
   if(process.env.WUMODE_COMPARE_TEST==="1"){
     const base="https://fixture.invalid/app/";
     const project=projects[0].ID;
