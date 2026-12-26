@@ -251,15 +251,16 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	if e.State == "todo" {
 		predicate = strings.Replace(predicate, "w.state IN ('todo','backlog')", "(w.state IN ('todo','backlog') OR (w.state='cancelled' AND EXISTS(SELECT FROM edits WHERE ticket_id=w.id AND ticket->>'board_state'='cancelled')))", 1)
 	}
+	var oldTags []string
 	var priorDue, state, previousTitle string
 	var structural bool
-	err := q.db.QueryRow(ctx, BoardView+`SELECT r.source_id IS NOT NULL, coalesce(c.task_type,'general'),coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),w.state,coalesce(c.title,r.record->>'title',''),(`+BoardEditable+`) FROM ticket_work w
+	err := q.db.QueryRow(ctx, BoardView+`SELECT r.source_id IS NOT NULL, coalesce(c.task_type,'general'),coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),w.state,coalesce(c.title,r.record->>'title',''),coalesce(nullif((SELECT ticket->'tags' FROM edits WHERE ticket_id=w.id)::text,'null')::jsonb,nullif((r.record->'tags')::text,'null')::jsonb,'[]'::jsonb),(`+BoardEditable+`) FROM ticket_work w
  JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
  AND NOT p.archived AND `+predicate+`
- FOR SHARE OF p FOR UPDATE OF w`, w, e.Project, e.ID, e.Version).Scan(&imported, &captureType, &priorDue, &state, &previousTitle, &structural)
+ FOR SHARE OF p FOR UPDATE OF w`, w, e.Project, e.ID, e.Version).Scan(&imported, &captureType, &priorDue, &state, &previousTitle, &oldTags, &structural)
 	if err != nil {
 		return Reply{}, nil, err
 	}
@@ -613,6 +614,14 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		record["previous_parent"], record["parent"] = previousParent, e.Parent
 		record["fields"] = []string{"board_parent"}
 	}
+	// Keep a separate monotone requirement version across tag and presentation edits.
+	for _, field := range changed {
+		switch field {
+		case "title", "description", "goal", "scope", "acceptance", "depends_on_ids", "spec_ids", "out_of_scope", "board_parent", "goal_source":
+			ticket["automation_requirement"], _ = json.Marshal(e.Version + 1)
+		}
+	}
+	base["ticket"], _ = json.Marshal(ticket)
 	base["edit_record"], _ = json.Marshal(record)
 	raw, err := json.Marshal(base)
 	if err == nil && len(raw) > snapshotBudget {
@@ -630,7 +639,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		return Reply{}, nil, err
 	}
 	_, err = q.db.Exec(ctx, "UPDATE ticket_work SET row_version=row_version+1,due_date=CASE WHEN $5::text IS NULL THEN due_date ELSE nullif($5::text,'')::date END,state=coalesce(nullif($4,''),state) WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, e.Project, e.ID, e.State, e.Due)
-	return Reply{Status: 204, ETag: id.String()}, nil, err
+	return Reply{Status: 204, ETag: id.String(), delta: labelDelta(e, oldTags)}, nil, err
 }
 
 func (q *Queries) CaptureBoardTask(ctx context.Context, w, actor uuid.UUID, e BoardEdit) error {

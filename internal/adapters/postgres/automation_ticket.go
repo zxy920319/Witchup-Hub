@@ -66,7 +66,7 @@ func (x *runner) label(step string) error {
 	if !e.Valid() {
 		return ErrInvalidCommand
 	}
-	effect, err := x.q.appendRunLabel(x.ctx, x.RunAccess, e)
+	effect, err := x.q.appendRunLabel(x.ctx, x.RunAccess, e, x.run.ID)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func (x *runner) label(step string) error {
 // Commit the ordinary board command receipt so existing board, edit history
 // and context readers see exactly the same edit. The automation event links
 // the receipt to the real initiator and run. Never give an agent Owner mode.
-func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardEdit) (uuid.UUID, error) {
+func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardEdit, parent uuid.UUID) (uuid.UUID, error) {
 	id := uuid.New()
 	cmd := Command{WorkspaceID: access.Workspace, ProjectID: e.Project, ActorID: access.Actor, SessionID: access.Session, Key: e.Request}
 	var reply Reply
@@ -118,5 +118,9 @@ func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardE
 	if reply.Body == nil {
 		reply.Body = []byte{}
 	}
-	return id, q.saveCommand(ctx, saveCommandParams{ID: id, WorkspaceID: access.Workspace, ProjectID: e.Project, ActorID: access.Actor, SessionID: session, Operation: cmd.Operation, RequestKey: e.Request, RequestHash: digest[:], StatusCode: reply.Status, Response: reply.Body, Etag: reply.ETag})
+	err = q.saveCommand(ctx, saveCommandParams{ID: id, WorkspaceID: access.Workspace, ProjectID: e.Project, ActorID: access.Actor, SessionID: session, Operation: cmd.Operation, RequestKey: e.Request, RequestHash: digest[:], StatusCode: reply.Status, Response: reply.Body, Etag: reply.ETag})
+	if err == nil && reply.delta != nil {
+		err = q.matchLabels(ctx, cmd, id, *reply.delta, parent)
+	}
+	return id, err
 }

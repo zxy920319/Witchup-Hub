@@ -223,3 +223,28 @@ for separate CLI processes with a temporary profile and isolated Core
 invocation process. After building the PWA, WUMODE_TEST_CALLER_BROWSER=1
 also runs the Edge journey. Use WUMODE_TEST_CALLER_INPUT=1 only in the
 interactive compiled test binary, supplying a synthetic analysis via stdin.
+
+## Label events (migration 90)
+
+The optional project mapping on_label adds an event entry beside invoke.
+on_create defaults to false. Only a new exact tag matches. The event uses
+the project or default label, never invoke_label or a caller override.
+Selecting a revision activates its entries. Owner disable with id, version
+and request_id clears active without cancelling existing runs. No backfill.
+
+Board edits and automation effects compare tags under the ticket lock.
+The same transaction persists a unique decision per receipt, ticket and
+definition, the pinned run and its durable waiting_grant point. A match is
+not permission to process data. Owner kind matches with project_id,
+request.ticket_id and offset returns 50 decisions with receipt, origin,
+actor, root, parent run, path and reason. Cycles, depth 8, fanout 16 and
+60 starts per minute per project and rule are enforced before dispatch.
+
+Set exclusive_group to the same step-style identifier on mutually exclusive
+flows. The unique slot covers project, ticket, group and requirement revision.
+Changes to title, goal, description, scope, acceptance, parent, dependencies
+or spec bindings advance it. Tags and presentation edits do not. Active and
+successful runs occupy the slot. Competing calls return 409
+requirement_already_started. A losing event keeps its decision. To roll back,
+disable entries and drain runs before reverting code and migration 90.
+Preserve the database backup for event history.

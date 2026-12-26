@@ -141,6 +141,11 @@ func (q *Queries) Definition(ctx context.Context, w, actor uuid.UUID, in Definit
 		out.Draft = &draft
 		return out, nil
 	}
+	if in.Kind == "disable" {
+		err = q.db.QueryRow(ctx, "UPDATE automation_definitions SET active=NULL,version=version+1 WHERE workspace_id=$1 AND id=$2 AND version=$3 RETURNING version", w, in.ID, in.Version).Scan(&out.Version)
+		out.Active = nil
+		return out, err
+	}
 	var snapshot a.Snapshot
 	out.Revision = in.Revision
 	if in.Revision != uuid.Nil {
@@ -162,7 +167,20 @@ func (q *Queries) Definition(ctx context.Context, w, actor uuid.UUID, in Definit
 		if err != nil {
 			return out, InvalidDefinition(err.Error())
 		}
-		for _, label := range append([]string{param.Label}, mapping.Choices...) {
+		event := mapping.Label
+		if event == "" {
+			event = snapshot.DefaultLabel
+		}
+		if mapping.OnLabel == "" {
+			event = ""
+		} else if event == "" {
+			for _, step := range snapshot.Steps {
+				if step.Kind == "label" {
+					return out, InvalidDefinition("missing event label mapping")
+				}
+			}
+		}
+		for _, label := range append([]string{param.Label, mapping.OnLabel, event}, mapping.Choices...) {
 			if err = q.AutomationLabel(ctx, w, p, label); err != nil {
 				return out, err
 			}
