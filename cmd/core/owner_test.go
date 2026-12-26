@@ -206,6 +206,30 @@ func TestOwnerSessions(t *testing.T) {
 		return data
 	}
 	first, second := list(a), list(b)
+	t.Run("personal memory without projects", func(t *testing.T) {
+		const path = "personal-memory"
+		const body = `{"Action":"list"}`
+		call(path, nil, body, "", "", 401)
+		call(path, a, body, "wrong", "", 403)
+		call(path, a, body, first.CSRF, "Bearer fixture", 401)
+		call(path, a, `{"Action":"list","Project":"fake"}`, first.CSRF, "", 400)
+		testPersonalMemory(t, func(other bool, in personalRequest, status int) string {
+			data, err := json.Marshal(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, csrf := a, first.CSRF
+			if other {
+				c, csrf = b, second.CSRF
+			}
+			out := call(path, c, string(data), csrf, "", status)
+			if out.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("cacheable personal memory")
+			}
+			return out.Body.String()
+		})
+		testPersonalRace(t, store)
+	})
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
 	t.Run("Waza", func(t *testing.T) {
@@ -293,6 +317,17 @@ func TestOwnerSessions(t *testing.T) {
 		}
 	})
 	testWorkspaceDrill(t, schema)
+	// Verify the new guard before older rollback checks so a newer
+	// constraint cannot mask a broken historical downgrade.
+	var count int
+	must(pool.QueryRow(ctx, "SELECT count(*) FROM personal_memory_versions").Scan(&count))
+	if count > 0 {
+		if _, err := provider.DownTo(ctx, 84); err == nil || !strings.Contains(err.Error(), "preserve_personal_memories") {
+			t.Fatalf("expected personal memory downgrade guard, got %v", err)
+		}
+		_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions")
+		must(err)
+	}
 	// Release reservations only in this disposable downgrade fixture.
 	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
 	must(err)
@@ -450,6 +485,9 @@ func TestOwnerSessions(t *testing.T) {
 				t.Fatal("browser verification failed", err)
 			}
 			must(g.RevokeGrant(ctx, login(), gid))
+			// Clear browser-only entries in this disposable schema before downgrade.
+			_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions")
+			must(err)
 			// Clear browser-only Ideas before testing the guarded downgrade.
 			_, err = pool.Exec(ctx, "TRUNCATE agent_access_events,idea_artifacts,file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
 			must(err)

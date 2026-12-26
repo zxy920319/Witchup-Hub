@@ -310,6 +310,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.login(w, r)
 		return
+	case "POST /owner/personal-memory":
 	case "POST /owner/assistant", "POST /owner/consent", "POST /owner/desktop/pair", "POST /owner/desktop/revoke":
 	case "POST /owner/agent-access", "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
@@ -401,6 +402,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/owner/desktop/") {
 		s.desktopAPI(w, r, uuid.MustParse(event.SessionID))
+		return
+	}
+	if r.URL.Path == "/owner/personal-memory" {
+		s.personalMemory(w, r)
 		return
 	}
 	if r.URL.Path == "/owner/assistant" {
