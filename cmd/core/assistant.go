@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
 	"net/http"
 	"strings"
 )
@@ -18,6 +20,8 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	AutomationVersion                                   int                  `json:"automationVersion,omitempty"`
+	Automation                                          json.RawMessage      `json:"automation,omitempty"`
 	DevelopmentAgents                                   []string             `json:"developmentAgents,omitempty"`
 	SummaryRead                                         *bool                `json:"summaryRead,omitempty"`
 	SummaryVersion                                      int64                `json:"summaryVersion,omitempty"`
@@ -150,6 +154,21 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 			w.WriteHeader(403)
 			return
 		}
+		if op == "automation" {
+			var req a.Request
+			if in.AutomationVersion != a.Protocol || len(in.Automation) > 64<<10 || a.Strict(in.Automation, &req) != nil {
+				w.WriteHeader(400)
+				return
+			}
+			reply, e := db.New(tx).DeviceStep(ctx, db.DeviceCall{Workspace: ws, Project: p, Device: d, Instance: in.InstanceID, Lease: in.LeaseID, Generation: in.Generation, Key: in.RequestID, Action: req.Action, Request: req})
+			if e != nil {
+				automationFailure(w, e)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			respond(reply)
+			return
+		}
 		if op == "project-summary" {
 			s.projectSummary(w, r, tx, in, owner, op, respond)
 			return
@@ -248,7 +267,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 				w.WriteHeader(503)
 				return
 			}
-			out = map[string]any{"generation": gen, "pending": pending, "developmentVersion": 2}
+			out = map[string]any{"generation": gen, "pending": pending, "developmentVersion": 2, "automationVersion": a.Protocol}
 		case "register", "renew", "unregister":
 			if in.Generation != gen || (op == "register" && active && !matches) {
 				w.WriteHeader(409)
@@ -264,14 +283,19 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 				agents = []string{}
 			}
 			validProvider := (in.Provider == "local" && in.Model != codexReviewModel && !customModel(in.Model)) || (in.Provider == "codex" && (!in.Ready || in.Model == codexReviewModel)) || (in.Provider == "api" && (!in.Ready || customModel(in.Model)))
-			if op != "unregister" && (!validProvider || !ok || len(in.Model) > 160 || (in.Ready && (strings.TrimSpace(in.Model) == "" || len(in.Capabilities) != 1 || in.Capabilities[0] != "ticket.review"))) {
+			automated := in.Ready && in.Provider == "local" && a.Supports(in.AutomationVersion, in.Capabilities) && len(in.Capabilities) == 2 && in.Capabilities[0] == "ticket.review"
+			if op != "unregister" && (!validProvider || !ok || len(in.Model) > 160 || (in.Ready && (strings.TrimSpace(in.Model) == "" || (!automated && len(in.Capabilities) != 1) || in.Capabilities[0] != "ticket.review"))) {
 				w.WriteHeader(400)
 				return
 			}
 			if !in.Ready || op == "unregister" {
 				in.Model = ""
 			}
-			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10,computer=left($11::text,64),can_deliver=$12,development_agents=$13 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", len(agents) > 0, in.Computer, in.Delivery && len(agents) > 0, agents)
+			provider := ""
+			if automated && op != "unregister" {
+				provider = "local"
+			}
+			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET automation_provider=$14,generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10,computer=left($11::text,64),can_deliver=$12,development_agents=$13 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", len(agents) > 0, in.Computer, in.Delivery && len(agents) > 0, agents, provider)
 			if e != nil || tag.RowsAffected() != 1 {
 				w.WriteHeader(409)
 				return

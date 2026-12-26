@@ -19,15 +19,19 @@ type Request struct {
 }
 
 type Progress struct {
-	Status     string      `json:"status"`
-	Cursor     int64       `json:"cursor"`
-	Position   int         `json:"position"`
-	Generation int64       `json:"generation"`
-	Attempt    int         `json:"attempt"`
-	Parameters Parameters  `json:"parameters"`
-	Input      int64       `json:"input_revision"`
-	Snapshot   uuid.UUID   `json:"snapshot_id"`
-	Assignment *Assignment `json:"assignment,omitempty"`
+	Grant       int64       `json:"grant_version,omitempty"`
+	Device      uuid.UUID   `json:"device_id,omitempty"`
+	DeviceLease uuid.UUID   `json:"device_lease,omitempty"`
+	Wait        string      `json:"wait_reason,omitempty"`
+	Status      string      `json:"status"`
+	Cursor      int64       `json:"cursor"`
+	Position    int         `json:"position"`
+	Generation  int64       `json:"generation"`
+	Attempt     int         `json:"attempt"`
+	Parameters  Parameters  `json:"parameters"`
+	Input       int64       `json:"input_revision"`
+	Snapshot    uuid.UUID   `json:"snapshot_id"`
+	Assignment  *Assignment `json:"assignment,omitempty"`
 }
 
 type Run struct {

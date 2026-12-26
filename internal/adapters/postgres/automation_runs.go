@@ -19,11 +19,13 @@ import (
 type RunAccess struct {
 	Workspace, Project, Actor uuid.UUID
 	Session                   *uuid.UUID
+	Device, DeviceLease       uuid.UUID
 	Lease                     time.Duration
 	Check                     func(context.Context, *Queries, a.Run, string) error
 }
 
 type runner struct {
+	queueNext bool
 	RunAccess
 	q    *Queries
 	ctx  context.Context
@@ -176,10 +178,10 @@ func (x *runner) change(in a.Request) error {
 		return a.Stale
 	}
 	if in.Action == "submit" {
-		if p.Status != "waiting_ai" || p.Assignment == nil || in.Submission == nil || x.Session == nil {
+		if p.Status != "waiting_ai" || p.Assignment == nil || in.Submission == nil || (x.Session == nil && x.Device == uuid.Nil) {
 			return a.Stale
 		}
-		who := a.Executor{Kind: "caller", ID: *x.Session}
+		who := x.executor()
 		if code := p.Assignment.Check(time.Now(), who, *in.Submission); code != "" {
 			return a.Fault(code)
 		}
@@ -267,15 +269,28 @@ func (x *runner) advance() error {
 				return err
 			}
 		case "analyze":
-			if x.Session == nil {
+			if x.queueNext {
+				p.Status = "waiting_device"
+				p.Generation++
+				p.Wait = "next_step"
+				return x.event(s.ID, "queued", nil, p.Generation)
+			}
+			if x.Session == nil && x.Device == uuid.Nil {
 				return a.Denied
+			}
+			if x.Device != uuid.Nil && p.Attempt >= 8 {
+				p.Status = "paused"
+				p.Wait = "attempt_limit"
+				return x.event(s.ID, "attempt_limit", nil, p.Attempt)
 			}
 			if _, err := x.input(false); err != nil {
 				return err
 			}
 			p.Attempt++
-			p.Assignment = &a.Assignment{Step: a.Step{Run: x.run.ID, ID: s.ID, Attempt: p.Attempt, Lease: uuid.New(), Generation: p.Generation, Input: p.Input}, Holder: a.Executor{Kind: "caller", ID: *x.Session}, Expires: time.Now().UTC().Add(x.Lease)}
+			p.Assignment = &a.Assignment{Step: a.Step{Run: x.run.ID, ID: s.ID, Attempt: p.Attempt, Lease: uuid.New(), Generation: p.Generation, Input: p.Input}, Holder: x.executor(), Expires: time.Now().UTC().Add(x.Lease)}
 			p.Status = "waiting_ai"
+			p.DeviceLease = x.DeviceLease
+			p.Wait = ""
 			return x.event(s.ID, "assigned", nil, p.Assignment)
 		case "label":
 			// Only ready=true can advance past an analysis in protocol v1.
@@ -309,6 +324,25 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 			return err
 		}
 		view.Run = x.run
+		if view.Progress.Grant != 0 && (view.Progress.Status == "waiting_device" || view.Progress.Status == "waiting_ai") {
+			var reason string
+			err := tx.QueryRow(ctx, `SELECT CASE
+ WHEN NOT g.enabled OR g.until_at<=clock_timestamp() OR g.version<>$5 THEN 'renew_grant'
+ WHEN d.revoked_at IS NOT NULL OR d.expires_at IS NULL OR d.expires_at<=clock_timestamp() THEN 'device_offline'
+ WHEN d.automation_provider<>'local' OR d.model<>g.policy->>'model' THEN 'device_incompatible'
+ WHEN $6::uuid<>'00000000-0000-0000-0000-000000000000' AND d.lease_id<>$6 THEN 'device_restarted'
+ ELSE '' END FROM automation_grants g JOIN assistant_devices d USING(workspace_id,project_id,device_id)
+ WHERE g.workspace_id=$1 AND g.project_id=$2 AND g.definition_id=$3 AND g.revision_id=$4`, access.Workspace, access.Project, x.run.Definition, x.run.Revision, view.Progress.Grant, view.Progress.DeviceLease).Scan(&reason)
+			if err != nil {
+				return err
+			}
+			if reason == "" && view.Progress.Assignment != nil && !time.Now().Before(view.Progress.Assignment.Expires) {
+				reason = "step_expired"
+			}
+			if reason != "" {
+				view.Progress.Wait = reason
+			}
+		}
 		rows, err := tx.Query(ctx, `SELECT seq,step_id,event,actor_id,effect_id,detail,recorded_at FROM automation_events
  WHERE workspace_id=$1 AND project_id=$2 AND run_id=$3 AND seq>$4 ORDER BY seq LIMIT 200`, access.Workspace, access.Project, id, after)
 		if err != nil {

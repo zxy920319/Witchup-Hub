@@ -109,6 +109,9 @@ func (q *Queries) matchLabels(ctx context.Context, cmd Command, receipt uuid.UUI
 				if err = x.event("", "label_trigger", nil, map[string]any{"receipt_id": receipt, "root_id": root, "parent_run": parent, "label": mapping.OnLabel, "initial": d.initial, "origin": origin, "version": d.version}); err != nil {
 					return err
 				}
+				if err = x.route(); err != nil {
+					return err
+				}
 				if err = x.saveProgress(); err != nil {
 					return err
 				}
