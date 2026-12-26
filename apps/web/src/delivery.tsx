@@ -275,6 +275,19 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     save,
     error,
     badge,
+    overview: (c: Card) => {
+      const p = plan(c);
+      const units = Object.entries(p?.Units || {});
+      const unit = units.find(([, u]) => outstanding(u));
+      if (!p || p.Abandoned || !unit) return { title: badge(c), context: "" };
+      const [product, u] = unit;
+      const title = [product, u.Target.Environment, stage(u)].filter(Boolean).join(" · ");
+      const context = [
+        label(p.Git),
+        ...units.filter(([k]) => k !== product).map(([k, value]) => k + " · " + stage(value)),
+      ].filter(Boolean).join(" / ");
+      return { title, context };
+    },
     reason: (c: Card) =>
       lines(plan(c))
         .map((x) => x.text)

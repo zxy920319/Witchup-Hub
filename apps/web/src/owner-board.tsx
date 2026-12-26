@@ -22,6 +22,7 @@ import {useReviews} from "./reviews";
 import { HubIcon } from "./hub-icon";
 import "./owner-board.css";
 import "./project-surface.css";
+import { TaskLayout, ActivityLog } from "./task-layout";
 import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FileText, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
 import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
@@ -1293,7 +1294,7 @@ export function OwnerBoard({
           </span>
           {name(c)}
         </span>
-        <span
+        {(!modern || list || editing) && <span
           className={
             "badge card-state " + (!stages.some(state=>state===c.State) ? "exception " : "") +
             (c.State === "blocked"
@@ -1305,11 +1306,11 @@ export function OwnerBoard({
         >
           {modern && list && c.State==="done" && <CircleCheck size={16} aria-hidden />}
           <span className={modern && list && stages.some(state=>state===c.State) ? "board-sr" : undefined}>{labels[c.State] || c.State}</span>
-        </span>
+        </span>}
         {blockedParents.has(c.ID) && (
           <span className="badge blocked">{t("Blocked subtask", "子任务受阻")}</span>
         )}
-        {delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
+        {(!modern || list || editing) && delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
         {c.Tags?.map((tag) => (
           <span key={tag} className="badge" title={props.data.Labels.find(x=>x.Name===tag)?.Description}
             style={{borderLeft:"5px solid "+(props.data.Labels.find(x=>x.Name===tag)?.Color||"#64748b")}}>
@@ -2464,7 +2465,7 @@ export function OwnerBoard({
       </dialog>
       <Modal
         dialog={detail}
-        className={editing ? "detail" : "detail task-modal"}
+        className={editing ? "detail" : modern ? "detail task-modal task-reader" : "detail task-modal"}
         labelledBy="board-detail-title"
         heading={
           <div className="task-path">
@@ -2485,13 +2486,16 @@ export function OwnerBoard({
                 <HubIcon name="Pencil" /><span>{t("Edit task", "编辑任务")}</span>
               </button>
             )}
-            <button type="button" className="modal-icon activity-toggle"
+            {modern ? (
+              <button type="button" className="reader-review" disabled={!reviews.active}
+                onClick={()=>reviews.start(current)}>{t("Retrospective", "复盘")}</button>
+            ) : <button type="button" className="modal-icon activity-toggle"
               aria-expanded={activityOpen} aria-controls="task-activity"
               aria-label={t("Activity & execution", "活动与执行")}
               title={activityOpen ? t("Hide activity", "收起活动栏") : t("Show activity", "展开活动栏")}
               onClick={() => setActivityOpen(value => !value)}>
               <HubIcon name="PanelRight" />
-            </button>
+            </button>}
           </div>
         )}
         onDismiss={dismissDetail}
@@ -2505,22 +2509,34 @@ export function OwnerBoard({
         }}
       >
         {current && (
-          <div className={editing ? "task-form" : "task-layout"} data-activity={activityOpen}>
-          <div className="task-main">
+          <TaskLayout
+            key={project + current.ID}
+            card={current}
+            projectName={projectName || ""}
+            editing={editing}
+            activityOpen={activityOpen}
+            offline={offline}
+            failed={failed}
+            record={record?.ID === current.ID ? record : null}
+            attention={otherReason(current)}
+            shipment={delivery.overview(current)}
+            deliveryError={delivery.error}
+            parents={<>
             {!editing &&
               chain.map((c) => (
                 <button key={c.ID} onClick={() => show(c)}>
                   <HubIcon name="ArrowUp" /> {c.Key} · {c.Title}
                 </button>
               ))}
-            <h1 id="board-detail-title">
-              {draft ? t("New task", "新建任务") : current.Title}
-            </h1>
+            </>}
+            properties={<>
             {!draft && <div className="task-properties">
               {meta(current, false)}
-              {!editing && <button type="button" disabled={!reviews.active} onClick={()=>reviews.start(current)}>{t("Retrospective","复盘")}</button>}
+              {!modern && !editing && <button type="button" disabled={!reviews.active} onClick={()=>reviews.start(current)}>{t("Retrospective","复盘")}</button>}
               {current.Due && <time dateTime={current.Due}><HubIcon name="CalendarDays" /> {dueLabel(current)}</time>}
             </div>}
+            </>}
+            childrenLink={<>
             {!editing && directChildren.length > 0 && (
               <button type="button" className="subboard-link" onClick={() => openSubboard(current)}>
                 <HubIcon name="Columns3" />
@@ -2532,6 +2548,8 @@ export function OwnerBoard({
                 <HubIcon name="ChevronRight" />
               </button>
             )}
+            </>}
+            editor={<>
             {editing ? (
               draft || loaded || record?.ID === current.ID ? (
               <EditTicket
@@ -2588,20 +2606,31 @@ export function OwnerBoard({
               ) : (
                 <p role="status">{t("Loading task…", "正在加载任务…")}</p>
               )
-            ) : (
-              <>
+            ) : null}
+            </>}
+            notice={<>
                 {laterEdit && <p role="status">{laterEdit}</p>}
+            </>}
+            fields={<>
                 {!offline&&<CardFields key={current.ID} model={props} id={current.ID}/>}
+            </>}
+            goal={<>
                 <GoalReference card={current} cards={cards} />
                 {current.Goal && <section className="task-description">
                   <h2>{t("Goal", "目标")}</h2>
                   <p>{current.Goal}</p>
                 </section>}
+            </>}
+            description={<>
                 {current.Description && <section className="task-description">
                   <h2><HubIcon name="AlignLeft" />{t("Description", "说明")}</h2>
                   <p>{current.Description}</p>
                 </section>}
-                {!offline&&<TaskMemory key={"memory-"+project+current.ID} project={project} csrf={csrf} task={current}/>}
+            </>}
+            memory={<>
+                {!offline&&<TaskMemory standalone={modern} key={"memory-"+project+current.ID} project={project} csrf={csrf} task={current}/>}
+            </>}
+            review={<>
                 {current.CanStop && !current.Archived && !offline && ready && record?.ID===current.ID && (
                   <CloseAsIs key={"stop"+current.ID} ticket={record} csrf={csrf} project={project}
                     closed={next=>{
@@ -2619,6 +2648,8 @@ export function OwnerBoard({
                     csrf={csrf}
                   />
                 )}
+            </>}
+            criteria={<>
                 {!!current.Criteria?.length && (
                   <section className="detail-review">
                     <h2><HubIcon name="ListChecks" />{t("Acceptance criteria", "验收标准")}</h2>
@@ -2651,8 +2682,12 @@ export function OwnerBoard({
                 ) : (
                   !!current.Criteria?.length && <p className="task-hint">{t("No criterion evidence on file", "暂无逐项验收记录")}</p>
                 )}
+            </>}
+            files={<>
                 {!draft && !offline && <Artifacts project={project} csrf={csrf} ticket={current.ID} />}
                 {!draft && !offline && <FileLibrary key={"files-"+project+current.ID} csrf={csrf} project={project} target={current.ID} changed={()=>reload(n=>n+1)} />}
+            </>}
+            background={<>
                 {record?.ID === current.ID && (record.Background || ideaOffset > 0) && (
                   <details className="detail-review" open>
                     <summary>{t("Idea background", "想法背景")} · {record.Background?.items.length || 0}{record.Background?.next_offset ? "+" : ""}</summary>
@@ -2667,7 +2702,8 @@ export function OwnerBoard({
                     {record.Background?.next_offset && <button type="button" onClick={()=>setIdeaPage({ticket:record.ID,offset:record.Background?.next_offset || 0})}>{t("More ideas","更多想法")}</button>}
                   </details>
                 )}
-                <div className="task-actions">
+            </>}
+            move={<>
                   {!draft && !editing && (
                     <button
                       disabled={!movable}
@@ -2676,6 +2712,16 @@ export function OwnerBoard({
                       <HubIcon name="Move" />{t("Move / reorder", "移动或排序")}
                     </button>
                   )}
+            </>}
+            sibling={<>
+                  <button
+                    disabled={!ready || !!title}
+                    onClick={() => create(current.Parent)}
+                  >
+                    <HubIcon name="GitBranch" />{t("Add sibling", "添加同级任务")}
+                  </button>
+            </>}
+            actions={<>
                   {!current.Archived &&
                     (!current.Assignee || current.Historical) &&
                     ["todo", "backlog", "in_progress"].includes(
@@ -2688,19 +2734,14 @@ export function OwnerBoard({
                         <HubIcon name="Plus" />{t("Add subtask", "添加子任务")}
                       </button>
                     )}
-                  <button
-                    disabled={!ready || !!title}
-                    onClick={() => create(current.Parent)}
-                  >
-                    <HubIcon name="GitBranch" />{t("Add sibling", "添加同级任务")}
-                  </button>
                   <a href={"/owner/#" + project + "/" + current.ID}>
                     <HubIcon name="FileCheck2" />{t("Evidence", "证据链")}
                   </a>
-                </div>
-              </>
-            )}
+            </>}
+            delivery={<>
             <DeliveryDetail d={delivery} c={current} cards={cards} updated={() => { detail.current?.close(); reload(v => v + 1); }} />
+            </>}
+            warnings={<>
             {current.Attention && !reason(current) && (
               <p>
                 {t("Imported notice", "迁移时的提示")} ·{" "}
@@ -2713,6 +2754,8 @@ export function OwnerBoard({
                 <p>{current.Reason}</p>
               </section>
             )}
+            </>}
+            references={<>
             {!draft && current.Type === "code" && (
               <p>
                 {t("Code", "代码")} · {current.WorkBranch || "…"} →{" "}
@@ -2767,6 +2810,8 @@ export function OwnerBoard({
                 {labels[byID.get(id)?.State || ""]}
               </button>
             ))}
+            </>}
+            contributions={<>
             {!draft && (
               <TicketContributions
                 key={"contributions-" + current.ID}
@@ -2774,6 +2819,8 @@ export function OwnerBoard({
                 project={project}
               />
             )}
+            </>}
+            outcomes={<>
             {record?.ID === current.ID && record.Scope?.closed && (
               <section className="detail-review">
                 <h2>{t("Closed as-is", "按现状关闭")}</h2>
@@ -2804,21 +2851,22 @@ export function OwnerBoard({
                 <code>{current.Commit}</code>
               </section>
             )}
-          </div>
+            </>}
+            activity={<>
           {!editing && <aside id="task-activity" className="task-activity">
             <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
             {!offline && !draft && !failed && <AutomationRuns key={project+current.ID} csrf={csrf} project={project} ticket={current.ID}/>}
             {!offline && !failed && record?.ID === current.ID && !current.Progress && !record.Activity?.length && (
               <p className="activity-empty">{t("No activity yet", "暂无活动记录")}</p>
             )}
-            {current.Progress && (
+            {!modern && current.Progress && (
               <>
                 <h2>{t("Progress", "执行进度")}</h2>
                 <p>{current.Progress}</p>
               </>
             )}
             {record?.ID === current.ID && !!record.Sessions?.length && (
-              <details className="detail-review">
+              <details className="detail-review session-list">
                 <summary>{t("Linked sessions", "关联会话")} · {record.Sessions.length}</summary>
                 {record.Sessions.map(session => (
                   <TicketSession key={session.ID} session={session} card={record} project={project} csrf={csrf} />
@@ -2826,18 +2874,14 @@ export function OwnerBoard({
               </details>
             )}
             {record?.ID === current.ID && !!record.Activity?.length && (
-              <details className="detail-review" open>
-                <summary>{t("Activity & agent updates", "活动与 Agent 进度")} · {record.Activity.length}</summary>
-                <ol className="activity-log">
-                  {record.Activity.map((line, i) => <li key={i}>{line}</li>)}
-                </ol>
-              </details>
+              <ActivityLog lines={record.Activity} />
             )}
             {!current.Archived && (
               <AssistantReview key={"assistant-"+project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
             )}
           </aside>}
-          </div>
+            </>}
+          />
         )}
       </Modal>
     </div>
