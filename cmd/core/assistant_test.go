@@ -94,6 +94,49 @@ func TestAssistant(t *testing.T) {
 	call("owner:pair", 200)
 	input = assistantInput{ProjectID: p, DeviceID: d, InstanceID: uuid.New(), RequestID: uuid.New(), Provider: "local", Version: 1}
 	call("reconcile", 200)
+	{
+		old := input
+		call("project-summary", 403)
+		yes, no := true, false
+		input.SummaryRead = &yes
+		call("owner:summaryAccess", 200)
+		call("owner:summaryAccess", 409)
+		var summary struct {
+			Project    uuid.UUID `json:"project_id"`
+			Repository any
+			Policy     *collaborationPolicy
+		}
+		must(json.Unmarshal([]byte(call("project-summary", 200)), &summary))
+		if summary.Project != p || summary.Repository != nil || summary.Policy != nil {
+			t.Fatal(summary)
+		}
+		input.Policy = &collaborationPolicy{Ticket: "recommended", Delivery: "pull_request"}
+		input.RequestID = uuid.New()
+		call("owner:savePolicy", 200)
+		call("owner:savePolicy", 200)
+		input.RequestID = uuid.New()
+		call("owner:savePolicy", 409)
+		must(json.Unmarshal([]byte(call("project-summary", 200)), &summary))
+		if summary.Policy == nil || summary.Policy.Revision != 1 || summary.Policy.Ticket != "recommended" {
+			t.Fatal(summary.Policy)
+		}
+		_, err = pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,42,'team/demo','main','merge')", ws, p, uuid.New())
+		must(err)
+		raw := call("project-summary", 200)
+		if !strings.Contains(raw, "team/demo") || strings.Contains(raw, "canonical_url") || strings.Contains(raw, "fingerprint") {
+			t.Fatal(raw)
+		}
+		_, err = pool.Exec(ctx, "UPDATE projects SET archived=true WHERE id=$1", p)
+		must(err)
+		call("project-summary", 403)
+		_, err = pool.Exec(ctx, "UPDATE projects SET archived=false WHERE id=$1", p)
+		must(err)
+		input.SummaryRead = &no
+		input.SummaryVersion = 1
+		call("owner:summaryAccess", 200)
+		call("project-summary", 403)
+		input = old
+	}
 	input.RequestID = uuid.New()
 	var lease struct {
 		LeaseID    uuid.UUID
@@ -188,6 +231,16 @@ func TestAssistant(t *testing.T) {
 		call("renew", 200)
 		input.RequestID = uuid.New()
 		call("owner:develop", 409)
+		input.DevelopmentAgents = []string{"codex"}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		if !strings.Contains(call("owner:list", 200), `"developmentAgents":["codex"]`) {
+			t.Fatal("device must expose only its own grant")
+		}
+		input.Agent = "grok"
+		input.RequestID = uuid.New()
+		call("owner:develop", 409)
+		input.Agent = "agy"
 		input.DevelopmentAgents = []string{"codex", "dsh", "agy", "grok", "codebuddy"}
 		input.RequestID = uuid.New()
 		call("renew", 200)
@@ -456,6 +509,7 @@ func TestAssistant(t *testing.T) {
 		t.Fatal("future project missing")
 	}
 	input.ProjectID = child
+	call("project-summary", 403)
 	original := secret
 	secret = strings.Repeat("0", 64)
 	call("reconcile", 403)

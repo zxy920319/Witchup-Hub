@@ -68,7 +68,9 @@ async function load() {
     time.textContent = t('Signed in ','登录时间 ') + new Date(session.created).toLocaleString();
     const button = document.createElement('button');
     button.textContent = current ? t('Sign out','退出登录') : t('Revoke','撤销');
+    button.classList.toggle('danger', !current);
     button.onclick = () => run(async () => {
+      if (!current && !confirm(info.innerText + t('\nRevoke access for this browser only?','\n仅撤销此浏览器会话的访问权限，其他会话不受影响。确认撤销？'))) return;
       if (current && await drafts.hasDraft(session.id) &&
           !confirm(t('Signing out deletes unsaved drafts and pending retries in this session. Sign out?', '退出将清除此会话的未提交草稿和待重试内容。确定退出？'))) return;
       const result = await request('revoke', {id: session.id}, data.csrf);
@@ -84,6 +86,7 @@ async function load() {
         return;
       }
       await load();
+      if(!current) message.textContent=t("Browser access revoked","已撤销该浏览器会话");
     });
     info.append(time);
     row.append(info, button);
@@ -132,14 +135,17 @@ async function run(action) {
   if (busy) return;
   busy = true;
   message.textContent = '';
-  document.querySelectorAll('button').forEach(button => button.disabled = true);
+  const enabled = document.querySelectorAll('button:enabled');
+  enabled.forEach(button => button.disabled = true);
+  sessions.setAttribute('aria-busy','true');
   try { await action(); }
   catch {
     signedOut();
     message.textContent = t('Could not confirm the session. Reload to try again.','无法确认会话，请刷新重试。');
   } finally {
     busy = false;
-    document.querySelectorAll('button').forEach(button => button.disabled = false);
+    enabled.forEach(button => button.disabled = false);
+    sessions.removeAttribute('aria-busy');
   }
 }
 
@@ -284,7 +290,7 @@ function accessChoice(parent, name, checked = false) {
   parent.append(row);
   return box;
 }
-function accessPanel(name, help, button, csrf, build) {
+function accessPanel(name, help, button, csrf, build, danger=false) {
   if (saving || modal.open) return;
   title.textContent = name;
   detail.textContent = help;
@@ -292,7 +298,7 @@ function accessPanel(name, help, button, csrf, build) {
   cancel.textContent = t('Cancel', '取消');
   submit.textContent = button;
   submit.hidden = false;
-  submit.classList.remove('danger');
+  submit.classList.toggle('danger',danger);
   const content = element('div', null, 'access-content');
   form.prepend(content);
   modal.classList.add('access-panel');
@@ -311,12 +317,14 @@ function accessPanel(name, help, button, csrf, build) {
     const body = read();
     if (!body) return;
     saving = submit.disabled = cancel.disabled = true;
+    problem.textContent = t("Saving…","正在保存…");
     try {
       const response = await request('agent-access', body, csrf);
       if (response.status === 401) return expired();
       if (!response.ok) throw Error();
       dismiss();
       await load();
+      message.textContent = name + t(" · Saved"," · 已保存");
     } catch {
       problem.textContent = t(
         'Change unconfirmed. Refresh to check the latest access.',
@@ -614,7 +622,7 @@ function renderAgents(data, csrf, projects) {
     );
     const base = { Device: root.id, Revision: data.revision };
     const confirmChange = (label, help, patch) =>
-      accessPanel(label, help, label, csrf, () => () => ({ ...base, ...patch }));
+      accessPanel(label, help, label, csrf, () => () => ({ ...base, ...patch }),true);
     if (grants.length)
       card.append(
         accessButton(
