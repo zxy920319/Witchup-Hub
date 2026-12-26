@@ -181,6 +181,17 @@ func TestAssistant(t *testing.T) {
 		input.Agent = "other"
 		call("owner:develop", 400)
 		input.Agent = "agy"
+		call("owner:develop", 409)
+		input.Version = 2
+		input.DevelopmentAgents = []string{}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		call("owner:develop", 409)
+		input.DevelopmentAgents = []string{"codex", "dsh", "agy", "grok", "codebuddy"}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
 		call("owner:develop", 200)
 		if !strings.Contains(call("owner:history", 200), `"agent":"agy"`) {
 			t.Fatal("missing Antigravity dispatch agent")

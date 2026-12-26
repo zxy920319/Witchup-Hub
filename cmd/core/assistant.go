@@ -18,6 +18,7 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	DevelopmentAgents                                   []string             `json:"developmentAgents,omitempty"`
 	Control                                             string               `json:",omitempty"`
 	Result                                              *developmentResult   `json:",omitempty"`
 	Delivery                                            bool                 `json:",omitempty"`
@@ -41,14 +42,15 @@ type assistantInput struct {
 	Capabilities                                        []string
 }
 type assistantDevice struct {
-	CanDeliver  bool      `json:"canDeliver"`
-	Computer    string    `json:"computer"`
-	Workspace   bool      `json:"workspace"`
-	Development bool      `json:"development"`
-	DeviceID    uuid.UUID `json:"deviceId"`
-	LeaseID     uuid.UUID `json:"leaseId"`
-	Model       string    `json:"model"`
-	Available   bool      `json:"available"`
+	DevelopmentAgents []string  `json:"developmentAgents"`
+	CanDeliver        bool      `json:"canDeliver"`
+	Computer          string    `json:"computer"`
+	Workspace         bool      `json:"workspace"`
+	Development       bool      `json:"development"`
+	DeviceID          uuid.UUID `json:"deviceId"`
+	LeaseID           uuid.UUID `json:"leaseId"`
+	Model             string    `json:"model"`
+	Available         bool      `json:"available"`
 }
 
 const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND model<>''"
@@ -98,7 +100,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		return
 	}
 	if !native && op == "list" {
-		rows, e := tx.Query(ctx, "SELECT can_deliver,computer,workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
+		rows, e := tx.Query(ctx, "SELECT CASE WHEN development AND expires_at>clock_timestamp() THEN development_agents ELSE ARRAY[]::text[] END,can_deliver,computer,workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
 		if e != nil {
 			w.WriteHeader(503)
 			return
@@ -233,7 +235,7 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 				w.WriteHeader(503)
 				return
 			}
-			out = map[string]any{"generation": gen, "pending": pending}
+			out = map[string]any{"generation": gen, "pending": pending, "developmentVersion": 2}
 		case "register", "renew", "unregister":
 			if in.Generation != gen || (op == "register" && active && !matches) {
 				w.WriteHeader(409)
@@ -244,15 +246,19 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 				gen++
 				lease = uuid.New()
 			}
+			agents, ok := developmentAgents(in)
+			if op == "unregister" {
+				agents = []string{}
+			}
 			validProvider := (in.Provider == "local" && in.Model != codexReviewModel && !customModel(in.Model)) || (in.Provider == "codex" && (!in.Ready || in.Model == codexReviewModel)) || (in.Provider == "api" && (!in.Ready || customModel(in.Model)))
-			if op != "unregister" && (!validProvider || in.Version != 1 || len(in.Model) > 160 || (in.Ready && (strings.TrimSpace(in.Model) == "" || len(in.Capabilities) != 1 || in.Capabilities[0] != "ticket.review"))) {
+			if op != "unregister" && (!validProvider || !ok || len(in.Model) > 160 || (in.Ready && (strings.TrimSpace(in.Model) == "" || len(in.Capabilities) != 1 || in.Capabilities[0] != "ticket.review"))) {
 				w.WriteHeader(400)
 				return
 			}
 			if !in.Ready || op == "unregister" {
 				in.Model = ""
 			}
-			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10,computer=left($11::text,64),can_deliver=$12 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", in.Development && op != "unregister", in.Computer, in.Delivery && in.Development && op != "unregister")
+			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10,computer=left($11::text,64),can_deliver=$12,development_agents=$13 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", len(agents) > 0, in.Computer, in.Delivery && len(agents) > 0, agents)
 			if e != nil || tag.RowsAffected() != 1 {
 				w.WriteHeader(409)
 				return
