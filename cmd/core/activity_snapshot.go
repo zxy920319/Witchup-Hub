@@ -27,12 +27,14 @@ type activityItem struct {
 	Bindings   []activityBinding `json:"bindings"`
 }
 type activityPage struct {
-	AsOf       time.Time      `json:"as_of"`
-	ValidUntil *time.Time     `json:"valid_until,omitempty"`
-	Registered int            `json:"registered"`
-	Total      int            `json:"total"`
-	Counts     map[string]int `json:"counts"`
-	Items      []activityItem `json:"items"`
+	AsOf       time.Time            `json:"as_of"`
+	ValidUntil *time.Time           `json:"valid_until,omitempty"`
+	Registered int                  `json:"registered"`
+	Total      int                  `json:"total"`
+	Counts     map[string]int       `json:"counts"`
+	Items      []activityItem       `json:"items"`
+	Devices    map[uuid.UUID]string `json:"devices,omitempty"`
+	Agents     []string             `json:"agents,omitempty"`
 }
 
 // Restrict sources before merging identities and counting. A prior grant's
@@ -64,7 +66,7 @@ const activitySQL = `WITH visible AS (
  jsonb_agg(observation ORDER BY sequence) events,(array_agg(received_at ORDER BY sequence DESC))[1] received_at
  FROM signals GROUP BY project_id,session_id,device_id,provider,native_id,child_id
 )
-SELECT s.project_id,s.session_id,s.device_id,s.provider,s.native_id,s.child_id,s.events,s.received_at,
+SELECT s.project_id,s.session_id,s.device_id,s.provider,s.native_id,s.child_id,s.events,s.received_at,d.label,
  CASE WHEN s.child_id<>'' THEN '[]'::jsonb ELSE coalesce((
  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
  'ticket_id',t.id,'execution_id',e.id,'current',t.session_id IS NOT DISTINCT FROM s.session_id AND
@@ -83,7 +85,7 @@ SELECT s.project_id,s.session_id,s.device_id,s.provider,s.native_id,s.child_id,s
  FROM ticket_work t LEFT JOIN executions e ON (e.workspace_id,e.project_id,e.ticket_id,e.session_id)=(t.workspace_id,t.project_id,t.id,s.session_id)
  WHERE (t.workspace_id,t.project_id)=($1,s.project_id) AND (t.session_id=s.session_id OR e.id IS NOT NULL)
  ),'[]'::jsonb) END
-FROM streams s ORDER BY s.project_id,s.session_id,s.child_id`
+FROM streams s JOIN execution_devices d ON (d.workspace_id,d.id)=($1,s.device_id) ORDER BY s.project_id,s.session_id,s.child_id`
 
 func readActivity(ctx context.Context, conn db.DBTX, workspace uuid.UUID, f activityFilter) (activityPage, error) {
 	now := time.Now().UTC()
@@ -108,10 +110,21 @@ func readActivity(ctx context.Context, conn db.DBTX, workspace uuid.UUID, f acti
 	for rows.Next() {
 		var item activityItem
 		var b activityBinding
-		var native string
+		var native, label string
 		var events []activity.Event
-		if err := rows.Scan(&b.Project, &b.Session, &item.Device, &item.Agent, &native, &item.Child, &events, &item.ReceivedAt, &b.Tickets); err != nil {
+		if err := rows.Scan(&b.Project, &b.Session, &item.Device, &item.Agent, &native, &item.Child, &events, &item.ReceivedAt, &label, &b.Tickets); err != nil {
 			return page, err
+		}
+		// The SQL has already restricted project, device, agent and grants.
+		// Collect filter options before state filtering and pagination.
+		if f.owner {
+			if page.Devices == nil {
+				page.Devices = make(map[uuid.UUID]string)
+			}
+			page.Devices[item.Device] = label
+			if !slices.Contains(page.Agents, item.Agent) {
+				page.Agents = append(page.Agents, item.Agent)
+			}
 		}
 		item.Snapshot = activity.Replay(events, now)
 		item.LastEvent = events[len(events)-1]
@@ -133,6 +146,7 @@ func readActivity(ctx context.Context, conn db.DBTX, workspace uuid.UUID, f acti
 	if err := rows.Err(); err != nil {
 		return page, err
 	}
+	slices.Sort(page.Agents)
 	page.Registered = len(groups)
 	for _, item := range groups {
 		if f.State != "" && item.Activity != f.State {

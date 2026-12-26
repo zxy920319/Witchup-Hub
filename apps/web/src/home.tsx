@@ -371,7 +371,7 @@ export function Home({
             ) : null}
           </div>
           {!offline && !loading && !failed && (
-            <ControlCenter items={items} csrf={csrf} logout={logout} />
+            <ControlCenter projects={projects} items={items} csrf={csrf} logout={logout} />
           )}
           <div className="wh-grid">
             <div>
