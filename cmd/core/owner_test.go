@@ -239,6 +239,13 @@ func TestOwnerSessions(t *testing.T) {
 		defer func() { h.app = old }()
 		h.app = &installedCalendar{project: project}
 		const path = "/app/board/waza"
+		const automationPath = "/app/board/automation"
+		call(automationPath, nil, "{}", "", "", 401)
+		call(automationPath, a, "{}", "bad", "", 403)
+		draft := `{"kind":"draft","request_id":"` + uuid.NewString() + `","id":"` + uuid.NewString() + `","draft":{"protocol_version":1,"title":"Read","trigger":"invoke","projects":{"` + project.String() + `":{}},"steps":[{"id":"data","kind":"load"}]}}`
+		for range 2 {
+			call(automationPath, a, draft, first.CSRF, "", 200)
+		}
 		const list = `{"kind":"list","query":"Test"}`
 		call(path, nil, list, "", "", 401)
 		call(path, a, list, "bad", "", 403)

@@ -1,0 +1,56 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+
+	"github.com/google/uuid"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
+)
+
+func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
+	w.Header().Set("Cache-Control", "no-store")
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+	var in db.DefinitionRequest
+	if err != nil || a.Strict(raw, &in) != nil {
+		w.WriteHeader(400)
+		return
+	}
+	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
+	var result []byte
+	switch in.Kind {
+	case "get", "simulate", "impact":
+		var view db.DefinitionView
+		view, err = db.New(pool).Definition(ctx, ws, owner, in)
+		if err == nil {
+			result, err = json.Marshal(view)
+		}
+	case "draft", "publish", "select":
+		cmd := db.Command{WorkspaceID: ws, ProjectID: s.app.project, ActorID: owner, Key: in.Key, Operation: "POST /app/board/automation", Payload: raw}
+		var reply db.Reply
+		reply, _, err = db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+			view, err := q.Definition(ctx, ws, owner, in)
+			if err != nil {
+				return db.Reply{}, nil, err
+			}
+			data, err := json.Marshal(view)
+			return db.Reply{Status: 200, Body: data}, nil, err
+		})
+		result = reply.Body
+	default:
+		w.WriteHeader(400)
+		return
+	}
+	if err != nil {
+		code := db.DefinitionStatus(err)
+		w.WriteHeader(code)
+		if code == 422 {
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		}
+		return
+	}
+	w.Write(result)
+}
