@@ -1,0 +1,75 @@
+# Workspace automation protocol v1
+
+The Hub owns the contract. The first caller adapter uses JSON on stdin via
+`wumode ... manage` (HTTPS POST /remote/v1/manage, 2 MiB including identity,
+32 MiB response limit). Do not send project, session or device credentials in task.
+Existing clients can transport opaque task JSON. A valid session alone grants
+no access to executable prompts. This contract does not enable devices or deploy
+a new service.
+
+## Boundaries
+
+| Operation | Required authorization, checked against current identity |
+| --- | --- |
+| Discover / describe | Allowed project and visible revision metadata only |
+| Read prompt | Explicit content permission for that step and revision |
+| Edit draft / validate / simulate | Definition manager, no implicit publication, writes or inference in simulation |
+| Publish / switch | Publisher, immutable approved target and project mappings |
+| Enable / disable | Activation permission, separate from invoking and cancelling |
+| Invoke | Executable revision in target project, approved actions and fields, current caller grants |
+| Next / submit | Authenticated assigned session or paired device, current step permission, lease and input revision |
+| Read history | Project read and run visibility, redact sensitive fields |
+| Pause / resume / cancel / retry | Control of this run, recheck permissions before any new effect |
+| Transfer / unattended | Separate explicit policy for the new device, provider, fields and actions |
+
+Unimplemented operations are unavailable. A binding can grant multiple
+operations explicitly. Deny missing permissions and unknown versions. Never
+infer prompt access from review or development privileges. Assistant
+registration v1 continues to accept only ticket.review. A future adapter
+must negotiate protocol_version 1 and automation.prompt separately and
+recheck device availability. The caller has no device heartbeat dependency.
+
+## Producer and consumer
+
+A workspace publishes a frozen Waza or ordered Combo with typed inputs,
+conditions and approved actions. An Automation binds its target revision to
+triggers, project mappings and executor policy. A single Run pins the revision,
+workspace, project, ticket, trigger, parameters and their sources. Only Hub
+resolves authority and writes effects. Return a run_id, status and monotone
+cursor on progress. Keep attempts distinct from stable effect keys.
+Audit the actor, executor, revision, step, cause, effect and resulting object
+version without logging prompts, credentials or private model reasoning.
+
+The authenticated adapter supplies the holder (caller session or assistant
+device). A grant is neither an assignment nor proof of an online device.
+On an AI step return run_id, step_id, attempt, lease_id, generation,
+input_revision and expires_at alongside the minimum permitted inputs,
+prompt and output schema. Echo the step identity with output on submit.
+Use UUIDs for run, lease and request. Every mutation has a request_id.
+Authenticate and recheck scope before replay. Compare the same identity,
+operation, target, key and payload before checking current lease for a new
+submission. Treat request payloads as data. Never take action names from output.
+
+See [shared vectors](automation-v1.json). Both adapters use the same
+assignment and analysis checks. The analyze schema requires a boolean ready,
+an array missing of at most 32 nonblank strings (1024 bytes each) and a
+nonblank reason (2048 bytes). No extra fields. Output limit 32 KiB.
+False needs at least one missing item. It completes analysis but suspends
+the Run for new input. Refresh the snapshot before a new attempt.
+Malformed envelopes are 400. Each recovery row lists condition, HTTP outcome,
+client action and additional write effect. A hidden resource may return 404.
+On lost responses reconcile before resending the original request unchanged.
+A corrected submission uses a fresh key. Never replace an expired identity.
+
+## Policy and compatibility
+
+The first slice uses explicit project and revision scope. Provider disclosure
+requires per-field permission. Background writes default off. Caller waits
+are durable with a configurable deadline. Retain minimal references and
+redacted summaries, with retention set by deployment. Successful breakdown
+is exclusive per project, ticket and requirement revision. No implicit
+approval of concrete providers, TTLs, production projects or deployment.
+Device transfer, unattended scheduling and full breakdown are later slices.
+
+Run `go test ./internal/core/automation` for the shared vectors. Adapter
+compatibility tests do not establish that a real device has registered.
