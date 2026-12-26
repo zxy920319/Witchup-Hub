@@ -137,7 +137,9 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>;
  const external=current?.model.startsWith("API · ");
  const grants=current?.developmentAgents??[];
- const choices=[["codex","Codex"],["dsh","DeepSeek Harness"],["agy","Antigravity"],["grok","Grok"],["codebuddy","CodeBuddy"]].filter(([id])=>grants.includes(id));
+ const tools=[["codex","Codex"],["dsh","DeepSeek Harness"],["agy","Antigravity"],["grok","Grok"],["codebuddy","CodeBuddy"]];
+ const choices=tools.filter(([id])=>grants.includes(id));
+ useEffect(()=>setAgent(""),[project,device,current?.leaseId,ticket]);
  const selected=choices.some(([id])=>id===agent)?agent:"";
  const codex=current?.model==="Codex (OpenAI)";
  const pending=entries.some(e=>e.version===version && ["running","queued"].includes(e.state));
@@ -156,9 +158,9 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
    </div>}
    {queueDrafts&&!dispatch&&!offline&&<p role="status">{!version?t("Checking…","正在核对…"):t("Check the full task for the latest status.","请打开完整任务核对当前状态。")}</p>}
    {ticket && dispatch && <div className="assistant-bar">
-      <strong>{t("Development","开发请求")} · {dispatch.agent==="dsh"?"DeepSeek Harness":dispatch.agent==="agy"?"Antigravity":dispatch.agent==="grok"?"Grok":dispatch.agent==="codebuddy"?"CodeBuddy":"Codex"}</strong>
+      <strong>{t("Development","开发请求")} · {tools.find(([id])=>id===(dispatch.agent??"codex"))?.[1]??t("Unknown agent","未知工具")}</strong>
      <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
-      {dispatch.agent!=="dsh" && dispatch.agent!=="agy" && dispatch.agent!=="grok" && dispatch.agent!=="codebuddy" && dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
+      {(dispatch.agent??"codex")==="codex" && dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
        <a className="open-codex-session" href={"codex://threads/"+dispatch.codexThread} title={t("Use on the computer running this task","请在执行任务的电脑上打开")}>{t("Open in local Codex","在本机 Codex 打开会话")}</a>}
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
@@ -173,7 +175,9 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
         {choices.map(([id,label])=><option key={id} value={id}>{label}</option>)}
      </select>
      {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>{setDelivery(e.target.checked);localStorage.setItem(deliveryKey,String(e.target.checked))}}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
-      <small>{t("The chosen agent may send the ticket, instructions and specs to its provider and edit an isolated workspace. Unclaimed requests expire in 2 minutes.","派发即允许所选 Agent 将任务、指令和 Spec 发送至对应服务商，并修改隔离工作区。两分钟未领取自动失效。")}</small>
+      <small>{t("The agent may send the ticket, instructions, specs and code to its provider and run commands on the computer. A worktree does not restrict file access. Unclaimed requests expire in 2 minutes.","所选工具可向服务商发送工单、指令、Spec 和代码，并在电脑上执行命令。工作树不限制文件访问。两分钟未领取自动失效。")}</small>
+      {selected==="grok"&&<strong>{t("Grok runs with sandboxing disabled.","Grok 将关闭沙箱运行。")}</strong>}
+      {selected==="codebuddy"&&<strong>{t("CodeBuddy automatically approves tool actions.","CodeBuddy 将自动批准工具操作。")}</strong>}
      <button type="button" disabled={busy||!selected||!ready||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
        void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
