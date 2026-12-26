@@ -104,3 +104,23 @@ and a non-future sample younger than 75 seconds are required to show online
 or CPU. A lost heartbeat cannot establish that the device powered off.
 The panel refreshes every 15 seconds and on return to the tab. During an
 outage it retains only the last sample times in the open view.
+
+### Round display preview
+
+The Control Center simulates a 1.28-inch display in a 240 × 240 CSS pixel
+circle. This is a layout assumption, not a physical calibration or hardware
+selection. Switching to the preview replaces the session panel. It reuses
+the same authenticated activity reader, board invalidations and Home reader.
+No new subscription, credentials, device registration or storage are needed.
+
+Overview and Attention use counts across all matching sessions. Attention
+combines waiting and error counts and shows both separately. AI work shows
+the running count and up to two distinct running provider names from the
+latest five observations. Long names are shortened visually. No project
+labels, identifiers, ticket details or chat content are displayed on the dial.
+Health shows HA reachability and each collector independently.
+
+Activity loss or pending work takes priority over a health warning. Users
+can inspect any face while a warning persists. Clearing the last warning
+returns to Overview. Losing the owner connection unmounts both readers and
+discards the displayed data. Reconnection reads fresh snapshots.

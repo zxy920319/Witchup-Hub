@@ -181,6 +181,7 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
   const healthPath = "**/app/board/home-health";
   const health = panel.locator(".cc-health");
   let source = "up";
+  let stalePi = false;
   await page.route(healthPath, (r) => {
     const now = new Date().toISOString();
     return r.fulfill({
@@ -193,7 +194,10 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
                 id,
                 state: "up",
                 collection: "fresh",
-                sample_at: now,
+                sample_at:
+                  stalePi && !i
+                    ? new Date(Date.parse(now) - 76000).toISOString()
+                    : now,
                 cpu_percent: 12 + i,
               })),
             }
@@ -280,6 +284,74 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
   await panel.getByText(/会话状态未知/).waitFor();
   assert.equal(await streams.count(), 0);
   assert.equal(await panel.locator(".cc-totals").count(), 0);
+
+  // Same observations and grants as the session view. Only the aggregate
+  // and public tool names may reach the dial.
+  deny = false;
+  observations.splice(2, Infinity, {
+    ...first,
+    activity: "error",
+    bindings: [binding(0, crypto.randomUUID())],
+  });
+  first.agent = "Long-provider-name-".repeat(3);
+  first.private = "not-for-display";
+  source = "unreachable";
+  await center.getByRole("button", { name: "圆屏模拟器" }).click();
+  const badge = center.locator(".badge-preview");
+  const dial = badge.locator(".badge-dial");
+  const refresh = badge.getByRole("button", { name: "刷新圆屏" });
+  const screen = (name) =>
+    badge.getByRole("button", { name, exact: true }).click();
+  await dial.getByText("1 等待 · 1 异常").waitFor();
+  await dial.getByText("请检查系统健康").waitFor();
+  const { width, height } = await dial.boundingBox();
+  assert.deepEqual([width, height], [240, 240]);
+  await screen("AI 工作");
+  await dial.getByText(first.agent).waitFor();
+  assert.ok(
+    await dial.evaluate(
+      (el) =>
+        el.scrollWidth === el.clientWidth &&
+        el.scrollHeight === el.clientHeight,
+    ),
+  );
+  for (const secret of [
+    first.private,
+    pc,
+    currentID,
+    projects[0].Name,
+    rows[0][0].Title,
+  ])
+    assert.ok(!(await badge.textContent()).includes(secret));
+  await screen("系统健康");
+  await dial.getByText("HA · 来源不可达").waitFor();
+  await screen("总览");
+  assert.ok(await center.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  observations.splice(1);
+  await refresh.click();
+  await dial.getByText("HA · 来源不可达").waitFor();
+  source = "up";
+  await refresh.click();
+  await dial.getByText("总览").waitFor();
+  await screen("系统健康");
+  await dial.getByText("电脑 · CPU 13%").waitFor();
+  stalePi = true;
+  await refresh.click();
+  await dial.getByText("树莓派 · 已过期").waitFor();
+  assert.equal(await dial.getByText("电脑 · CPU 13%").count(), 1);
+  stalePi = false;
+  await page.context().setOffline(true);
+  await page.locator(".badge-dial").getByText("等待重新连接").waitFor();
+  assert.equal(await page.locator(".badge-dial").getByText(/CPU/).count(), 0);
+  observations.length = 0;
+  await page.context().setOffline(false);
+  await dial.getByText("总览").waitFor();
+  await screen("AI 工作");
+  await dial.getByText("暂无运行任务").waitFor();
+  deny = true;
+  await refresh.click();
+  await dial.getByText("会话来源不可达").waitFor();
+  assert.equal(await dial.locator("strong").count(), 0);
   await page.unroute(route);
   await page.unroute(healthPath);
 }

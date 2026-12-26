@@ -398,9 +398,8 @@ export function Home({
               </>
             ) : null}
           </div>
-          {!offline && !loading && !failed && (
-            <ControlCenter projects={projects} items={items} csrf={csrf} logout={logout} />
-          )}
+          <ControlCenter projects={projects} items={items} csrf={csrf} logout={logout}
+            available={!offline && !loading && !failed} />
           <div className="wh-grid">
             <div>
               {modern&&!offline&&!loading&&<section className="next-needs">

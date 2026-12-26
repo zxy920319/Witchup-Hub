@@ -5,6 +5,7 @@ import { HubIcon } from "./hub-icon";
 import { t } from "./pwa-language";
 import { WorkDetail } from "./work-detail";
 import { ActivityPanel } from "./activity-panel";
+import { BadgePreview } from "./badge-preview";
 import "./control-center.css";
 
 type Work = {
@@ -17,19 +18,38 @@ const keyOf = ({ p, c }: Work) => p.ID + "/" + c.ID;
 export function ControlCenter({
   items,
   projects: allProjects,
+  available,
   csrf,
   logout,
-}: Access & { items: Work[]; projects: Project[] }) {
-  const [sessions, showSessions] = useState(false);
+}: Access & { items: Work[]; projects: Project[]; available: boolean }) {
+  const [view, show] = useState<"tickets" | "sessions" | "badge">("tickets");
   const [open, toggle] = useState(false);
   const [project, select] = useState("");
   const [all, expand] = useState(false);
   const [selected, inspect] = useState("");
+  // Unmount both readers on loss of access. Keep only the selected preview,
+  // never old counts, project labels or a ticket detail.
+  if (!available)
+    return open && view === "badge" ? (
+      <div className="badge-preview" role="status">
+        <div className="badge-dial" data-tone="alert">
+          <div className="badge-title">
+            <HubIcon name="TriangleAlert" />
+            {t("Offline", "已断开")}
+          </div>
+          <div className="badge-content">
+            <b>{t("Status unknown", "状态未知")}</b>
+            <span>{t("Waiting for Hub", "等待重新连接")}</span>
+          </div>
+        </div>
+      </div>
+    ) : null;
   const work = items.filter(
     ({ c }) => c.State === "blocked" || c.State === "in_progress",
   );
   const projects = new Map(work.map(({ p }) => [p.ID, p.Name]));
-  const scope = open && !sessions && projects.has(project) ? project : "";
+  const scope =
+    open && view === "tickets" && projects.has(project) ? project : "";
   const visible = scope ? work.filter(({ p }) => p.ID === scope) : work;
   const blocked = visible.filter(({ c }) => c.State === "blocked");
   const running = visible.filter(({ c }) => c.State === "in_progress");
@@ -48,7 +68,7 @@ export function ControlCenter({
           {t("Control Center", "控制中心")}
         </span>
         <span className="cc-counts">
-          {open && !sessions && scope && <small>{projects.get(scope)}</small>}
+          {scope && <small>{projects.get(scope)}</small>}
           <span>{t("Tickets", "工单")}</span>
           <strong>
             {running.length} {t("in progress", "进行中")}
@@ -63,16 +83,27 @@ export function ControlCenter({
         <>
           <div className="cc-tabs" role="group" aria-label={t("View", "视图")}>
             <button
-              aria-pressed={!sessions}
-              onClick={() => showSessions(false)}
+              aria-pressed={view === "tickets"}
+              onClick={() => show("tickets")}
             >
               {t("Tickets", "工单")}
             </button>
-            <button aria-pressed={sessions} onClick={() => showSessions(true)}>
+            <button
+              aria-pressed={view === "sessions"}
+              onClick={() => show("sessions")}
+            >
               {t("Agent sessions", "Agent 会话")}
             </button>
+            <button
+              aria-pressed={view === "badge"}
+              onClick={() => show("badge")}
+            >
+              {t("Round display", "圆屏模拟器")}
+            </button>
           </div>
-          {sessions ? (
+          {view === "badge" ? (
+            <BadgePreview logout={logout} />
+          ) : view === "sessions" ? (
             <ActivityPanel
               projects={allProjects}
               items={items}

@@ -170,6 +170,22 @@ function useActivity(filters: typeof empty, logout: Props["logout"]) {
   };
 }
 
+// The display gets aggregate counts and public provider names only. Do not
+// forward device labels, bindings, reports or IDs to the simulated screen.
+export function useBadgeActivity(logout: Props["logout"]) {
+  const { page, refresh } = useActivity(empty, logout);
+  const running = page?.items.filter(
+    (i) => i.activity === "running" && !i.expired,
+  );
+  return {
+    counts: page?.counts,
+    asOf: page?.as_of,
+    providers: [...new Set(running?.map((i) => i.agent))],
+    unavailable: page === null,
+    refresh,
+  };
+}
+
 export function ActivityPanel(props: Props) {
   const [filters, select] = useState(empty);
   const { page, refresh } = useActivity(filters, props.logout);

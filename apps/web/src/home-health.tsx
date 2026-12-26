@@ -3,7 +3,7 @@ import { readBoard } from "./board-client";
 import { HubIcon } from "./hub-icon";
 import { t } from "./pwa-language";
 
-const service = {
+export const service = {
   disabled: t("Not connected", "未接入"),
   configuration_error: t("Check configuration", "配置异常"),
   denied: t("Access denied", "无权访问"),
@@ -33,13 +33,14 @@ type Health = {
 };
 
 // Independent of session traffic. Only keep sample times across source outages.
-export function HomeHealth({ logout }: { logout: () => void }) {
+export function useHomeHealth(logout: () => void) {
   const [view, set] = useState<Health>();
   const refresh = useRef(() => {});
   useEffect(() => {
     let timer = 0,
-      expiry = 0,
-      busy = false;
+      busy = false,
+      pending = false;
+    const expiries: number[] = [];
     const ctl = new AbortController();
     async function read() {
       if (busy || ctl.signal.aborted || document.hidden) return;
@@ -64,23 +65,46 @@ export function HomeHealth({ logout }: { logout: () => void }) {
       }
       busy = false;
       if (ctl.signal.aborted) return;
-      clearTimeout(expiry);
+      expiries.splice(0).forEach((id) => clearTimeout(id));
       if (
         ["denied", "disabled", "configuration_error"].includes(data.service)
       ) {
+        pending = false;
         set({ service: data.service });
         return;
       }
-      let delay = Infinity;
       const now = Date.parse(data.as_of ?? "") + performance.now() - started;
       for (const d of data.devices ?? []) {
         if (d.state !== "up") continue;
         const left = Date.parse(d.sample_at ?? "") + 75000 - now;
-        if (!(left > 0)) {
+        if (!(left > 0 && left <= 75000)) {
           d.state = "unknown";
           d.collection = "stale";
           delete d.cpu_percent;
-        } else delay = Math.min(delay, left);
+          continue;
+        }
+        // One collector can stop while the other is still reporting.
+        expiries.push(
+          window.setTimeout(() => {
+            set(
+              (old) =>
+                old && {
+                  ...old,
+                  devices: old.devices?.map((item) =>
+                    item.id === d.id
+                      ? {
+                          id: d.id,
+                          sample_at: d.sample_at,
+                          state: "unknown",
+                          collection: "stale",
+                        }
+                      : item,
+                  ),
+                },
+            );
+            void read();
+          }, left),
+        );
       }
       set((old) => ({
         ...data,
@@ -96,34 +120,29 @@ export function HomeHealth({ logout }: { logout: () => void }) {
           };
         }),
       }));
-      if (Number.isFinite(delay))
-        expiry = window.setTimeout(() => {
-          set(
-            (old) =>
-              old && {
-                ...old,
-                devices: old.devices?.map((d) => ({
-                  id: d.id,
-                  sample_at: d.sample_at,
-                  state: "unknown",
-                  collection: "unknown",
-                })),
-              },
-          );
-          void read();
-        }, delay);
-      timer = window.setTimeout(read, 15000);
+      timer = window.setTimeout(read, pending ? 0 : 15000);
+      pending = false;
     }
-    refresh.current = read;
+    refresh.current = () => {
+      if (busy) pending = true;
+      else void read();
+    };
     document.addEventListener("visibilitychange", read);
+    window.addEventListener("online", read);
     void read();
     return () => {
       ctl.abort();
       clearTimeout(timer);
-      clearTimeout(expiry);
+      expiries.forEach((id) => clearTimeout(id));
       document.removeEventListener("visibilitychange", read);
+      window.removeEventListener("online", read);
     };
   }, [logout]);
+  return { view, refresh: () => refresh.current() };
+}
+
+export function HomeHealth({ logout }: { logout: () => void }) {
+  const { view, refresh } = useHomeHealth(logout);
   if (!view) return null;
   const ok = view.service === "up";
   const disabled = view.service === "disabled";
@@ -140,7 +159,7 @@ export function HomeHealth({ logout }: { logout: () => void }) {
         {!disabled && (
           <button
             aria-label={t("Refresh health", "刷新健康状态")}
-            onClick={() => refresh.current()}
+            onClick={refresh}
           >
             <HubIcon name="RefreshCw" />
           </button>
