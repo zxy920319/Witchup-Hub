@@ -119,7 +119,7 @@ The down migration deletes definition history and is for disposable tests.
 
 ## Caller persistence and recovery
 
-Migration 86 adds project-scoped runs, an append-only event stream, links
+Migration 87 adds project-scoped runs, an append-only event stream, links
 to normal board command receipts, and small replay receipts. Ticket moves
 do not relocate old history. Back up before migration and keep the new
 tables on application rollback. Down is destructive and for disposable tests.
