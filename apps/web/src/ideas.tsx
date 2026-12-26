@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Lightbulb, Pin, PinOff, Plus } from "lucide-react";
+import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
 import { t } from "./pwa-language";
 import type { Project } from "./board-client";
@@ -166,7 +167,7 @@ export function Ideas({
       <main className="pocket">
         <header>
           <Lightbulb aria-hidden size={29} />
-          <h1>Ideas</h1>
+          <h1>{modern?t("Ideas","想法"):"Ideas"}</h1>
           {project && <a href={"#board?project=" + project}>{name(project)}</a>}
         </header>
         <form

@@ -1,0 +1,253 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  ArrowUpRight,
+  Columns3,
+  CalendarDays,
+  Ellipsis,
+  House,
+  Inbox,
+  Layers,
+  Lightbulb,
+  Search,
+  ScrollText,
+  WandSparkles,
+  UserRound,
+  X,
+} from "lucide-react";
+import { t } from "./pwa-language";
+import { comparePath, modern } from "./experience";
+import logo from "./assets/wumode.svg";
+
+export function Compare({ hash = location.hash }: { hash?: string }) {
+  const name = modern
+    ? t("Classic view", "旧版网站")
+    : t("New view", "新版网站");
+  return (
+    <a
+      className="view-swap"
+      target="_blank"
+      rel="noopener"
+      href={comparePath(hash)}
+      title={t(
+        "Compare in another tab. Both views edit the same data.",
+        "另开标签页对照，两版共用真实数据。",
+      )}
+    >
+      {name} <ArrowUpRight size={15} aria-hidden />
+    </a>
+  );
+}
+
+type Page =
+  | "home"
+  | "pending"
+  | "projects"
+  | "ideas"
+  | "reviews"
+  | "waza"
+  | "calendar"
+  | "board";
+export type Destination = { label: string; href: string };
+export function Navigation({
+  page,
+  project,
+  children,
+  links = [],
+  review,
+  board,
+  hash,
+}: {
+  page: Page;
+  project?: string;
+  children: ReactNode;
+  links?: Destination[];
+  board?: () => void;
+  review?: () => void;
+  hash?: string;
+}) {
+  const [query, search] = useState("");
+  const [searching, setSearching] = useState(false);
+  const finder = useRef<HTMLDialogElement>(null);
+  const more = useRef<HTMLDialogElement>(null);
+  const params = project ? "?project=" + encodeURIComponent(project) : "";
+  const destinations = [
+    ["home", t("Home", "首页"), House, "#home"],
+    ["pending", t("Pending", "待处理"), Inbox, "#pending"],
+    ["projects", t("Projects", "项目"), Layers, "#projects"],
+    ["ideas", t("Ideas", "想法"), Lightbulb, "#ideas" + params],
+    ["reviews", t("Reviews", "复盘"), ScrollText, "#board?reviews=1"],
+    ["waza", t("Waza", "招式"), WandSparkles, "#waza"],
+    ["calendar", t("Calendar", "日历"), CalendarDays, "#calendar" + params],
+    ["board", t("Board", "看板"), Columns3, "#board" + params],
+  ] as const;
+  const close = () => {
+    finder.current?.close();
+    more.current?.close();
+  };
+  const find = () => {
+    search("");
+    setSearching(true);
+  };
+  useEffect(() => {
+    if (searching) finder.current?.showModal();
+  }, [searching]);
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === "k" &&
+        !document.querySelector("dialog[open]")
+      ) {
+        event.preventDefault();
+        find();
+      }
+    };
+    window.addEventListener("keydown", keys);
+    window.addEventListener("hashchange", close);
+    return () => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("hashchange", close);
+    };
+  }, []);
+  const list = destinations.map(([id, label, Icon, href]) => (
+    <a
+      key={id}
+      href={href}
+      data-dest={id}
+      aria-current={page === id ? "page" : undefined}
+      onClick={(event) => {
+        close();
+        const open =
+          id === "reviews" ? review : id === "board" ? board : undefined;
+        if (open && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          event.preventDefault();
+          open();
+        }
+      }}
+    >
+      <Icon aria-hidden size={18} strokeWidth={1.75} />
+      {label}
+    </a>
+  ));
+  const account = (
+    <a href="/owner/">
+      <UserRound size={18} aria-hidden />
+      {t("Account & sign out", "账户与退出")}
+    </a>
+  );
+  const results = [
+    ...destinations.map(([, label, , href]) => ({ label, href })),
+    ...links,
+  ].filter((x) => x.label.toLowerCase().includes(query.toLowerCase().trim()));
+  const dismiss = (
+    <button type="button" aria-label={t("Close", "关闭")} onClick={close}>
+      <X size={20} />
+    </button>
+  );
+  return (
+    <>
+      <nav
+        aria-label="WuMode"
+        className={"hub-rail next-rail" + (page === "board" ? " rail" : "")}
+      >
+        <strong className="hub-brand">
+          <img src={logo} alt="" />
+          WuMode
+        </strong>
+        {list}
+        <div className="next-foot">
+          {account}
+          <Compare hash={hash} />
+        </div>
+      </nav>
+      <div className="next-bar">
+        <strong>
+          <img src={logo} alt="" />
+          {destinations.find((d) => d[0] === page)?.[1]}
+        </strong>
+        <div className="next-mobile-links">
+          {list[3]}
+          {list[5]}
+        </div>
+        <button
+          className="next-find"
+          type="button"
+          aria-label={t("Search or jump", "搜索或跳转")}
+          onClick={find}
+        >
+          <Search size={18} />
+          <span>{t("Search or jump", "搜索或跳转")}</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+        {children}
+      </div>
+      <nav className="next-bottom" aria-label={t("Main navigation", "主导航")}>
+        {list[0]}
+        {list[1]}
+        {list[2]}
+        {list[4]}
+        <button type="button" onClick={() => more.current?.showModal()}>
+          <Ellipsis size={20} />
+          {t("More", "更多")}
+        </button>
+      </nav>
+      <dialog className="next-dialog" ref={more}>
+        <div>
+          <strong>{t("More", "更多")}</strong>
+          {dismiss}
+        </div>
+        {list[6]}
+        {list[7]}
+        {account}
+        <Compare hash={hash} />
+      </dialog>
+      {searching && (
+        <dialog
+          className="next-dialog"
+          ref={finder}
+          onClose={() => setSearching(false)}
+        >
+          <div>
+            <strong>{t("Jump to", "快速跳转")}</strong>
+            {dismiss}
+          </div>
+          <input
+            autoFocus
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            placeholder={
+              links.length
+                ? t("Pages and loaded items", "搜索页面和已加载的内容")
+                : t("Search pages", "搜索页面")
+            }
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                finder.current?.querySelector("a")?.click();
+            }}
+          />
+          {results.slice(0, 40).map(({ label, href }) => (
+            <a
+              href={href}
+              key={href}
+              onClick={(e) => {
+                close();
+                if (href === "#board" + params && board) {
+                  e.preventDefault();
+                  board();
+                }
+                if (href === "#board?reviews=1" && review) {
+                  e.preventDefault();
+                  review();
+                }
+              }}
+            >
+              {label}
+            </a>
+          ))}
+          {!results.length && <p>{t("No matches", "没有匹配项")}</p>}
+        </dialog>
+      )}
+    </>
+  );
+}

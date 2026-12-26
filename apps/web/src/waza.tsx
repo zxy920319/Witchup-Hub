@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlignLeft, Plus } from "lucide-react";
+import { TaskFrom } from "./task-from";
+import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
 import { problem } from "./ideas";
 import { t } from "./pwa-language";
@@ -109,6 +111,16 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
       setBusy(false);
     }
   }
+  async function bodyFor(item:Prompt) {
+    if(!item.steps)return item.body;
+    const steps:string[]=[];
+    const values=new Map<string,string>();
+    for(const id of item.steps){
+      if(!values.has(id))values.set(id,await request<string>(csrf,{kind:"get",id},AbortSignal.timeout(6000)));
+      steps.push((steps.length+1)+". "+(names.get(id)||id)+"\n"+values.get(id));
+    }
+    return steps.join("\n\n");
+  }
   const retry = t("Retry", "重试");
   return (
     <div className="hub-shell">
@@ -116,7 +128,7 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
       <main className="pocket">
         <header>
           <AlignLeft aria-hidden size={29} />
-          <h1>Waza</h1>
+          <h1>{modern?t("Waza","招式"):"Waza"}</h1>
         </header>
         <nav>
           {[false, true].map((value) => (
@@ -311,6 +323,10 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                     >
                       {t("Delete", "删除")}
                     </button>
+                    {modern&&<div className="next-waza-actions">
+                      <TaskFrom csrf={csrf} disabled={!!pending} label={t("Use for a task","用于任务")} title={item.title} description={()=>bodyFor(item)}/>
+                      {combo&&<Copy read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
+                    </div>}
                     {combo && (
                       <ol
                         style={{
@@ -358,7 +374,7 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
     </div>
   );
 }
-function Copy({ read }: { read: () => Promise<string> }) {
+function Copy({ read,label }: { read: () => Promise<string>;label?:string }) {
   const [message, setMessage] = useState("");
   return (
     <button
@@ -373,7 +389,7 @@ function Copy({ read }: { read: () => Promise<string> }) {
         setTimeout(() => setMessage(""), 2000);
       }}
     >
-      {message || t("Copy", "复制")}
+      {message || label || t("Copy", "复制")}
     </button>
   );
 }

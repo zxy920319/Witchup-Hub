@@ -20,7 +20,9 @@ import { HubRail } from "./hub-rail";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-const installed = location.pathname === "/app/";
+import { classic, modern } from "./experience";
+const installed = modern || classic;
+if (modern) document.documentElement.classList.add("hub-next");
 if (installed) document.documentElement.classList.add("app-installed");
 
 type Session = { current: string; csrf: string };
@@ -410,10 +412,12 @@ import { Ideas } from "./ideas";
 import { Projects } from "./projects";
 import { Home } from "./home";
 import { Install, OwnerBoard } from "./owner-board.js";
+import "./workspace.css";
 
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
-  const home = installed && (!route || route === "#home" || route==="#notifications");
+  const pending = modern && route.split("?")[0] === "#pending";
+  const home = installed && (pending || !route || route === "#home" || route==="#notifications");
   const waza = installed && route === "#waza";
   const ideas=installed && (route==="#ideas"||route.startsWith("#ideas?"));
   const catalog=installed && route==="#projects";
@@ -818,7 +822,7 @@ function Calendar() {
   if(session && waza) return <Waza key={session.current} csrf={session.csrf} offline={offline}/>;
   if(session && ideas) return <Ideas key={session.current+route} session={session.current} csrf={session.csrf} offline={offline} initial={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
   if(session && catalog) return <Projects key={session.current} session={session.current} csrf={session.csrf} offline={offline}/>;
-  if (session && home) return <Home key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
+  if (session && home) return <Home pendingPage={pending} key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
   if (session && onBoard)
     return (
       <OwnerBoard

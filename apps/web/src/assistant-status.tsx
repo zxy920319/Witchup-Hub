@@ -5,7 +5,7 @@ import {AssistantReview} from "./assistant-review";
 import "./assistant-status.css";
 
 import { presenceRows, type Row } from "./assistant-presence";
-export function AssistantStatus({csrf,project,manage}:{csrf?:string;project?:string;manage?:()=>void}){
+export function AssistantStatus({csrf,project,manage,onPresence}:{onPresence?:(rows:Row[]|null)=>void;csrf?:string;project?:string;manage?:()=>void}){
  const [rows,setRows]=useState<Row[]|null>(null);
  const [open,setOpen]=useState(false);
  const dialog=useRef<HTMLDialogElement>(null);
@@ -30,6 +30,7 @@ export function AssistantStatus({csrf,project,manage}:{csrf?:string;project?:str
    events.forEach(name=>window.addEventListener(name,load));
    return ()=>{active=false;clearTimeout(timer);events.forEach(name=>window.removeEventListener(name,load))};
  },[csrf]);
+ useEffect(()=>onPresence?.(rows),[rows,onPresence]);
  const scope=project?rows?.filter(r=>r.project===project):rows;
  const selected=scope?.find(r=>localStorage.getItem("assistant-device:"+r.project)===r.device);
  const online=project&&selected?selected.online:scope?.some(r=>r.online);

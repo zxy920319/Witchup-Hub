@@ -65,7 +65,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await pocket.close();
   await responsiveBoard(page, app);
   await checkDrawer(page);
-  await page.locator(".mobile-hub a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
+  await page.locator(".next-bottom a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
   const catalog=page.locator(".library");
   const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
   await checkDrawer(page);
@@ -126,6 +126,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.setViewportSize({width:390,height:844});
   await sourceCard.getByRole("link",{name:"Home",exact:true}).click();
+  await page.locator(".next-overview").waitFor();
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await page.getByText("Parent item",{exact:true}).waitFor();
   // One owner-authorized exception, with a stale revision replay.
   const deliveryProject = await page.evaluate(async () => {
@@ -823,6 +825,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page
     .getByLabel("Project", { exact: true })
     .selectOption({ label: "Second" });
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await page.locator(".stages button").nth(1).click();
   await page.locator(".column").nth(1).getByText("Backfilled collection", {exact:true}).waitFor();
   await page.locator(".stages button").first().click();
@@ -839,10 +842,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await review.getByLabel("Findings").inputValue(),"Keep the delivery evidence");
   await review.getByText("Close",{exact:true}).click();
   await page.keyboard.press("Escape");
-  await page.locator(".stages button").nth(3).click();
-  await page.locator(".review-column").getByText("One review per ticket").waitFor();
-  await page.locator(".stages button").first().click();
-  await page.locator('.mobile-hub a[href="#board?reviews=1"]').click();
+  await page.locator(".next-tabs").getByText("Reviews",{exact:true}).click();
+  await page.locator(".next-reviews").getByText("One review per ticket").waitFor();
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
+  await page.locator('.next-bottom a[href="#board?reviews=1"]').click();
   await review.getByLabel("Search reports").fill("delivery evidence");
   await review.getByText("One review per ticket").waitFor();
   await review.getByText("Close",{exact:true}).click();
@@ -852,6 +855,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page
     .getByLabel("Project", { exact: true })
     .selectOption({ label: "Home" });
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await history();
   await page.getByText("Child item", { exact: true }).waitFor();
   await page.evaluate(() => {
@@ -1350,7 +1354,7 @@ async function responsiveBoard(page, app) {
     );
     assert.equal(
       await page.locator(".column:visible").count(),
-      width <= 660 ? 1 : 4,
+      width <= 660 ? 1 : 3,
     );
     assert.ok(
       await page

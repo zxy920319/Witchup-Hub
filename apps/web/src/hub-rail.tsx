@@ -1,3 +1,6 @@
+import { Compare, Navigation, type Destination } from "./navigation";
+import { modern } from "./experience";
+import type { Row } from "./assistant-presence";
 import {AssistantStatus} from "./assistant-status";
 import { HubIcon } from "./hub-icon";
 import { t } from "./pwa-language";
@@ -6,11 +9,16 @@ import logo from "./assets/wumode.svg";
 
 export function HubRail({
   page, csrf, attention,
-  project,
+  project, links, presence,
 }: {
-  page: "home" | "calendar" | "projects" | "ideas" | "waza";
+  links?:Destination[]; presence?:(rows:Row[]|null)=>void;
+  page: "pending" | "home" | "calendar" | "projects" | "ideas" | "waza";
   project?: string; csrf?:string; attention?:(n:number)=>void;
 }) {
+  if(modern)return <Navigation page={page} project={project} links={links}>
+    <AssistantStatus csrf={csrf} onPresence={presence}/>
+    {csrf&&<Inbox csrf={csrf} attention={attention}/>}
+  </Navigation>;
   return (
     <div role="navigation" aria-label="WuMode Hub" className="hub-rail">
       <strong className="hub-brand">
@@ -38,6 +46,7 @@ export function HubRail({
       <a className="hub-account" href="/owner/">
         <HubIcon name="CircleUserRound" />{t("Account & sign out", "账户")}
       </a>
+      <Compare/>
     </div>
   );
 }
