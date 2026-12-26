@@ -72,6 +72,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await memoryAction("Cancel");
   assert.equal(await memories.getByText("Text only").count(),0);
   await memories.locator('input[type="file"]').setInputFiles(file);
+  await memories.getByText("Text only").waitFor();
   await memories.getByLabel("Add",{exact:true}).check();
   await memories.getByText("Apply selected · 1").click();
   await memories.getByText("Text only").waitFor();
@@ -195,8 +196,9 @@ export async function testApp(browser, origin, password,access,ticket) {
     page.once("dialog", d=>{assert.match(d.message(),/test laptop/);return d.accept()});
     await dialog.accept("browser fixture");
   });
+  await page.locator("#tab-delivery").click();
   await page.getByRole("button",{name:"Permanently waive"}).click();
-  await page.locator("dialog[open]").getByText(/Skill · 已豁免/).first().waitFor();
+  await page.locator("#reader-delivery").getByText(/Skill · 已豁免/).first().waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(async id=>(await (await fetch("/app/board/"+id+"/delivery")).json()).Revision,deliveryProject),2);
   await page.reload();
@@ -411,6 +413,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Parent item", { exact: true }).click();
   {
+    await page.locator("#tab-delivery").click();
     const shelf = page.locator(".file-library").filter({hasText:"Attachments"}).first();
     await shelf.locator("summary").first().click();
     await shelf.locator(".file-drop input").setInputFiles({name:"proof.png",mimeType:"image/png",buffer:Buffer.from(pixel,"base64")});
@@ -506,6 +509,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   });
   await observer.goto(page.url());
   await observer.getByText("Add subtask").waitFor();
+  await page.locator("#tab-overview").click();
   await page.getByText("Add subtask").click();
   const prepare = page.getByLabel(/Prepare task for agents/);
   assert.equal((await prepare.boundingBox()).width, 18);
@@ -823,6 +827,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     return sessions;
   });
   await page.getByText("Child item", { exact: true }).click();
+  await page.locator("#tab-activity").click();
   await page.getByText(/Linked sessions · 3/).click();
   const commands=page.getByRole("button",{name:"Copy Command"});
   assert.equal(await commands.count(),2);
@@ -835,6 +840,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.ok(note.includes(linked[2].ID)&&note.includes("Child item")&&note.includes("decision recorded")&&!note.includes("test-placeholder"));
   await page.evaluate(()=>window.restoreSessionTest());
   await page.getByText(/Linked sessions · 3/).click();
+  await page.locator("#tab-overview").click();
   await page
     .getByRole("dialog")
     .getByText(/Cancelled/)
@@ -846,8 +852,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   await saveEdit.click();
   await page.getByRole("dialog").getByText("Cancelled correction", {exact:true}).waitFor();
   await page.getByRole("dialog").getByText("Cancelled", {exact:true}).first().waitFor();
+  await page.locator("#tab-checks").click();
   await page.getByRole("dialog").getByText("Show detail", {exact:true}).first().waitFor();
   await page.getByText("No criterion evidence on file").waitFor();
+  await page.locator("#tab-overview").click();
   await page.getByRole("dialog").getByText("Design", { exact: true }).waitFor();
   await page
     .getByRole("dialog")
@@ -883,12 +891,12 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.locator(".column").first().getByText("Owner override", {exact:true}).waitFor();
     const review = page.locator(".review-dialog");
   await page.locator(".column").first().getByText("Owner override", {exact:true}).click();
-  await page.locator(".task-properties").getByRole("button",{name:"Retrospective",exact:true}).click();
+  await page.locator(".task-tools").getByRole("button",{name:"Retrospective",exact:true}).click();
   await review.getByLabel("Title",{exact:true}).fill("One review per ticket");
   await review.getByLabel("Findings").fill("Keep the delivery evidence");
   await review.getByText("Save retrospective").click();
   await review.waitFor({state:"hidden"});
-  await page.locator(".task-properties").getByRole("button",{name:"Retrospective",exact:true}).click();
+  await page.locator(".task-tools").getByRole("button",{name:"Retrospective",exact:true}).click();
   await review.getByLabel("Revision").waitFor();
   assert.equal(await review.getByLabel("Findings").inputValue(),"Keep the delivery evidence");
   await review.getByText("Close",{exact:true}).click();

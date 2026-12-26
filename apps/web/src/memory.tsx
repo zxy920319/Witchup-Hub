@@ -75,8 +75,9 @@ export function MemoryDialog(props: Props & { close: () => void }) {
     </Modal>
   );
 }
-export function TaskMemory(props: Props) {
+export function TaskMemory({standalone, ...props}: Props & {standalone?: boolean}) {
   const [open, toggle] = useState(false);
+  if (standalone) return <Memory {...props} />;
   return (
     <details onToggle={(e) => toggle(e.currentTarget.open)}>
       <summary>{t("Related memory", "相关记忆")}</summary>

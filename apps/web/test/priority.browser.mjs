@@ -250,6 +250,7 @@ export async function checkPriority(page, projects, rows, mobile){
   await page.addInitScript(()=>{Object.defineProperty(window,"localStorage",{get(){throw new DOMException("Denied","SecurityError")}})});
   await page.goto(base+"#board?project="+project+"&ticket="+task.ID);
   const detail=page.locator("dialog[open]").last();
+  await click(detail.locator("#tab-activity"));
   const device=detail.getByLabel("已配对设备");
   await device.locator("option").last().waitFor({state:"attached"});
   assert.equal(await device.inputValue(),"");
@@ -257,6 +258,7 @@ export async function checkPriority(page, projects, rows, mobile){
   page.once("dialog",d=>d.dismiss());
   await click(button("仅评审工单"));
   assert.equal(queued,0);
+  await click(detail.locator("#tab-delivery"));
   await click(detail.locator("summary").filter({hasText:"附件"}).first());
   const drop=detail.locator(".file-drop").first();
   const chooser=page.waitForEvent("filechooser");
