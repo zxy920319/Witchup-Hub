@@ -34,14 +34,14 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 		if err == nil {
 			result, err = json.Marshal(view)
 		}
-	case "runs", "run":
+	case "runs", "run", "matches":
 		if in.Request == nil || in.Project == uuid.Nil || in.Offset < 0 {
 			w.WriteHeader(400)
 			return
 		}
 		s.ownerAutomationRun(w, r, owner, in.Project, in.Key, in.Kind, *in.Request, in.Offset)
 		return
-	case "draft", "publish", "select", "caller":
+	case "draft", "publish", "select", "disable", "caller":
 		cmd := db.Command{WorkspaceID: ws, ProjectID: s.app.project, ActorID: owner, Key: in.Key, Operation: "POST /app/board/automation", Payload: raw}
 		if in.Kind == "caller" {
 			if in.Caller == nil || in.Project == uuid.Nil {

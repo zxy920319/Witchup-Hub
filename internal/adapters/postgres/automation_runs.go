@@ -118,11 +118,28 @@ func (x *runner) start(in a.Request) error {
 	if err != nil {
 		return a.Denied
 	}
-	r.Progress = a.Progress{Status: "running", Generation: 1, Parameters: params}
-	_, err = x.q.db.Exec(x.ctx, `INSERT INTO automation_runs(workspace_id,project_id,id,ticket_id,definition_id,revision_id,actor_id,session_id,progress)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, x.Workspace, x.Project, r.ID, r.Ticket, r.Definition, r.Revision, r.Actor, r.Session, r.Progress)
+	return x.insert(params, "running")
+}
+func (x *runner) insert(params a.Parameters, status string) error {
+	r := &x.run
+	r.Progress = a.Progress{Status: status, Generation: 1, Parameters: params}
+	if _, err := x.input(true); err != nil {
+		return err
+	}
+	var requirement int64
+	if err := x.q.db.QueryRow(x.ctx, BoardView+"SELECT coalesce((SELECT (ticket->>'automation_requirement')::bigint FROM edits WHERE ticket_id=$3),1)", x.Workspace, x.Project, r.Ticket).Scan(&requirement); err != nil {
+		return err
+	}
+	tag, err := x.q.db.Exec(x.ctx, `INSERT INTO automation_runs(workspace_id,project_id,id,ticket_id,definition_id,revision_id,actor_id,session_id,progress,requirement,exclusive_group)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nullif($11,'')) ON CONFLICT DO NOTHING`, x.Workspace, x.Project, r.ID, r.Ticket, r.Definition, r.Revision, r.Actor, r.Session, r.Progress, requirement, x.plan.Exclusive)
 	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return duplicateRequirement
+	}
+	if status != "running" {
+		return nil
 	}
 	return x.event("", "invoke", nil, params)
 }

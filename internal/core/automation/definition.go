@@ -10,6 +10,7 @@ import (
 // Recipe contains only the operations supported by the first caller adapter.
 // References point backward and are checked against the producer's output type.
 type Recipe struct {
+	Exclusive    string             `json:"exclusive_group,omitempty"`
 	Title        string             `json:"title"`
 	Protocol     int                `json:"protocol_version"`
 	Trigger      string             `json:"trigger"`
@@ -19,6 +20,8 @@ type Recipe struct {
 }
 
 type Mapping struct {
+	OnLabel     string   `json:"on_label,omitempty"`
+	OnCreate    bool     `json:"on_create,omitempty"`
 	Label       string   `json:"label,omitempty"`
 	InvokeLabel string   `json:"invoke_label,omitempty"`
 	Choices     []string `json:"choices,omitempty"`
@@ -60,6 +63,9 @@ func (r Recipe) Validate() error {
 	if r.Protocol != Protocol || r.Trigger != "invoke" || strings.TrimSpace(r.Title) == "" || len(r.Title) > 512 || len(r.Steps) == 0 || len(r.Steps) > 32 || len(r.Projects) == 0 || len(r.Projects) > 100 {
 		return fmt.Errorf("invalid definition or protocol")
 	}
+	if r.Exclusive != "" && !stepName.MatchString(r.Exclusive) {
+		return fmt.Errorf("invalid exclusive group")
+	}
 	kinds := map[string]string{}
 	for i, s := range r.Steps {
 		if !stepName.MatchString(s.ID) || kinds[s.ID] != "" {
@@ -88,6 +94,9 @@ func (r Recipe) Validate() error {
 			if strings.TrimSpace(v) == "" {
 				return fmt.Errorf("empty caller choice")
 			}
+		}
+		if m.OnCreate && m.OnLabel == "" || strings.TrimSpace(m.OnLabel) != m.OnLabel {
+			return fmt.Errorf("invalid label trigger")
 		}
 		if _, err = r.Resolve(id, ""); err != nil {
 			return err

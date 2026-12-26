@@ -121,6 +121,8 @@ func (s *ownerServer) ownerAutomationRun(w http.ResponseWriter, r *http.Request,
 	switch {
 	case in.Ticket == uuid.Nil:
 		err = db.ErrInvalidCommand
+	case kind == "matches":
+		result, err = db.New(pool).TicketMatches(ctx, ws, project, in.Ticket, offset)
 	case kind == "runs":
 		result, err = db.New(pool).TicketRuns(ctx, ws, project, in.Ticket, offset)
 	case in.Action == "get":

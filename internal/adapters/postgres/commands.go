@@ -33,6 +33,7 @@ type Command struct {
 }
 
 type Reply struct {
+	delta  *labelChange
 	Status int32
 	Body   []byte
 	ETag   string
@@ -133,6 +134,11 @@ func ExecuteOnce(ctx context.Context, pool *pgxpool.Pool, cmd Command, apply Mut
 		})
 		if err != nil {
 			return err
+		}
+		if reply.delta != nil {
+			if err = q.matchLabels(ctx, cmd, id, *reply.delta, uuid.Nil); err != nil {
+				return err
+			}
 		}
 		for _, m := range messages {
 			err = q.enqueue(ctx, enqueueParams{
