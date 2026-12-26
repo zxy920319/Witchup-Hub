@@ -123,6 +123,9 @@ dialog.notice-drawer {
 .notice-drawer a {
   color: #5d3ba4;
 }
+.notice-settings { min-width: 0; border: 0; padding: 0; margin: 0; }
+.notice-settings select { max-width: 100%; }
+.notice-settings :disabled { cursor: not-allowed; }
 .notice-settings label {
   display: flex;
   align-items: center;

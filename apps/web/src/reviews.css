@@ -1,3 +1,12 @@
+.review-dialog .review-recovery {
+  margin-block: 10px;
+  padding: 12px;
+  border-inline-start: 3px solid var(--accent);
+  background: var(--well);
+  overflow-wrap: anywhere;
+}
+.review-dialog .review-recovery button { min-height: 44px; margin: 4px; }
+.review-dialog .review-recovery details { max-height: 30vh; overflow: auto; }
 .review-dialog {
   width: min(38rem, 94vw);
   max-height: 88dvh;

@@ -331,6 +331,9 @@ export async function testApp(browser, origin, password,access,ticket) {
   await advanceRecord(3,"Implemented · awaiting verification");
   await panel.getByLabel("Change version or URL").fill("Instructions v4");
   await panel.getByLabel("Expected improvement").fill("Catch missing packages early");
+  // A delayed focus after choosing the next state must not steal typing.
+  assert.equal(await panel.getByLabel("Change version or URL").inputValue(), "Instructions v4");
+  assert.equal(await panel.getByLabel("Expected improvement").inputValue(), "Catch missing packages early");
   await advanceRecord(4,"Verified effective");
   await panel.getByLabel("Later case").selectOption({index:1});
   await panel.getByLabel("Observed evidence").fill("Review caught missing installer before merge");

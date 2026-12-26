@@ -144,8 +144,12 @@ export function Inbox({
       set([]);
       history([]);
       projects({});
-      preferences(undefined);
-      configure(false);
+      // A stream refresh can fail while preferences are being edited.
+      // Keep that independent form mounted until the user dismisses it.
+      if (!settingsGuard.current) {
+        preferences(undefined);
+        configure(false);
+      }
       attention?.(0);
       warn(t("Notifications unavailable. Retry.", "通知暂不可用，请重试。"));
       for (const entry of popups.current.values()) entry.popup.close();
@@ -153,10 +157,12 @@ export function Inbox({
     }
   }
   function open(index = 0) {
+    if (settingsGuard.current && !settingsGuard.current.canDismiss()) return false;
     configure(false);
     view(index);
     if (!dialog.current?.open) dialog.current?.showModal();
     void refresh();
+    return true;
   }
   useEffect(() => {
     let stopped = false, healthy = false,
@@ -187,8 +193,7 @@ export function Inbox({
     };
     const show = () => open(2);
     const openSettings = () => {
-      open();
-      void options();
+      if (open()) void options();
     };
     const push = (e: MessageEvent) => {
       if (e.data === "witchup-inbox") open();
