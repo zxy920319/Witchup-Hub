@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t } from "./pwa-language";
 import { type Card, url } from "./board-client";
 type Target = { Kind: string; Environment: string; Steps?: string[] };
 const sequences: Record<string, string[]> = {
@@ -267,6 +268,17 @@ export function DeliverySummary({
         待交付 {items.length}　
         {[...kinds].map((k) => k + " " + matches(k).length).join(" · ")}
       </summary>
+      {!items.length && !Object.keys(d.book.Releases || {}).length &&
+        <p>{t("No delivery plans or releases recorded for this project.", "此项目尚未登记交付批次或待交付计划。")}</p>}
+      {Object.entries(d.book.Releases || {}).reverse().map(([id, batch]) =>
+        <section key={id}>
+          <strong>{batch.Product} · {batch.Version} · {batch.Target.Environment}</strong>
+          <p>{batch.Scope} · {labels[batch.Decision] || batch.Decision || t("Awaiting decision","等待决定")}</p>
+          {batch.Tickets.map(ticket=>{
+            const card=cards.find(c=>c.ID===ticket);
+            return card ? <button type="button" key={ticket} onClick={()=>open(card)}>{card.Key} · {card.Title}</button> : <small key={ticket}>{ticket} </small>;
+          })}
+        </section>)}
       {["", ...kinds].map((k) => (
         <button
           type="button"
