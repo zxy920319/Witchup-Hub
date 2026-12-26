@@ -94,7 +94,7 @@ func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardE
 		reply, _, err = q.ManageProject(ctx, cmd, req)
 	} else {
 		var owner bool
-		err = q.db.QueryRow(ctx, "SELECT EXISTS(SELECT FROM actors WHERE workspace_id=$1 AND id=$2 AND role='owner' AND NOT disabled)", access.Workspace, access.Actor).Scan(&owner)
+		err = q.db.QueryRow(ctx, "SELECT EXISTS(SELECT FROM actors a WHERE a.workspace_id=$1 AND a.id=$2 AND NOT a.disabled AND (a.role='owner' OR EXISTS(SELECT FROM automation_grants g WHERE g.workspace_id=$1 AND g.project_id=$3 AND g.writer=a.id AND g.enabled AND g.until_at>clock_timestamp())))", access.Workspace, access.Actor, e.Project).Scan(&owner)
 		if err != nil {
 			return id, err
 		}
@@ -103,6 +103,7 @@ func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardE
 		}
 		cmd.Operation = "POST /app/board/edit/" + e.ID.String()
 		cmd.Payload, _ = json.Marshal(e)
+		e.automationWriter = access.Actor
 		reply, _, err = q.applyBoardEdit(ctx, access.Workspace, e, false, false)
 	}
 	if err != nil {

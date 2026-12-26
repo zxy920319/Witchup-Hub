@@ -24,9 +24,9 @@ a new service.
 
 Unimplemented operations are unavailable. A binding can grant multiple
 operations explicitly. Deny missing permissions and unknown versions. Never
-infer prompt access from review or development privileges. Assistant
-registration v1 continues to accept only ticket.review. A future adapter
-must negotiate protocol_version 1 and automation.prompt separately and
+infer prompt access from review or development privileges. Legacy Assistant
+registration remains review-only. New clients negotiate automationVersion 1
+and automation.prompt separately and
 recheck device availability. The caller has no device heartbeat dependency.
 
 ## Producer and consumer
@@ -248,3 +248,34 @@ successful runs occupy the slot. Competing calls return 409
 requirement_already_started. A losing event keeps its decision. To roll back,
 disable entries and drain runs before reverting code and migration 90.
 Preserve the database backup for event history.
+
+## Device grants and prompt steps (migration 91)
+
+Owner kind grant takes project_id, definition id, revision_id, request_id,
+grant version (zero creates), and grant with enabled, device_id, provider
+(local), exact model, until (RFC3339), fields (title, prompt, optionally
+description), actions (load, analyze, label as used) and optional transfer.
+Disable by sending enabled false and the same device_id. Transfer true
+explicitly rebinds unfinished waits in this project and revision. An existing
+grant never combines with another grant. No historical input is included.
+The grant writer is a dedicated actor without a session or Owner rights.
+Back up before migration. Keep compatible readers for committed effects.
+A rollback refuses to remove the writer mapping while receipts depend on it.
+
+Reconcile advertises automationVersion 1 independently of developmentVersion.
+A ready local device opts in at register and each renew with automationVersion
+1 and capabilities ["ticket.review","automation.prompt"]. Keep the original
+device heartbeat. POST /assistant/v1/automation with the same bearer, Origin,
+deviceId, projectId, instanceId, generation, leaseId, requestId and
+automationVersion plus automation (up to 64 KiB, envelope 256 KiB).
+Use action claim. An idle response has no inputs. Otherwise use assignment
+(step identity, holder and expires_at), prompts, title and optional description.
+Use action renew or submit with run_id and submission (the step identity only,
+plus output for submit). A step lasts 45 seconds. Reclaim increments generation.
+After 8 issued attempts the run pauses. A new registration invalidates
+uncommitted work. A lost submit is checked with action reconcile, run_id and
+the original requestId before replay. Accepted returns no model input. A
+different payload conflicts. 403 means access denied, 409 a stale or changed
+step, 422 invalid output. No automatic transfer or silent provider fallback.
+Owner run history exposes wait_reason including device_offline, renew_grant,
+device_restarted, device_incompatible or step_expired.

@@ -17,6 +17,7 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 	var in struct {
 		db.DefinitionRequest
 		Project uuid.UUID            `json:"project_id"`
+		Grant   *db.AutomationGrant  `json:"grant,omitempty"`
 		Caller  *db.CallerPermission `json:"caller,omitempty"`
 		Request *a.Request           `json:"request,omitempty"`
 		Offset  int                  `json:"offset,omitempty"`
@@ -41,10 +42,10 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 		}
 		s.ownerAutomationRun(w, r, owner, in.Project, in.Key, in.Kind, *in.Request, in.Offset)
 		return
-	case "draft", "publish", "select", "disable", "caller":
+	case "draft", "publish", "select", "disable", "caller", "grant":
 		cmd := db.Command{WorkspaceID: ws, ProjectID: s.app.project, ActorID: owner, Key: in.Key, Operation: "POST /app/board/automation", Payload: raw}
-		if in.Kind == "caller" {
-			if in.Caller == nil || in.Project == uuid.Nil {
+		if in.Kind == "caller" || in.Kind == "grant" {
+			if (in.Kind == "caller" && in.Caller == nil) || (in.Kind == "grant" && in.Grant == nil) || in.Project == uuid.Nil {
 				w.WriteHeader(400)
 				return
 			}
@@ -52,6 +53,9 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 		}
 		var reply db.Reply
 		reply, _, err = db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+			if in.Kind == "grant" {
+				return q.SetGrant(ctx, cmd, in.DefinitionRequest, *in.Grant)
+			}
 			if in.Kind == "caller" {
 				return q.SetCaller(ctx, cmd, in.DefinitionRequest, *in.Caller)
 			}
