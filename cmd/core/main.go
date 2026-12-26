@@ -43,7 +43,7 @@ func main() {
 				os.Exit(1)
 			}
 			return
-		case "memory-status", "memory-sync", "memory-rebuild":
+		case "memory-status", "memory-sync", "memory-rebuild", "memory-local-enable", "memory-local-freeze", "memory-local-rollback":
 			if err := memoryAdmin(ctx, os.Args[1]); err != nil {
 				slog.Error("Memory operation failed; check memory-status")
 				os.Exit(1)

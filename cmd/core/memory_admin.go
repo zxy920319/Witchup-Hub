@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"time"
@@ -26,12 +27,25 @@ func memoryAdmin(parent context.Context, action string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := configuredMemory(app, compat.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), compat.Getenv("WUMODE_MEMORY_BRANCH"))
+	server := ownerServer{store: store, github: app}
+	cfg, err := server.configureLibrary()
 	if err != nil || cfg == nil {
 		return githubapp.ErrInvalid
 	}
 	index := store.MemoryIndex(cfg.RepositoryID, cfg.Branch)
-	if action != "memory-status" {
+	server.memorySource = cfg
+	if server.localMemory != nil {
+		if err = server.localAdmin(ctx, action); err != nil {
+			return err
+		}
+	} else if action != "memory-status" {
+		if action != "memory-sync" && action != "memory-rebuild" {
+			return githubapp.ErrInvalid
+		}
+		var managed bool
+		if err = store.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM memory_local_refs WHERE workspace_id=$1)", store.Workspace).Scan(&managed); err != nil || managed {
+			return githubapp.ErrInvalid
+		}
 		err = index.Sync(ctx, cfg.RepositoryID, cfg.Branch,
 			func(ctx context.Context) (string, error) { return app.MemoryTip(ctx, *cfg) },
 			func(ctx context.Context, sha string) (knowledge.Manifest, error) {
@@ -46,6 +60,16 @@ func memoryAdmin(parent context.Context, action string) error {
 	if err != nil {
 		return err
 	}
+	if server.localMemory != nil {
+		var local struct {
+			Baseline, Head string
+			Writable       bool
+		}
+		if e := store.Pool.QueryRow(ctx, "SELECT baseline,head,writable FROM memory_local_refs WHERE workspace_id=$1", store.Workspace).Scan(&local.Baseline, &local.Head, &local.Writable); e != nil && !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"Local": local, "Index": status})
+	}
 	return json.NewEncoder(os.Stdout).Encode(status)
 }
 
@@ -56,21 +80,35 @@ func memoryBudget(parent context.Context, commit string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := configuredMemory(app, compat.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), compat.Getenv("WUMODE_MEMORY_BRANCH"))
+	server := ownerServer{github: app}
+	cfg, err := server.configureLibrary()
 	if err != nil || cfg == nil {
 		return githubapp.ErrInvalid
 	}
 	if commit == "" {
-		commit, err = app.MemoryTip(ctx, *cfg)
+		if server.localMemory != nil {
+			commit, err = server.localMemory.Head(ctx)
+		} else {
+			commit, err = app.MemoryTip(ctx, *cfg)
+		}
 		if err != nil {
 			return err
 		}
 	}
-	tree, err := app.OpenMemoryTree(ctx, cfg.RepositoryID, commit)
+	var tree knowledge.Manifest
+	if server.localMemory != nil {
+		tree, err = server.localMemory.Tree(ctx, commit)
+	} else {
+		tree, err = app.OpenMemoryTree(ctx, cfg.RepositoryID, commit)
+	}
 	if err != nil {
 		return err
 	}
-	report, err := knowledge.MeasureInput(tree)
+	sized, ok := tree.(knowledge.SizedManifest)
+	if !ok {
+		return githubapp.ErrInvalid
+	}
+	report, err := knowledge.MeasureInput(sized)
 	if err != nil && !errors.Is(err, knowledge.ErrCorpusBudget) {
 		return err
 	}

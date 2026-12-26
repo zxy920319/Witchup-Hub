@@ -91,6 +91,12 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	}
 	api("manage", restricted.Hub[p1], remote.Request{Kind: "create_project", Title: "Denied", Source: "DENIED", Project: p1, Native: native, Key: uuid.New(), Object: uuid.New()}, 403)
 	a := status(p1, b.Hub[p1], native, 200)
+	work := remote.Request{Kind: "memory_read", Project: p1, Native: native, Task: json.RawMessage(`{"Action":"capabilities"}`)}
+	api("manage", b.Hub[p1], work, 200)
+	work.Task = json.RawMessage(`{"Action":"settings","Mode":"auto"}`)
+	api("manage", b.Hub[p1], work, 403)
+	work.Task = json.RawMessage(`{"Action":"list","Scope":"personal"}`)
+	api("manage", b.Hub[p1], work, 403)
 	if !bytes.Contains(a.Context, []byte(`"memory_read":true`)) || !bytes.Contains(a.Context, []byte(`"unified_device":true`)) {
 		t.Fatal("undiscoverable consent")
 	}

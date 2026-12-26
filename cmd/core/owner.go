@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/localgit"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"log/slog"
@@ -59,6 +60,7 @@ type ownerServer struct {
 	messengerRunning atomic.Bool
 	github           *githubapp.App
 	memorySource     *githubapp.MemorySource
+	localMemory      *localgit.Repo
 	hookKey          []byte
 	tailnet          *tailnetOwner
 	app              *installedCalendar
@@ -405,7 +407,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/owner/personal-memory" {
-		s.personalMemory(w, r)
+		s.personalMemory(w, r, uuid.MustParse(event.SessionID))
 		return
 	}
 	if r.URL.Path == "/owner/assistant" {

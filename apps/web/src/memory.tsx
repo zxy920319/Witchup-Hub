@@ -4,6 +4,7 @@ import { t } from "./pwa-language";
 import { boardRoute } from "./board-route";
 import type { Project } from "./board-client";
 import "./memory.css";
+import { MemoryTools } from "./memory-tools";
 import MapView from "./memory-graph";
 export type Item = {
   ID: string;
@@ -18,6 +19,7 @@ export type Link = { From: string; To: string; Kind: string; Evidence: string };
 export type Library = { Nodes: Item[]; Edges: Link[] };
 type Data = {
   library: Library;
+  local?: boolean;
   commit: string;
   snapshot: string;
   markdown: string;
@@ -164,6 +166,7 @@ export function Memory(props: Props) {
   }
   return (
     <div className="mem">
+      {data && !task && !compact && <MemoryTools key={project} project={project} csrf={csrf} reload={()=>{}}/>}
       {other && (
         <button type="button" onClick={() => compare("")}>
           {t("Current project only", "仅当前项目")}
@@ -420,7 +423,7 @@ function Browser({
       )}
       {item.Path && source && !unverified && body.id === selected && (
         <>
-          <a
+          {source.local?<small>Git · {source.commit.slice(0,10)}</small>:<a
             href={
               "https://github.com/zxy920319/WuMode-Memory/blob/" +
               source.commit +
@@ -432,7 +435,7 @@ function Browser({
           >
             {t("Open in Memory", "在 Memory 打开原文")} ↗{" "}
             {source.commit.slice(0, 10)}
-          </a>
+          </a>}
           <pre>{body.text}</pre>
         </>
       )}

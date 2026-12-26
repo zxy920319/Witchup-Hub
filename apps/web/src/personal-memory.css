@@ -47,3 +47,11 @@ dialog.hub-modal.personal-memory { width: min(94vw, 710px); }
   dialog.hub-modal.personal-memory { width: 100%; }
   .personal-memory input[type="search"] { flex-basis: 100%; }
 }
+.personal-memory { overflow-wrap: anywhere; }
+.personal-memory .pm-tools, .pm-tools.personal-memory { margin: 0 0 18px; }
+.pm-tools button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.personal-memory .pm-picker { position: relative; overflow: hidden; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.personal-memory .pm-picker:focus-within { outline: 2px solid var(--accent); }
+.personal-memory .pm-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.personal-memory summary { cursor: pointer; }
+.personal-memory .pm-tools article { margin: 0; }
