@@ -42,6 +42,29 @@ export async function testApp(browser, origin, password,access,ticket) {
   }
   const pocket = await context.newPage();
   pocket.setDefaultTimeout(9000);
+  await pocket.goto(app+"#home");
+  await pocket.getByRole("button",{name:"My memories"}).click();
+  const memories = pocket.getByRole("dialog",{name:"My memories"});
+  const memoryAction = name => memories.getByRole("button",{name,exact:true}).click();
+  await memoryAction("New memory");
+  await memories.getByLabel("Title",{exact:true}).fill("Reading order");
+  await memories.getByLabel("Content",{exact:true}).fill("Summary first");
+  await memoryAction("Save");
+  const savedMemory = memories.locator("article").filter({hasText:"Reading order"});
+  await savedMemory.getByText("Edit",{exact:true}).click();
+  await memories.getByLabel("Content",{exact:true}).fill("Examples first");
+  await memoryAction("Save");
+  await savedMemory.getByText("Examples first").waitFor();
+  await savedMemory.getByText("History",{exact:true}).click();
+  await memoryAction("Review restore");
+  await memoryAction("Save");
+  await savedMemory.getByText("Summary first").waitFor();
+  const exported = pocket.waitForEvent("download");
+  await savedMemory.getByText("Export JSON",{exact:true}).click();
+  assert.match((await exported).suggestedFilename(), /-v3\.json$/);
+  assert.ok(await memories.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await pocket.keyboard.press("Escape");
+  await memories.waitFor({state:"hidden"});
   for(const width of [390,1280]){
     await pocket.setViewportSize({width,height:844});
     await pocket.goto(app+"#ideas");
