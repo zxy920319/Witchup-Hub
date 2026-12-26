@@ -4,6 +4,7 @@ import { NetworkFirst } from "workbox-strategies";
 // Only public, build-time assets. Session, feed and calendar requests never match.
 const shell = [
   "/app/",
+  "/app/classic/",
   "/app/calendar.js",
   "/app/runtime.js",
   "/app/calendar.css",

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { TaskFrom } from "./task-from";
+import { modern } from "./experience";
 import Markdown from "react-markdown";
 import { Artifacts } from "./artifact-panel";
 import { ideasApi, label, problem, states, type Idea } from "./ideas";
@@ -288,6 +290,10 @@ export function IdeaDetail({
       ) : (
         <>
           <h2>{v.title}</h2>
+          {modern&&<TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
+            title={v.title} project={scope} description={async()=>[v.original,v.summary,t("Idea","想法")+" · "+id+" · v"+v.version].filter(Boolean).join("\n\n")}
+            link={(card,dest)=>void save({link:{kind:"ticket",target:card.ID,label:card.Title,address:""}},dest)}/>}
+
           <Artifacts csrf={csrf} project={scope} idea={id} />
           <small>
             {id} · v{v.version}

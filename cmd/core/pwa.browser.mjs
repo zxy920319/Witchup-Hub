@@ -65,7 +65,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await pocket.close();
   await responsiveBoard(page, app);
   await checkDrawer(page);
-  await page.locator(".mobile-hub a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
+  await page.locator(".next-bottom a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
   const catalog=page.locator(".library");
   const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
   await checkDrawer(page);
@@ -126,6 +126,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.setViewportSize({width:390,height:844});
   await sourceCard.getByRole("link",{name:"Home",exact:true}).click();
+  await page.locator(".next-overview").waitFor();
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await page.getByText("Parent item",{exact:true}).waitFor();
   // One owner-authorized exception, with a stale revision replay.
   const deliveryProject = await page.evaluate(async () => {
@@ -823,6 +825,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page
     .getByLabel("Project", { exact: true })
     .selectOption({ label: "Second" });
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await page.locator(".stages button").nth(1).click();
   await page.locator(".column").nth(1).getByText("Backfilled collection", {exact:true}).waitFor();
   await page.locator(".stages button").first().click();
@@ -839,10 +842,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await review.getByLabel("Findings").inputValue(),"Keep the delivery evidence");
   await review.getByText("Close",{exact:true}).click();
   await page.keyboard.press("Escape");
-  await page.locator(".stages button").nth(3).click();
-  await page.locator(".review-column").getByText("One review per ticket").waitFor();
-  await page.locator(".stages button").first().click();
-  await page.locator('.mobile-hub a[href="#board?reviews=1"]').click();
+  await page.locator(".next-tabs").getByText("Reviews",{exact:true}).click();
+  await page.locator(".next-reviews").getByText("One review per ticket").waitFor();
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
+  await page.locator('.next-bottom a[href="#board?reviews=1"]').click();
   await review.getByLabel("Search reports").fill("delivery evidence");
   await review.getByText("One review per ticket").waitFor();
   await review.getByText("Close",{exact:true}).click();
@@ -852,6 +855,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page
     .getByLabel("Project", { exact: true })
     .selectOption({ label: "Home" });
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await history();
   await page.getByText("Child item", { exact: true }).waitFor();
   await page.evaluate(() => {
@@ -1075,7 +1079,13 @@ export async function testApp(browser, origin, password,access,ticket) {
       .evaluate((e) => getComputedStyle(e).paddingLeft),
     "12px",
   );
-  await page.getByText("Account & sign out").filter({ visible: true }).click();
+  async function accountLink() {
+    await page.locator(".next-bottom").getByRole("button", { name: "More" }).click();
+    const more = page.locator(".next-dialog[open]");
+    await more.getByRole("link", { name: "Classic view" }).waitFor();
+    return more.getByRole("link", { name: "Account & sign out" });
+  }
+  await (await accountLink()).click();
   await page.getByText("Install WuMode Hub", { exact: true }).click();
   await page.getByText(/Chrome or Edge/).waitFor();
   assert.equal(
@@ -1084,9 +1094,10 @@ export async function testApp(browser, origin, password,access,ticket) {
       .evaluate((e) => getComputedStyle(e).paddingLeft),
     "12px",
   );
-  await page.getByText("Account & sign out").click();
+  await (await accountLink()).click();
   await page.getByText("Open calendar").click();
-  await page.getByText("Account & sign out").waitFor();
+  await (await accountLink()).waitFor();
+  await page.keyboard.press("Escape");
 
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   if ((process.env.WUMODE_TEST_INSTALL || process.env.WITCHUP_TEST_INSTALL) === "1") {
@@ -1122,6 +1133,7 @@ export async function testApp(browser, origin, password,access,ticket) {
       "/app/512.png",
       "/app/calendar.css",
       "/app/calendar.js",
+      "/app/classic/",
       "/app/manifest.webmanifest",
       "/app/runtime.js",
     ],
@@ -1219,7 +1231,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     return id;
   });
   assert.ok(id);
-  await page.getByText("Account & sign out").click();
+  await (await accountLink()).click();
   const sibling = await page.context().newPage();
   await sibling.goto(origin + "/owner/");
   await sibling.getByText("Open board").waitFor();
@@ -1350,19 +1362,16 @@ async function responsiveBoard(page, app) {
     );
     assert.equal(
       await page.locator(".column:visible").count(),
-      width <= 660 ? 1 : 4,
-    );
-    assert.ok(
-      await page
-        .locator(".cards .card")
-        .first()
-        .evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight),
-      "First card should fit at width " + width,
+      width <= 660 ? 1 : 3,
     );
     if ((process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS))
       await page.screenshot({
         path: (process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS) + "/" + width + ".png",
       });
+    const bottom = await page.locator(".cards .card").first().evaluate(e => e.getBoundingClientRect().bottom);
+    const navigation = await page.locator(".next-bottom").boundingBox();
+    const available = navigation?.y ?? page.viewportSize().height;
+    assert.ok(bottom <= available, "First card should fit above navigation at width " + width + ", bottom " + bottom + ", available " + available);
   }
   await page
     .getByRole("button", {

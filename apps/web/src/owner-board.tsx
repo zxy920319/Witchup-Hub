@@ -1,4 +1,8 @@
 /// <reference types="vite/client" />
+import {blankCard} from "./task-from";
+import {classic,modern} from "./experience";
+import {Compare,Navigation} from "./navigation";
+import {ProjectOverview} from "./project-overview";
 import {useBoardSearch,useDonePage} from "./board-loading";
 import "./board-loading.css";
 import { ProjectTimeline } from "./project-timeline";
@@ -42,7 +46,7 @@ import { EditTicket } from "./ticket-editor";
 import { boardRoute } from "./board-route";
 type Prompt = Event & { prompt(): Promise<void> };
 let promptEvent: Prompt | undefined;
-if (location.pathname === "/app/") {
+if (modern||classic) {
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     promptEvent = event as Prompt;
@@ -130,6 +134,8 @@ export function OwnerBoard({
   const [projects, list] = useState<Project[]>([]);
   const [project, select] = useState("");
   const initial = useRef(new URLSearchParams(location.hash.split("?")[1]));
+  const [reviewPanel, viewReviews]=useState(false);
+  const [overview, overviewMode]=useState(modern&&initial.current.has("overview")&&!initial.current.has("ticket"));
   const [requested, choose] = useState(() => {
     const id = initial.current.get("project") || "";
     return /^[0-9a-f-]{36}$/i.test(id) ? id : "";
@@ -156,32 +162,7 @@ export function OwnerBoard({
   const [fold, collapse] = useState<string[]>([]);
   function create(parent: string | null, id = crypto.randomUUID() as string) {
     toggle(false);
-    const next: Card = {
-      ID: id,
-      Parent: parent,
-      Type: projects.find((p) => p.ID === project)?.DefaultType || "general",
-      Title: "",
-      Description: "",
-      Priority: "",
-      Tags: [],
-      State: "todo",
-      Version: 1,
-      Editable: true,
-      Key: "",
-      Assignee: "",
-      Archived: false,
-      Historical: false,
-      Attention: "",
-      Reason: "",
-      Criteria: [],
-      Evidence: [],
-      Commit: "",
-      Summary: "",
-      Progress: "",
-      Rank: 0,
-      Due: "",
-      Restorable: false,
-    };
+    const next=blankCard(id,parent,projects.find(p=>p.ID===project)?.DefaultType||"general");
     newDraft(next);
     show(next);
     setEditing(true);
@@ -547,7 +528,10 @@ export function OwnerBoard({
   }
   const [capturing, setCapturing] = useState(false);
   function capture(parent = scope) {
+    viewReviews(false);
+    overviewMode(false);
     setCapturing(true);
+    if(modern)tree(false);
     setScope(parent);
     toggle(false);
     requestAnimationFrame(() => {
@@ -587,6 +571,8 @@ export function OwnerBoard({
     trail.unshift(node);
   }
   function switchProject(id:string){
+    viewReviews(false);
+    overviewMode(modern);
     reset();
     display(cache.current.get(sessionID+"/"+id) ?? []);
     wait(!cache.current.has(sessionID+"/"+id));
@@ -618,6 +604,7 @@ export function OwnerBoard({
       window.history.state,
       "",
       boardRoute(project, {
+        overview: overview&&!focus,
         change:
           panel && initial.current.get("project") === project
             ? initial.current.get("change") || undefined
@@ -635,6 +622,7 @@ export function OwnerBoard({
     );
   }, [
     project,
+    overview,
     focus,
     loading,
     synced,
@@ -707,6 +695,8 @@ export function OwnerBoard({
     }));
     reset();
     setHistory(includeHistory);
+    viewReviews(false);
+    overviewMode(false);
     setScope(parent.ID);
     const first = columns.findIndex(group => directChildren.some(c => group.includes(c.State)));
     setStage(Math.max(first, 0));
@@ -1159,6 +1149,9 @@ export function OwnerBoard({
   const ready = !offline && !loading && !!project && !readError;
   const reviews=useReviews(project,projects,cards,scope,csrf,ready,panel,show);
   const reviewLink=<a href="#board?reviews=1" onClick={e=>{e.preventDefault();reviews.browse()}}><HubIcon name="AlignLeft"/>{reviews.title}</a>;
+  const compareHash=boardRoute(project,{scope,history,all,compact:dense,tree:outline,state,priority,tag,ticket:!draft?focus:undefined});
+  const sectionPanel=(area:string)=>{setSection(area);manage(true)};
+  const openAssistant=()=>{setAssistantOpen(true);assistantPanel.current?.showModal()};
   const count = ready ? queue.length : "—";
   const logo = (prefix: string) => (
     <span
@@ -1300,7 +1293,11 @@ export function OwnerBoard({
           : undefined
       }
     >
-      <aside className="rail">
+      {modern?<Navigation page="board" board={()=>{viewReviews(false);overviewMode(false)}} project={project} review={()=>reviews.browse()} hash={compareHash}
+        links={cards.map(c=>({label:c.Key+" · "+c.Title,href:boardRoute(project,{ticket:c.ID})}))}>
+        <AssistantStatus csrf={offline?undefined:csrf} project={project} manage={openAssistant}/>
+        {!offline&&<Inbox csrf={csrf}/>}
+      </Navigation>:<aside className="rail">
         <div className="brand">{logo("rail")}WuMode Hub</div>
         <div className="rail-content">
           <div className="workspace">
@@ -1345,15 +1342,16 @@ export function OwnerBoard({
             {[[t("Overview","概览"),"overview"],["Spec","docs"],["Instructions","docs"],[t("Activity","活动记录"),"activity"],[t("Settings","设置"),"settings"]].map(([label,id])=><button type="button" className="project-shortcut" key={label} disabled={!project||offline||busy||!!title} onClick={()=>{setSection(id);manage(true)}}>{label}</button>)}
           </nav>
         </div>
+        <Compare hash={compareHash}/>
         <div className="rail-bottom">
           <span className="avatar owner">O</span>
           <div>
             Owner<small>{account}</small>
           </div>
         </div>
-      </aside>
+      </aside>}
       <section>
-        <nav className="mobile-hub">
+        {!modern&&<nav className="mobile-hub">
           <a href="#projects">{t("Projects","项目")}</a>
           <a href={"#ideas?project="+project}>Ideas</a>
           {reviewLink}<a href="#waza">Waza</a>
@@ -1369,8 +1367,8 @@ export function OwnerBoard({
             {t("Board", "看板")}
           </a>
           {calendar}
-          {account}
-        </nav>
+          {account}<Compare hash={compareHash}/>
+        </nav>}
         <div className="topbar">
           <strong className="mobile-brand">{logo("mob")}WuMode Hub</strong>
           <div className="crumb">
@@ -1394,8 +1392,8 @@ export function OwnerBoard({
             <ProjectSearch session={sessionID} projects={projects} choose={switchProject} disabled={loading||busy||retry||!!title||offline}/>
           </div>
           <div className="actions">
-            <AssistantStatus csrf={offline?undefined:csrf} project={project} manage={()=>{setAssistantOpen(true);assistantPanel.current?.showModal()}}/>
-            {!offline&&<Inbox csrf={csrf}/>}
+            {!modern&&<AssistantStatus csrf={offline?undefined:csrf} project={project} manage={openAssistant}/>}
+            {!modern&&!offline&&<Inbox csrf={csrf}/>}
             <button
               className="change-shortcut"
               disabled={!project || busy || offline || loading || !!title}
@@ -1592,7 +1590,7 @@ export function OwnerBoard({
         </div>
         <div className="content">
           <div className="heading">
-            <h1>{t("Project board", "项目看板")}</h1>
+            <h1>{modern&&projectName?projectName:t("Project board", "项目看板")}</h1>
             <button
               className="primary"
               disabled={!ready}
@@ -1601,6 +1599,25 @@ export function OwnerBoard({
               <HubIcon name="Plus" /> {t("Add task", "添加任务")}
             </button>
           </div>
+          {modern&&project&&<nav className="next-tabs" aria-label={t("Project sections","项目分区")}>
+            <button aria-pressed={overview&&!reviewPanel} disabled={!!title||busy} onClick={()=>{viewReviews(false);overviewMode(true)}}>{t("Overview","概况")}</button>
+            <button aria-pressed={!overview&&!reviewPanel} onClick={()=>{viewReviews(false);overviewMode(false)}}>{t("Board","看板")}</button>
+            <button aria-pressed={reviewPanel} disabled={!ready||!!title} onClick={()=>viewReviews(true)}>{t("Reviews","复盘")}</button>
+            <button disabled={!ready} onClick={()=>setTimeline(true)}>{t("Activity","活动")}</button>
+            <button disabled={!ready||!!title||busy} onClick={()=>sectionPanel("activity")}>{t("Delivery","交付")}</button>
+            <button disabled={!ready||!!title||busy} onClick={()=>sectionPanel("docs")}>{t("Resources","资料")}</button>
+            <button aria-label={t("Project settings","项目设置")} disabled={!ready||!!title||busy} onClick={()=>sectionPanel("settings")}>{t("Settings","设置")}</button>
+          </nav>}
+          {modern&&ready&&<div className="next-utils">
+            <button onClick={()=>{expand(true);jump("queue")}}>{needs} · {count}</button>
+            <button onClick={()=>openMemory(true)}>Memory</button>
+            <button onClick={openAssistant}>Assistant</button>
+            <button disabled={busy||!!title} onClick={()=>sectionPanel("docs")}>Instructions · Spec</button>
+            <button disabled={busy||!!title} onClick={()=>sectionPanel("overview")}>{t("Project & docs","项目与文档")}</button>
+          </div>}
+          {reviewPanel&&ready&&<section className="next-reviews"><button className="review-all" onClick={()=>reviews.browse(project)}>{t("Search project reviews","搜索项目复盘")}</button>{reviews.column}</section>}
+          {modern&&overview&&!reviewPanel&&ready&&<ProjectOverview key={project} project={project} cards={cards}
+            board={()=>overviewMode(false)} about={()=>sectionPanel("about")} activity={()=>setTimeline(true)} show={show} logout={logout}/>}
           {offline && (
             <p role="status">
               {t(
@@ -1696,7 +1713,7 @@ export function OwnerBoard({
                   </div>
                 )}
               </section>
-              <section className="work" id="work">
+              <section className="work" id="work" hidden={overview||reviewPanel}>
                 {scope && <nav className="project-path" aria-label={t("Project path","项目路径")}>
                   <span>{t("Personal workspace","个人工作区")}</span> /
                   <a href="#projects">{t("Projects","项目")}</a> /
@@ -1731,7 +1748,10 @@ export function OwnerBoard({
                 )}
                 <div className="board-toolbar">
                   <div className="board-label">
-                    <h2>{board}</h2>
+                    {modern?<div className="next-view">
+                      <button aria-pressed={!outline} onClick={()=>tree(false)}>{t("Columns","三列")}</button>
+                      <button aria-pressed={outline} onClick={()=>tree(true)}>{t("Task tree","任务树")}</button>
+                    </div>:<h2>{board}</h2>}
                     <span id="board-count">
                       {ready ? visible.length : "—"} {t("tasks", "项")}
                     </span>
@@ -1769,7 +1789,7 @@ export function OwnerBoard({
                   </div>
                 </div>
                 {outline && (
-                  <details className="outline" open>
+                  <details className="outline" open onToggle={e=>{if(modern&&!e.currentTarget.open)tree(false)}}>
                     <summary>{t("Task tree navigation", "任务树导航")}</summary>
                     {!hierarchy.length && (
                       <p>{t("No matching tasks", "没有符合条件的任务")}</p>
@@ -2137,7 +2157,7 @@ export function OwnerBoard({
                       </div>
                     </section>
                   ))}
-                <section className="column review-column" data-active={stage===3&&!capturing?"":undefined}>{reviews.column}</section></div>
+                {!modern&&<section className="column review-column" data-active={stage===3&&!capturing?"":undefined}>{reviews.column}</section>}</div>
               </section>
             </>
           )}
@@ -2272,7 +2292,7 @@ export function OwnerBoard({
             <HubIcon name="ChevronRight" />
             <strong title={draft ? undefined : current?.Key}>{draft ? t("New task", "新建任务") : current?.Key}</strong>
             {!draft && current?.Key && (
-              <TaskLink key={project + current.ID} project={project} ticket={current.Key} />
+              <><TaskLink key={project + current.ID} project={project} ticket={current.Key} /><Compare hash={compareHash}/></>
             )}
           </div>
         }

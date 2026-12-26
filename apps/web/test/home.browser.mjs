@@ -82,6 +82,7 @@ try {
       return r.fulfill({ json: { projects: [], devices: [], grants: [] } });
     const asset = {
       "/app/": "index.html",
+      "/app/classic/": "index.html",
       "/app/calendar.js": "assets/calendar.js",
       "/app/runtime.js":"assets/runtime.js","/app/g6.js":"assets/g6.js",
       "/app/calendar.css": "calendar.css",
@@ -146,6 +147,83 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if(process.env.WUMODE_COMPARE_TEST==="1"){
+    const base="https://fixture.invalid/app/";
+    const project=projects[0].ID;
+    const task=rows[0][0];
+    let answers=0;
+    await page.route("**/owner/assistant",r=>{
+      const body=r.request().postDataJSON();
+      const awaiting=answers===0;
+      const item={project,name:projects[0].Name,device:"fixture",model:"dev",online:true,needs:awaiting?[task.Key]:[]};
+      switch(body.action){
+        case "presence":return r.fulfill({json:[item]});
+        case "list":return r.fulfill({json:[]});
+        case "history":return r.fulfill({json:{reviews:[],version:"v1",dispatch:{id:"request",device:"fixture",sequence:7,agent:"codebuddy",state:awaiting?"needs_input":"answered",question:awaiting?{text:"使用哪个时区？",options:["UTC","Local"]}:undefined}}});
+        case "answerDevelopment":
+          assert.equal(body.sequence,7);
+          assert.equal(body.ticketId,task.ID);
+          assert.equal(body.projectId,project);
+          assert.equal(body.requestId,"request");
+          assert.equal(body.reply,"UTC");
+          answers++;
+          return r.fulfill({json:{ok:true}});
+        default:throw Error("unexpected write: "+body.action);
+      }
+    });
+    const checkSize=async (name,width)=>{
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,name+" "+width);
+      if(process.env.HOME_SHOTS&&[1440,390].includes(width))await page.screenshot({animations:"disabled",path:process.env.HOME_SHOTS+"/"+name+"-"+width+".png"});
+    };
+    for(const width of [1440,1280,1024,768,390,360]){
+      answers=0;
+      await page.setViewportSize({width,height:900});
+      await page.goto(base+"#home");
+      const action=page.locator(".next-needs a.wh-row[href*='pending?']").first();
+      await action.waitFor();
+      await checkSize("today",width);
+      await action.click();
+      const reply=page.getByRole("textbox",{name:"你的回答"});
+      await reply.fill("UTC");
+      await checkSize("request",width);
+      await page.locator(".queue-next").click();
+      await page.locator(".queue-next").click();
+      assert.equal(await reply.inputValue(),"UTC");
+      await page.getByRole("button",{name:"回答并继续",exact:true}).click();
+      await page.getByText(/回答已保存/).waitFor();
+      assert.equal(answers,1);
+      await page.goto(base+"#home");
+      await page.locator(".next-projects a").first().click();
+      await page.locator(".next-overview").waitFor();
+      await checkSize("overview",width);
+      await page.locator(".next-tabs").getByText("复盘",{exact:true}).click();
+      await page.locator(".next-reviews .review-new").click();
+      await page.locator(".review-dialog[open] textarea").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator(".next-tabs").getByText("看板",{exact:true}).click();
+      await page.locator(".work:visible").waitFor();
+      assert.ok((await page.locator(".project-board > section").first().boundingBox()).width>width*0.65);
+      await page.locator("#queue .queue-row").first().click();
+      const detail=page.locator("dialog.detail[open]");
+      const compare=detail.locator(".view-swap");
+      await compare.waitFor();
+      const href=await compare.getAttribute("href");
+      assert.ok(href.startsWith("/app/classic/#board?project="+project));
+      assert.ok(href.includes("ticket="+task.ID));
+      assert.equal(await compare.getAttribute("target"),"_blank");
+      await checkSize("task",width);
+      await page.goto("https://fixture.invalid"+href);
+      await detail.waitFor();
+      assert.equal(await page.locator(".next-bottom").count(),0);
+      assert.ok((await compare.getAttribute("href")).startsWith("/app/#board?project="+project));
+      await checkSize("classic",width);
+      await page.goto("about:blank");
+    }
+    assert.deepEqual(errors,[]);
+    console.log("Compare, overview, task, queue OK");
+    await browser.close();
+    process.exit(0);
+  }
   if ((process.env.WUMODE_BOARD_LOADING_TEST || process.env.WITCHUP_BOARD_LOADING_TEST) === "1") {
     const done = Array.from({length:25}, (_,i)=>({
       ...rows[0][0], ID:crypto.randomUUID(), Key:"FIN-"+(101+i), Title:"Finish "+i,
@@ -209,7 +287,7 @@ try {
     for (const width of [1280,390]) {
       await page.setViewportSize({width,height:820});
       await page.goto("https://fixture.invalid/app/#home");
-      await page.locator('a[href="#waza"]').click();
+      await page.locator('a[data-dest="waza"]:visible').click();
       const main = page.locator(".pocket");
       await main.locator(".primary").click();
       await main.locator("form input").fill("Review");
@@ -218,6 +296,13 @@ try {
       await main.getByText("Check 中文").waitFor();
       await page.reload();
       await main.getByText("Check 中文").waitFor();
+      await main.getByRole("button",{name:"用于任务",exact:true}).click();
+      const composer=page.locator("dialog.next-compose[open]");
+      await composer.locator("select").selectOption(projects[0].ID);
+      await composer.getByText("编辑草稿").click();
+      assert.equal(await composer.locator(".edit-ticket input").first().inputValue(),"Review");
+      assert.equal(await composer.locator(".edit-ticket textarea").nth(1).inputValue(),"Check 中文");
+      await composer.getByRole("button",{name:"关闭",exact:true}).click();
       await main.locator("article button").nth(1).click();
       await main.locator("textarea").fill("Updated");
       await main.locator(".primary").click();
@@ -227,7 +312,7 @@ try {
       await main.locator("input").fill("Updated");
       await main.getByText("Updated").waitFor();
       page.once("dialog", dialog => dialog.accept());
-      await main.locator("article button").last().click();
+      await main.locator("article > button").last().click();
       await main.locator("article").waitFor({state:"detached"});
       assert.deepEqual(rows,[]);
       rows=[{id:"1",title:"Audit",body:"Review UI"},{id:"2",title:"Redesign",body:"Design UI"}];
@@ -298,7 +383,12 @@ try {
     const download=page.waitForEvent("download");
     await dialog.getByText("↓ Markdown").click();
     assert.match((await download).suggestedFilename(),/v1\.md$/);
+    page.once("dialog", d=>d.dismiss());
     await page.keyboard.press("Escape");
+    assert.equal(await dialog.locator("textarea").first().inputValue(),"My draft");
+    page.once("dialog", d=>d.accept());
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"detached"});
     await input.fill("Offline draft");
     await page.evaluate(()=>window.dispatchEvent(new Event("offline")));
     await page.locator(".pocket [role=status]").filter({hasText:/离线|Offline/}).waitFor();

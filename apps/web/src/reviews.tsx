@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { TaskFrom } from "./task-from";
+import { modern } from "./experience";
+import { PromptFromReview } from "./review-prompt";
 import type { Card, Project } from "./board-client";
 import { boardRoute } from "./board-route";
 import { t } from "./pwa-language";
@@ -206,7 +209,7 @@ export function useReviews(
     count: active ? visible.length : "—",
     start,
     active,
-    browse: () => setGlobal(true),
+    browse: (id="") => {filterBy(id);byKind("");search("");setGlobal(true)},
     column: (
       <>
         <header>
@@ -252,6 +255,11 @@ export function useReviews(
                 ← {t("All reports", "全部复盘")}
               </button>
             )}
+            {modern&&draft.revision>0&&<div className="next-review-actions">
+              <TaskFrom csrf={csrf} label={t("Follow-up task","跟进任务")} title={draft.title}
+                project={draft.project} description={async()=>draft.body+"\n\n"+t("Review","复盘")+" · "+draft.id+" · v"+draft.revision}/>
+              <PromptFromReview key={draft.id+":"+draft.revision} csrf={csrf} title={draft.title} body={draft.body}/>
+            </div>}
             {draft.ticket &&
               (original ? (
                 <button
@@ -397,6 +405,9 @@ export function useReviews(
         ) : (
           global && (
             <>
+              {modern&&active&&<button type="button" className="review-new" onClick={()=>start()}>
+                ＋ {t("Write review","写复盘")} · {name(project)}
+              </button>}
               <input
                 type="search"
                 aria-label={t("Search reports", "搜索复盘")}

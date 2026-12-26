@@ -1,3 +1,8 @@
+import { useRef } from "react";
+import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
+import { modern, overviewLink } from "./experience";
+import { collect, Pending, Caption, pendingLink } from "./pending";
+import type { Row } from "./assistant-presence";
 import {useLive} from "./live";
 import { readSession } from "./board-drafts";
 
@@ -52,18 +57,22 @@ const link = (p: string, id = "") =>
   encodeURIComponent(p) +
   (id ? "&ticket=" + encodeURIComponent(id) : "");
 export function Home({
+  pendingPage,
   session,
   csrf,
   logout,
   offline,
   today,
 }: {
+  pendingPage: boolean;
   session: string;
   csrf: string;
   logout: () => void;
   offline: boolean;
   today: string;
 }) {
+  const [presence, report]=useState<Row[]|null>(null);
+  const drafts=useRef(new Map<string,string>());
   const [pendingNotices,attention]=useState(0);
   const [projects, list] = useState<Project[]>([]),
     [items, set] = useState<Item[]>([]),
@@ -272,7 +281,7 @@ export function Home({
           <a
             className="wh-row"
             key={link(v.project, v.ticket)}
-            href={link(v.project, v.ticket)}
+            href={modern&&!v.ticket ? overviewLink(v.project) : link(v.project, v.ticket)}
           >
             <span>
               {item ? [item.c.Key, item.c.Title].filter(Boolean).join(" · ") : p.Name}
@@ -283,12 +292,31 @@ export function Home({
         ]
       : [];
   });
+  const queue=collect(items,presence,today);
+  const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
+    links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
+  if(pendingPage)return <div className="hub-shell">
+    {navigation}
+    {offline?<p role="status">{t("Offline. Reconnect to check requests.","已离线，联网后可核对请求。")}</p>:
+    <Pending items={queue} presence={presence} projects={projects} csrf={csrf} failed={failed} loading={loading}
+      reload={()=>reload(v=>v+1)} notices={pendingNotices} drafts={drafts.current}/>}
+  </div>;
   return (
     <div className="hub-shell">
-      <HubRail page="home" csrf={offline?undefined:csrf} attention={attention}/>
+      {navigation}
       <div className="wh">
         <div className="wh-body">
 
+          {modern?<><div className="next-heading">
+            <h1>{t("Today","今天")}</h1>
+            <a href="#calendar"><CalendarDays size={16}/>{new Date(today+"T12:00").toLocaleDateString(language(),{month:"long",day:"numeric",weekday:"short"})}</a>
+            <button type="button" className="next-capture" onClick={()=>document.getElementById("quick-task")?.focus()}><Plus size={17}/>{t("Quick task","快速记录")}</button>
+          </div>
+          <div className="next-highlights">
+            <a href="#ideas"><Lightbulb/><span><b>{t("Ideas","想法")}</b><small>{t("Capture or continue","记录灵感，继续思考")}</small></span><ArrowRight/></a>
+            <a href="#board?reviews=1"><ScrollText/><span><b>{t("Reviews","复盘")}</b><small>{t("Revisit work and evidence","回顾成果与证据")}</small></span><ArrowRight/></a>
+            <a href="#waza"><WandSparkles/><span><b>{t("Waza","招式")}</b><small>{t("Prompts and combos","提示词与组合技")}</small></span><ArrowRight/></a>
+          </div></>:<>
           <time>
             {new Date(today + "T12:00").toLocaleDateString(language(), {
               month: "long",
@@ -302,8 +330,8 @@ export function Home({
               : hour < 18
                 ? t("Good afternoon", "下午好")
                 : t("Good evening", "晚上好")}
-          </h1>
-          {!offline&&(pendingNotices>0||needs.some(({c})=>c.State==="blocked"))&&<div className="notice-summary">
+          </h1></>}
+          {!modern&&!offline&&(pendingNotices>0||needs.some(({c})=>c.State==="blocked"))&&<div className="notice-summary">
             <span>{t("Needs action","待处理")} {pendingNotices} · {t("Blocked","受阻")} {needs.filter(({c})=>c.State==="blocked").length}</span>
             <button onClick={()=>{if(pendingNotices)window.dispatchEvent(new Event("witchup-pending"));else {expand(true);document.getElementById("blocked-items")?.scrollIntoView()}}}>{t("View all","查看全部")}</button>
           </div>}
@@ -314,7 +342,7 @@ export function Home({
             }}
           >
             <input
-              aria-label={t("New task", "新待办")}
+              id="quick-task" aria-label={t("New task", "新待办")}
               placeholder={t("Capture a task…", "记下一件待办…")}
               maxLength={200}
               value={title}
@@ -375,7 +403,14 @@ export function Home({
           )}
           <div className="wh-grid">
             <div>
-              {!!needs.length && (
+              {modern&&!offline&&!loading&&<section className="next-needs">
+                <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{queue.length}</small><ArrowRight size={17}/></a></h2>
+                {!presence&&<small>{t("Assistant status unavailable","暂未取得助手状态")}</small>}
+                {queue.slice(0,3).map(item=><a key={item.key} className="wh-row" href={item.kind===0?pendingLink(item):link(item.p.ID,item.c.ID)}><Caption item={item}/><ArrowRight size={16}/></a>)}
+                {!queue.length&&!failed&&presence&&<small>{t("No blocked or due tasks","暂无受阻或到期任务")}</small>}
+                {pendingNotices>0&&<button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>{t("Actionable notices","待处理通知")} · {pendingNotices}</button>}
+              </section>}
+              {!modern&&!!needs.length && (
                 <section id="blocked-items">
                   <h2>
                     {t(
@@ -392,9 +427,9 @@ export function Home({
                   )}
                 </section>
               )}
-              <section>
+              <section className="next-projects">
                 <h2>{t("Projects", "项目")}</h2>
-                {projects.map((p) => (
+                {projects.map((p) => modern?<div className="wh-row" key={p.ID}><a href={overviewLink(p.ID)}><b>{p.Name}</b></a><a href={link(p.ID)}>{t("Board","看板")} ↗</a></div>:(
                   <a className="wh-row" key={p.ID} href={link(p.ID)}>
                     <b>{p.Name}</b><HubIcon name="ArrowUpRight" />
                   </a>
@@ -408,7 +443,7 @@ export function Home({
               {!!running.length && (
                 <section>
                   <h2>
-                    {t("Other work in progress", "其他进行中")} ·{" "}
+                    {modern?t("Continue working","继续工作"):t("Other work in progress", "其他进行中")} ·{" "}
                     {running.length}
                   </h2>
                   {running.slice(0, runningAll ? undefined : 5).map(row)}

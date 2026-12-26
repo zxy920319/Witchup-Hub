@@ -3,8 +3,9 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { t } from "./pwa-language";
 
 type Question={text:string;context?:string;options?:string[];recommended?:string};
-function Decision({question:q,busy,answer}:{question:Question;busy:boolean;answer:(value:string)=>void}){
- const [reply,setReply]=useState("");
+function Decision({question:q,busy,answer,buffer}:{buffer?:{get:()=>string;set:(s:string)=>void};question:Question;busy:boolean;answer:(value:string)=>void}){
+ const [reply,change]=useState(()=>buffer?.get()||"");
+ const setReply=(value:string)=>{change(value);buffer?.set(value)};
  const [later,setLater]=useState(false);
  if(later)return <button type="button" onClick={()=>setLater(false)}>{t("View question","查看问题")}</button>;
  return <form className="development-question" onSubmit={e=>{e.preventDefault();if(!busy&&reply.trim())answer(reply.trim())}}>
@@ -51,7 +52,7 @@ type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:stri
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
 
-export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;project:string;ticket?:string;pairing?:string}){
+export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queueDrafts?:Map<string,string>;csrf:string;project:string;ticket?:string;pairing?:string}){
  const [incoming,fingerprint,mode]=(pairing||"").split(".");
  const [code,setCode]=useState("");
  useEffect(()=>{
@@ -129,11 +130,16 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      setError(errors[(err as Error).message]||t("Request failed. Check access, device and ticket version.","请求未成功，请检查授权、设备与任务版本。"))}
    finally{await refresh();setBusy(false)}
  }
+ const keyForReply=dispatch && ticket ? [project,ticket,dispatch.id,dispatch.sequence].join("/") : "";
+ const decision=ticket&&dispatch?.state==="needs_input"&&dispatch.question&&
+   <Decision key={keyForReply} question={dispatch.question} busy={busy||offline}
+     buffer={queueDrafts?{get:()=>queueDrafts.get(keyForReply)||"",set:value=>queueDrafts.set(keyForReply,value)}:undefined}
+     answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>;
  const external=current?.model.startsWith("API · ");
  const codex=current?.model==="Codex (OpenAI)";
  const pending=entries.some(e=>e.version===version && ["running","queued"].includes(e.state));
  return <section className="assistant-review">
-   <div className="assistant-bar">
+   {!queueDrafts&&<div className="assistant-bar">
      <strong>Assistant</strong>{current?.available && <small>{external?t("Custom API","自定义接口"):codex?t("New Codex session · OpenAI","新建 Codex 会话 · OpenAI"):t("Local only","仅本地")}</small>}
      <select aria-label={t("Paired device","已配对设备")} value={current?device:""} onChange={e=>choose(e.target.value)}>
        <option value="">{t("Select device","选择设备")}</option>
@@ -144,7 +150,8 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
        if(codex&&!confirm(t("Start a new Codex session? This sends the ticket title, description, scope and acceptance criteria to OpenAI. Project instructions and linked specs are excluded.","新建 Codex 会话？本次将把任务标题、描述、范围和验收条件发送至 OpenAI。不发送项目指令或关联 Spec。")))return;
        void submit("review",{deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
      }}>{t("Review only","仅评审工单")}</button>}
-   </div>
+   </div>}
+   {queueDrafts&&!dispatch&&!offline&&<p role="status">{!version?t("Checking…","正在核对…"):t("Check the full task for the latest status.","请打开完整任务核对当前状态。")}</p>}
    {ticket && dispatch && <div className="assistant-bar">
       <strong>{t("Development","开发请求")} · {dispatch.agent==="dsh"?"DeepSeek Harness":dispatch.agent==="agy"?"Antigravity":dispatch.agent==="grok"?"Grok":dispatch.agent==="codebuddy"?"CodeBuddy":"Codex"}</strong>
      <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
@@ -156,9 +163,8 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
      </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{paused:t("Paused","已暂停"),resuming:t("Waiting to resume","等待电脑恢复原任务"),retryable:t("Can resume","可恢复"),publishing:t("Preparing PR","正在交付"),needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.tests==="passed"?t("Tests passed","测试通过"):dispatch.tests==="failed"?t("Tests failed","测试失败"):["review","done"].includes(dispatch.state)?t("Tests unverified","测试未核实"):null}</span>}
    </div>}
    {ticket&&dispatch&&<RunDetails key={dispatch.id} run={dispatch} busy={busy||offline} command={(control,reply)=>void submit("controlDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,control,reply})}/>}
-   {ticket && dispatch?.state==="needs_input" && dispatch.question &&
-     <Decision key={dispatch.id+":"+dispatch.sequence} question={dispatch.question} busy={busy||offline} answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>}
-   {ticket && version && current?.development && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
+   {decision}
+   {!queueDrafts && ticket && version && current?.development && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
      <select aria-label={t("Development agent","开发 Agent")} value={agent} onChange={e=>setAgent(e.target.value)}>
         <option value="">{t("Select development agent","选择开发 Agent")}</option>
         <option value="codex">Codex</option>
@@ -191,7 +197,7 @@ export function AssistantReview({csrf,project,ticket,pairing}:{csrf:string;proje
    </>}
    {offline&&<p role="status">{t("Offline · retrying. Your text is preserved.","同步中断，正在重试。已保留当前输入。")}</p>}
    {error && <p role="alert">{error}</p>}
-   {entries.map(e=><details key={e.reviewId}>
+   {!queueDrafts&&entries.map(e=><details key={e.reviewId}>
      <summary>{e.model} · {e.report?t("Review report","审核报告"):statuses[e.state]||e.state}
      {e.version!==version && t(" · Older version — review again"," · 旧版本，请复核")}</summary>
      <small>{e.deviceId} · {e.version} · {e.generatedAt && new Date(e.generatedAt).toLocaleString()}</small>

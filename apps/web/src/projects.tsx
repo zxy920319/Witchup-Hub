@@ -1,3 +1,4 @@
+import { modern,overviewLink } from "./experience";
 import {useLive} from "./live";
 import { useState, useEffect } from "react";
 import { HubRail } from "./hub-rail";
@@ -192,7 +193,7 @@ export function Projects({
     [order[i], order[j]] = [order[j], order[i]];
     save({ order: [...order] });
   }
-  const open = (p: Item) => boardRoute(p.id, {});
+  const open = (p: Item) => modern ? overviewLink(p.id) : boardRoute(p.id, {});
   function strip(title: string, items: Item[]) {
     return (
       <section>
@@ -220,7 +221,7 @@ export function Projects({
   const title = t("Projects", "项目");
   return (
     <div className="hub-shell">
-      <HubRail page="projects" csrf={offline?undefined:csrf} />
+      <HubRail links={active.map(p=>({label:p.name,href:open(p)}))} page="projects" csrf={offline?undefined:csrf} />
       <main className="library">
         <header>
           <div>
@@ -382,6 +383,7 @@ export function Projects({
                         {new Date(p.updated).toLocaleString()}
                       </small>
                       <div className="project-tools">
+                        {modern&&!archive&&<a className="next-board-link" href={boardRoute(p.id,{})}>{t("Board","看板")}</a>}
                         <button onClick={() => show({ id: p.id })}>
                           {archive
                             ? t("Manage / restore", "管理与恢复")

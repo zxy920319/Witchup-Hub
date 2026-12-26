@@ -16,7 +16,7 @@ type installedCalendar struct {
 
 var shellFiles = map[string]string{
 	"/app/runtime.js": "assets/runtime.js", "/app/g6.js": "assets/g6.js",
-	"/app/": "index.html", "/app/calendar.js": "assets/calendar.js",
+	"/app/": "index.html", "/app/classic/": "index.html", "/app/calendar.js": "assets/calendar.js",
 	"/app/calendar.css": "calendar.css", "/app/manifest.webmanifest": "manifest.webmanifest",
 	"/app/192.png": "192.png", "/app/512.png": "512.png", "/app/sw.js": "sw.js",
 }
