@@ -1,6 +1,6 @@
 import { FileLibrary } from "./file-library";
 import { useLive } from "./live";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { t } from "./pwa-language";
 const observations = ["effective", "unchanged", "regressed", "unknown"];
 type Entry = {
@@ -46,6 +46,13 @@ export function ProjectRecords({
     [busy, wait] = useState(false);
   const [unconfirmed, check] = useState(false);
   const fields = useRef<HTMLFieldSetElement>(null);
+  // Focus during the transition commit, before any subsequent typing.
+  // A deferred focus could steal input from the next field on a fast Tab.
+  useLayoutEffect(() => {
+    if (!d.version) return;
+    fields.current?.scrollIntoView({block:"center"});
+    fields.current?.querySelector<HTMLElement>("input:enabled,textarea:enabled,select:enabled")?.focus({preventScroll:true});
+  }, [d.id, d.kind, d.version]);
   const dirty = Boolean(d.version || d.title || d.source || d.body || d.scope || d.target || d.ref);
   useEffect(() => {
     onEditing(dirty || busy);
@@ -419,10 +426,6 @@ export function ProjectRecords({
                           ? ""
                           : r.source,
                       body: k === r.kind && k !== "attachment" ? r.body : "",
-                    });
-                    requestAnimationFrame(() => {
-                      fields.current?.scrollIntoView({block:"center"});
-                      fields.current?.querySelector<HTMLElement>("input:enabled,textarea:enabled,select:enabled")?.focus({preventScroll:true});
                     });
                   }}
                 >
