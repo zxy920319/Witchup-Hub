@@ -117,6 +117,9 @@ try {
   await a.locator('#refresh').click();
   await device(a).waitFor({state:'hidden'});
   assert.equal(await a.locator('#devices > .device').count(),originalCount-1);
+  b.once("dialog", d=>d.dismiss());
+  await b.locator('#sessions').getByRole('button',{name:'撤销'}).click();
+  b.once("dialog", d=>d.accept());
   await b.locator('#sessions').getByRole('button',{name:'撤销'}).click();
   await b.locator('#sessions').getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
   await a.reload();

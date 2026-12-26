@@ -488,7 +488,12 @@ export function Inbox({
                           {n.actions.map((a) => (
                             <button
                               key={a.id}
-                              onClick={() => act([n], "respond", a.id)}
+                              disabled={Date.parse(n.expires_at)<=Date.now()}
+                        onClick={()=>{
+                          const target=[n.title,n.source,n.project,n.ticket,n.type,"v"+n.revision].filter(Boolean).join(" · ");
+                          if(confirm(target+"\n"+n.message+"\n"+t("Send this decision to the requester? It may trigger the requested action.","将此决定发送给请求方，可能触发上述业务操作。确认提交？")+" "+a.label))
+                            void act([n], "respond", a.id);
+                        }}
                             >
                               {a.label}
                             </button>

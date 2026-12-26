@@ -182,6 +182,11 @@ export function OwnerBoard({
   const [busy, lock] = useState(false);
   const [loading, wait] = useState(true);
   const [notice, notify] = useState("");
+  useEffect(()=>{
+    if(!notice) return;
+    const timeout=setTimeout(()=>notify(""),6000);
+    return ()=>clearTimeout(timeout);
+  },[notice]);
   const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
   const [dragActive, drag] = useState(false);
@@ -871,7 +876,7 @@ export function OwnerBoard({
       (!owner || name(c) === owner) &&
       props.accepts(c) && (!tag || c.Tags?.includes(tag)) &&
       (!priority || priority === c.Priority) &&
-      (!query.trim() || !!results.ids?.has(c.ID)),
+      (!query.trim() || (results.ids ? results.ids.has(c.ID) : results.pending || results.failed)),
   );
   if(props.field) visible.sort(props.compare);
   const filterCount = [
@@ -897,6 +902,16 @@ export function OwnerBoard({
   const dragging = useRef("");
   const suppressClick = useRef(0);
   const [drop, setDrop] = useState("");
+  const [moveFilter, filterMove]=useState("");
+  const [activeMove, movingID]=useState("");
+  const [pendingMove, retryMove]=useState<{project:string;source:Card;lane:number;at:string;body:string}>();
+  const movedFocus=useRef("");
+  useEffect(()=>{
+    if(loading || !movedFocus.current) return;
+    const card = document.querySelector<HTMLElement>('[data-card="'+CSS.escape(movedFocus.current)+'"]');
+    (card || document.querySelector<HTMLElement>(".topbar .icon-button"))?.focus();
+    movedFocus.current="";
+  },[loading,cards]);
   const [moveError, explain] = useState("");
   const [moveRejected, rejectMove] = useState(false);
 
@@ -949,6 +964,7 @@ export function OwnerBoard({
   }
   function openMove(c: Card, i: number, at: string, reason = "") {
     rejectMove(false);
+    filterMove("");
     chooseMove(c);
     setDestination(i);
     setAnchor(at);
@@ -958,7 +974,13 @@ export function OwnerBoard({
   function requestMove(c: Card, i: number, at: string) {
     void reorder(c, i, at);
   }
-  async function reorder(source: Card, i: number, at: string) {
+  async function reorder(source: Card, i: number, at: string, original?:string) {
+    if (pendingMove?.project===project && !original) {
+      if(pendingMove.source.ID===source.ID && pendingMove.lane===i && pendingMove.at===at)
+        return void reorder(pendingMove.source,i,at,pendingMove.body);
+      if(!confirm(t("Start a different move? Check the previous result first.", "上次移动结果未确认。已核对看板，确定另行移动？"))) return;
+      retryMove(undefined);
+    }
     if (!movable || i < 0 || !stages[i] || (moving && moveRejected)) return;
     const from = laneOf(source);
     if (from < 0) return;
@@ -972,24 +994,24 @@ export function OwnerBoard({
       After: where === "after",
       Descendants: snapshot?.versions,
     };
+    let body="";
+    movingID(source.ID);
     lock(true);
     explain("");
     notify("");
     try {
-      const submit = (ConfirmedWarnings?: string[]) => fetch(url + "/edit", {
+      const submit = (ConfirmedWarnings?: string[]) => {
+      body=original && !ConfirmedWarnings ? original : JSON.stringify({ID:source.ID, Project:project, Request:crypto.randomUUID(), Version:source.Version, Placement:{...placement,ConfirmedWarnings}});
+      return fetch(url + "/edit", {
         method: "POST",
         cache: "no-store",
         redirect: "error",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          ID: source.ID,
-          Project: project,
-          Request: crypto.randomUUID(),
-          Version: source.Version,
-          Placement: { ...placement, ConfirmedWarnings },
-        }),
+        body,
       });
+      };
       let response = await submit();
+      if(response.status < 500) retryMove(undefined);
       if (response.status === 422 && response.headers.get("content-type")?.includes("application/json")) {
         const { Warnings, delivery } = await response.json();
         if (!Array.isArray(Warnings) || !Warnings.length) {
@@ -1028,9 +1050,10 @@ export function OwnerBoard({
             : reasons[code] || code;
           return "• " + (ticketLabel(id)) + " · " + reason;
         });
-        if (!confirm([t("Move to ", "确认移动到") + labels[stages[i]] + "?", ...lines].join("\n"))) return;
+        if (!confirm([source.Key+" · "+source.Title,t("Move to ", "确认移动到") + labels[stages[i]] + "?", ...lines].join("\n"))) return;
         response = await submit(Warnings);
       }
+      if(response.status>=500) throw Error();
       if (response.status === 401) return logout();
       if (response.status === 422) {
         const message = t("Move conditions changed. Try again.", "移动条件已变化，请重新移动。");
@@ -1062,6 +1085,7 @@ export function OwnerBoard({
       dialog.current?.close();
       chooseMove(null);
       if (detail.current?.open) detail.current.close();
+      movedFocus.current=source.ID;
       setStage(i);
       notify(
         from === i
@@ -1073,6 +1097,7 @@ export function OwnerBoard({
                 : ""),
       );
     } catch {
+      retryMove({project,source,lane:i,at,body});
       const text = t(
         "Connection lost. Verify the refreshed order before retrying.",
         "连接中断，保存结果未知，请核对刷新后的看板。",
@@ -1080,6 +1105,7 @@ export function OwnerBoard({
       explain(text);
       notify(text);
     } finally {
+      movingID("");
       lock(false);
       reload((v) => v + 1);
     }
@@ -1604,7 +1630,20 @@ export function OwnerBoard({
             <button aria-pressed={!overview&&!reviewPanel} onClick={()=>{viewReviews(false);overviewMode(false)}}>{t("Board","看板")}</button>
             <button aria-pressed={reviewPanel} disabled={!ready||!!title} onClick={()=>viewReviews(true)}>{t("Reviews","复盘")}</button>
             <button disabled={!ready} onClick={()=>setTimeline(true)}>{t("Activity","活动")}</button>
-            <button disabled={!ready||!!title||busy} onClick={()=>sectionPanel("activity")}>{t("Delivery","交付")}</button>
+            <button disabled={!ready||!!title||busy} onClick={e=>{
+              const trigger=e.currentTarget;
+              const summary=document.querySelector<HTMLDetailsElement>(".project-board .delivery-summary");
+              if (!summary) {
+                notify(delivery.error || t("Loading delivery records…","交付记录读取中…"));
+                return;
+              }
+              summary.open=true;
+              summary.querySelector("summary")?.focus();
+              summary.scrollIntoView({block:"start"});
+              summary.ontoggle=()=>{
+                if(!summary.open){ trigger.focus();summary.ontoggle=null; }
+              };
+            }}>{t("Delivery","交付")}</button>
             <button disabled={!ready||!!title||busy} onClick={()=>sectionPanel("docs")}>{t("Resources","资料")}</button>
             <button aria-label={t("Project settings","项目设置")} disabled={!ready||!!title||busy} onClick={()=>sectionPanel("settings")}>{t("Settings","设置")}</button>
           </nav>}
@@ -1633,8 +1672,13 @@ export function OwnerBoard({
           )}
           {results.pending && <p role="status">{t("Searching…","搜索中…")}</p>}
           {(results.failed || donePage.failed) && <button onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button>}
-          {notice && <p role="status">{notice}</p>}
-          {readError && <p role="alert">{readError}</p>}
+          {notice && !readError && !offline && <p role="status">{notice}</p>}
+          {pendingMove?.project===project && <div role="alert">
+            {pendingMove.source.Key} · {t("Verify the refreshed order before retrying.", "请核对刷新后的顺序。")}
+            <button disabled={!movable} onClick={()=>void reorder(pendingMove.source,pendingMove.lane,pendingMove.at,pendingMove.body)}>{t("Retry same move","按原请求重试移动")}</button>
+            <button disabled={!movable} onClick={()=>retryMove(undefined)}>{t("Checked","已核对")}</button>
+          </div>}
+          {readError && <div><p role="alert">{readError}</p><button disabled={loading||offline} onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button></div>}
           {!project && !loading && !readError && (
             <p>{t("No active projects", "没有可用项目")}</p>
           )}
@@ -1986,6 +2030,7 @@ export function OwnerBoard({
                             <button
                               className="card"
                               draggable={movable}
+                              aria-busy={activeMove===c.ID}
                               data-card={c.ID}
                               data-drop={
                                 drop.endsWith(c.ID)
@@ -2131,7 +2176,7 @@ export function OwnerBoard({
                             ··· {t("Load more","加载更多")} · {donePage.cards.length} / {lane.length}
                           </button>
                         )}
-                        {ready && !lane.length && !results.pending && (
+                        {ready && !lane.length && !results.pending && !results.failed && (
                           <p className="empty">
                             {filterCount
                               ? t("No matching tasks", "没有符合条件的任务")
@@ -2245,6 +2290,10 @@ export function OwnerBoard({
               )}
             </small>
             <label>
+              {t("Find position by key or title (includes filtered tasks)","按编号或标题找位置（含已筛掉的任务）")}
+              <input type="search" value={moveFilter} disabled={busy} onChange={e=>{filterMove(e.target.value); setAnchor("")}}/>
+            </label>
+            <label>
               {t("Position", "位置")}
               <select
                 disabled={busy}
@@ -2252,8 +2301,8 @@ export function OwnerBoard({
                 onChange={(e) => setAnchor(e.target.value)}
               >
                 <option value="">{t("End of column", "列末尾")}</option>
-                {lanes[destination]
-                  .filter((c) => c.ID !== moving.ID)
+                {cards.filter(c=>laneOf(c)===destination && c.ID!==moving.ID &&
+                    (c.Key+" "+c.Title).toLowerCase().includes(moveFilter.trim().toLowerCase()))
                   .flatMap((c) => [
                     <option key={"b" + c.ID} value={"before:" + c.ID}>
                       {t("Before ", "放在此前 · ")}
@@ -2355,6 +2404,7 @@ export function OwnerBoard({
             {editing ? (
               draft || loaded || record?.ID === current.ID ? (
               <EditTicket
+                stashed={()=>notify(t("Draft saved in this session","草稿已暂存于当前会话"))}
                 labelNames={props.data.Labels.map(x=>x.Name)}
                 ref={editor}
                 key={current.ID}
@@ -2370,7 +2420,7 @@ export function OwnerBoard({
                 saved={(next, changedAgain) => {
                   const update = changedAgain
                     ? t("Saved, then changed again. Showing the latest version.", "已保存，随后又有变更。当前显示最新版。")
-                    : "";
+                    : t("Changes saved","修改已保存");
                   if (
                     draft ||
                     next.Parent !== current.Parent ||
@@ -2420,64 +2470,19 @@ export function OwnerBoard({
                   <h2><HubIcon name="AlignLeft" />{t("Description", "说明")}</h2>
                   <p>{current.Description}</p>
                 </section>}
-                {!offline&&<TaskMemory key={project+current.ID} project={project} csrf={csrf} task={current}/>}
-                {current.CanStop && !current.Archived && !offline && (
-                  <button
-                    disabled={!ready || record?.ID !== current.ID}
-                    onClick={async () => {
-                      const remaining =
-                        record?.Scope?.items?.filter((x) => !x.evidence) ?? [];
-                      const note = prompt(
-                        (remaining.length
-                          ? t("Still unverified", "尚未核验") +
-                            " · " +
-                            remaining.length +
-                            "\n" +
-                            remaining.map((x) => x.text || x.id).join("\n") +
-                            "\n\n"
-                          : "") +
-                          t(
-                            "Close as-is and keep the recorded checks? This stops the Hub execution only. Note (optional)",
-                            "按现状关闭并保留已有验证记录？仅停止 Hub 执行记录，外部进程可能仍在运行。说明（选填）",
-                          ),
-                      );
-                      if (note === null) return;
-                      try {
-                        const res = await fetch("/app/board/workspace", {
-                          method: "POST",
-                          headers: {
-                            "Content-Type": "application/json",
-                            "X-CSRF-Token": csrf,
-                          },
-                          body: JSON.stringify({
-                            Action: "stop",
-                            Project: project,
-                            ID: current.ID,
-                            Version: current.Version,
-                            Note: note,
-                          }),
-                        });
-                        if (!res.ok) throw Error();
-                        detail.current?.close();
-                        setHistory(true);
-                      } catch {
-                        warn(
-                          t(
-                            "Check the refreshed task before retrying",
-                            "重试前请核对刷新后的任务状态",
-                          ),
-                        );
-                      } finally {
-                        reload((v) => v + 1);
-                      }
-                    }}
-                  >
-                    {t("Close as-is", "按现状关闭")}
-                  </button>
+                {!offline&&<TaskMemory key={"memory-"+project+current.ID} project={project} csrf={csrf} task={current}/>}
+                {current.CanStop && !current.Archived && !offline && ready && record?.ID===current.ID && (
+                  <CloseAsIs key={"stop"+current.ID} ticket={record} csrf={csrf} project={project}
+                    closed={next=>{
+                      setRecord(next);
+                      setHistory(true);
+                      setLaterEdit(t("Closed as-is, not verified. See history for details.","已按现状关闭，未视为验收通过。可在历史中核对。"));
+                      reload(v=>v+1);
+                    }} />
                 )}
                 {current.State === "done" && !offline && (
                   <ResultReviews
-                    key={current.ID}
+                    key={"review-"+project+current.ID}
                     project={project}
                     ticket={current.ID}
                     csrf={csrf}
@@ -2516,7 +2521,7 @@ export function OwnerBoard({
                   !!current.Criteria?.length && <p className="task-hint">{t("No criterion evidence on file", "暂无逐项验收记录")}</p>
                 )}
                 {!draft && !offline && <Artifacts project={project} csrf={csrf} ticket={current.ID} />}
-                {!draft && !offline && <FileLibrary key={project+current.ID} csrf={csrf} project={project} target={current.ID} changed={()=>reload(n=>n+1)} />}
+                {!draft && !offline && <FileLibrary key={"files-"+project+current.ID} csrf={csrf} project={project} target={current.ID} changed={()=>reload(n=>n+1)} />}
                 {record?.ID === current.ID && (record.Background || ideaOffset > 0) && (
                   <details className="detail-review" open>
                     <summary>{t("Idea background", "想法背景")} · {record.Background?.items.length || 0}{record.Background?.next_offset ? "+" : ""}</summary>
@@ -2697,7 +2702,7 @@ export function OwnerBoard({
               </details>
             )}
             {!current.Archived && (
-              <AssistantReview key={project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
+              <AssistantReview key={"assistant-"+project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
             )}
           </aside>}
           </div>
@@ -2705,4 +2710,39 @@ export function OwnerBoard({
       </Modal>
     </div>
   );
+}
+function CloseAsIs({ticket,csrf,project,closed}:{ticket:Card;csrf:string;project:string;closed:(card:Card)=>void}) {
+  const [note,write]=useState(""), [busy,wait]=useState(false), [error,warn]=useState("");
+  const remaining=ticket.Scope?.items?.filter(x=>!x.evidence) ?? [];
+  const [version]=useState(ticket.Version);
+  async function stop(){
+    if (busy || version!==ticket.Version) return;
+    wait(true);warn("");
+    try {
+      const result=await fetch("/app/board/workspace",{
+        method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
+        body:JSON.stringify({Action:"stop",Project:project,ID:ticket.ID,Version:version,Note:note})
+      }).catch(()=>null);
+      const response=await fetch(url+"/"+project+"/"+ticket.ID,{cache:"no-store",redirect:"error"});
+      if(!response.ok) throw Error();
+      const [next]:Card[]=await response.json();
+      if(next?.ID===ticket.ID && next.State==="cancelled" && next.Version>version){
+        closed(next);return;
+      }
+      warn(result?.status===403?t("Access denied","无权关闭任务"):t("Task not closed. Check permissions and the latest version.","任务未关闭，请核对权限和最新版本。"));
+    } catch { warn(t("Result unknown. Check the task before retrying.","关闭结果未知，重试前请核对任务。")); }
+    finally {wait(false)}
+  }
+  return <details className="detail-review">
+    <summary>{t("Close as-is","按现状关闭")}</summary>
+    <strong>{ticket.Key} · {ticket.Title}</strong>
+    <p>{t("Cancel this task only. Checks are preserved, not passed. Hub tracking stops, external processes may continue.","仅取消此任务，保留已有记录，不计为验收通过。仅停止 Hub 执行记录，外部进程可能仍在运行。")}</p>
+    <p>{t("Still unverified","尚未核验")} · {remaining.length}</p>
+    <ul>{remaining.map(x=><li key={x.id}>{x.text||x.id}</li>)}</ul>
+    <label>{t("Note (optional)","说明（选填）")}<textarea value={note} disabled={busy} onChange={e=>write(e.target.value)}/></label>
+    {error && <p role="alert">{error}</p>}
+    {version!==ticket.Version && <p role="alert">{t("Changed. Reopen this task.","任务已变化，请重新打开详情。")}</p>}
+    <button className="danger" disabled={busy || version!==ticket.Version} onClick={stop}>{busy?t("Checking…","核对中…"):t("Confirm closure","确认按现状关闭")}</button>
+    <button disabled={busy} onClick={e=>e.currentTarget.closest("details")!.open=false}>{t("Cancel","取消")}</button>
+  </details>
 }
