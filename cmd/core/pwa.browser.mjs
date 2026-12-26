@@ -1079,7 +1079,13 @@ export async function testApp(browser, origin, password,access,ticket) {
       .evaluate((e) => getComputedStyle(e).paddingLeft),
     "12px",
   );
-  await page.getByText("Account & sign out").filter({ visible: true }).click();
+  async function accountLink() {
+    await page.locator(".next-bottom").getByRole("button", { name: "More" }).click();
+    const more = page.locator(".next-dialog[open]");
+    await more.getByRole("link", { name: "Classic view" }).waitFor();
+    return more.getByRole("link", { name: "Account & sign out" });
+  }
+  await (await accountLink()).click();
   await page.getByText("Install WuMode Hub", { exact: true }).click();
   await page.getByText(/Chrome or Edge/).waitFor();
   assert.equal(
@@ -1088,9 +1094,10 @@ export async function testApp(browser, origin, password,access,ticket) {
       .evaluate((e) => getComputedStyle(e).paddingLeft),
     "12px",
   );
-  await page.getByText("Account & sign out").click();
+  await (await accountLink()).click();
   await page.getByText("Open calendar").click();
-  await page.getByText("Account & sign out").waitFor();
+  await (await accountLink()).waitFor();
+  await page.keyboard.press("Escape");
 
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   if ((process.env.WUMODE_TEST_INSTALL || process.env.WITCHUP_TEST_INSTALL) === "1") {
@@ -1126,6 +1133,7 @@ export async function testApp(browser, origin, password,access,ticket) {
       "/app/512.png",
       "/app/calendar.css",
       "/app/calendar.js",
+      "/app/classic/",
       "/app/manifest.webmanifest",
       "/app/runtime.js",
     ],
@@ -1223,7 +1231,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     return id;
   });
   assert.ok(id);
-  await page.getByText("Account & sign out").click();
+  await (await accountLink()).click();
   const sibling = await page.context().newPage();
   await sibling.goto(origin + "/owner/");
   await sibling.getByText("Open board").waitFor();
