@@ -799,10 +799,24 @@
   .hub-next .heading h1 {
     font-size: 21px;
   }
+  .hub-next .next-tabs,
+  .hub-next .next-utils {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    margin-bottom: 4px;
+  }
+  .hub-next .next-tabs button,
+  .hub-next .next-utils button {
+    flex: none;
+    white-space: nowrap;
+    min-height: 40px;
+  }
+  .hub-next .project-board .heading {
+    margin-bottom: 4px;
+  }
   .next-tabs {
     justify-content: space-between;
-    gap: 4px;
-    font-size: 14px;
   }
   .hub-next .next-tabs button {
     padding: 0 2px;
@@ -826,6 +840,44 @@
   }
   .hub-next .task-path > strong {
     max-width: calc(100% - 115px);
+  }
+}
+@media (max-width: 1000px) {
+  .hub-next .project-board .content {
+    padding-top: 8px;
+  }
+  .hub-next .project-board .delivery-summary {
+    margin-bottom: 6px;
+    padding: 8px 12px;
+  }
+  .hub-next .project-board .attention {
+    padding-block: 0 3px;
+  }
+  .hub-next .project-board .attention-heading {
+    min-height: 42px;
+  }
+  .hub-next .project-board .work {
+    margin-top: 8px;
+  }
+}
+@media (max-width: 660px) {
+  .hub-next .project-board .queue-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 48px;
+    padding-block: 4px;
+  }
+  .hub-next .project-board .queue-symbol {
+    display: none;
+  }
+  .hub-next .project-board .next-view {
+    gap: 2px;
+    flex-wrap: nowrap;
+  }
+  .hub-next .project-board .next-view button {
+    padding-inline: 5px;
+  }
+  .hub-next .project-board .board-toolbar .filter select {
+    max-width: 70px;
   }
 }
 @media (min-width: 1001px) {

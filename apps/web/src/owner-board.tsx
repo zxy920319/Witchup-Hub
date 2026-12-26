@@ -1599,7 +1599,7 @@ export function OwnerBoard({
               <HubIcon name="Plus" /> {t("Add task", "添加任务")}
             </button>
           </div>
-          {modern&&project&&<nav className="next-tabs" aria-label={t("Project","项目")}>
+          {modern&&project&&<nav className="next-tabs" aria-label={t("Project sections","项目分区")}>
             <button aria-pressed={overview&&!reviewPanel} disabled={!!title||busy} onClick={()=>{viewReviews(false);overviewMode(true)}}>{t("Overview","概况")}</button>
             <button aria-pressed={!overview&&!reviewPanel} onClick={()=>{viewReviews(false);overviewMode(false)}}>{t("Board","看板")}</button>
             <button aria-pressed={reviewPanel} disabled={!ready||!!title} onClick={()=>viewReviews(true)}>{t("Reviews","复盘")}</button>

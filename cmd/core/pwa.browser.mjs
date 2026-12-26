@@ -1356,17 +1356,14 @@ async function responsiveBoard(page, app) {
       await page.locator(".column:visible").count(),
       width <= 660 ? 1 : 3,
     );
-    assert.ok(
-      await page
-        .locator(".cards .card")
-        .first()
-        .evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight),
-      "First card should fit at width " + width,
-    );
     if ((process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS))
       await page.screenshot({
         path: (process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS) + "/" + width + ".png",
       });
+    const bottom = await page.locator(".cards .card").first().evaluate(e => e.getBoundingClientRect().bottom);
+    const navigation = await page.locator(".next-bottom").boundingBox();
+    const available = navigation?.y ?? page.viewportSize().height;
+    assert.ok(bottom <= available, "First card should fit above navigation at width " + width + ", bottom " + bottom + ", available " + available);
   }
   await page
     .getByRole("button", {
