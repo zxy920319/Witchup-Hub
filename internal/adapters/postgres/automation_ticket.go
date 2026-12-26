@@ -103,6 +103,7 @@ func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardE
 		}
 		cmd.Operation = "POST /app/board/edit/" + e.ID.String()
 		cmd.Payload, _ = json.Marshal(e)
+		e.automationWriter = access.Actor
 		reply, _, err = q.applyBoardEdit(ctx, access.Workspace, e, false, false)
 	}
 	if err != nil {

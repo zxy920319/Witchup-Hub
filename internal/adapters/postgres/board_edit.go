@@ -24,7 +24,7 @@ const BoardEdits = `SELECT DISTINCT ON (ticket_id) ticket_id,ticket FROM (SELECT
  ON s.workspace_id=cr.workspace_id AND s.project_id=cr.project_id AND s.id::text=cr.etag
  JOIN actors a ON a.workspace_id=cr.workspace_id AND a.id=cr.actor_id
  WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND (
- ((a.role='owner' OR EXISTS(SELECT FROM automation_grants g WHERE g.workspace_id=cr.workspace_id AND g.project_id=cr.project_id AND g.writer=cr.actor_id)) AND cr.session_id IS NULL AND cr.operation='POST /app/board/edit/'||s.ticket_id::text)
+ ((a.role='owner' OR s.canonical_json::json->'edit_record'->>'automation_writer'=cr.actor_id::text) AND cr.session_id IS NULL AND cr.operation='POST /app/board/edit/'||s.ticket_id::text)
  OR (cr.session_id IS NOT NULL AND cr.operation='POST /remote/v1/manage/task/'||s.ticket_id::text))
  UNION ALL SELECT ticket_id,ticket FROM ticket_transfers WHERE workspace_id=$1 AND destination=$2
  ) versions WHERE EXISTS (SELECT FROM ticket_work active WHERE active.workspace_id=$1 AND active.project_id=$2 AND active.id=versions.ticket_id) ORDER BY ticket_id,(ticket->>'task_version')::bigint DESC`
@@ -81,7 +81,9 @@ type ReopenRequired struct {
 func (*ReopenRequired) Error() string { return "owner confirmation required" }
 
 type BoardEdit struct {
-	Reopen map[uuid.UUID]int64 `json:",omitempty"`
+	// Server-only provenance. A board request cannot supply this value.
+	automationWriter uuid.UUID
+	Reopen           map[uuid.UUID]int64 `json:",omitempty"`
 
 	Placement                    *Placement `json:",omitempty"`
 	Archived                     *bool      `json:",omitempty"`
@@ -622,6 +624,9 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		}
 	}
 	base["ticket"], _ = json.Marshal(ticket)
+	if e.automationWriter != uuid.Nil {
+		record["automation_writer"] = e.automationWriter
+	}
 	base["edit_record"], _ = json.Marshal(record)
 	raw, err := json.Marshal(base)
 	if err == nil && len(raw) > snapshotBudget {
