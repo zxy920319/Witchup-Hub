@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
 import { modern, overviewLink } from "./experience";
-import { collect, Pending, Caption, pendingLink } from "./pending";
+import { collect, unresolved, Pending, Caption, pendingLink } from "./pending";
 import type { Row } from "./assistant-presence";
 import {useLive} from "./live";
 import { readSession } from "./board-drafts";
@@ -73,7 +73,7 @@ export function Home({
 }) {
   const [presence, report]=useState<Row[]|null>(null);
   const drafts=useRef(new Map<string,string>());
-  const [pendingNotices,attention]=useState(0);
+  const [pendingNotices,attention]=useState(-1);
   const [projects, list] = useState<Project[]>([]),
     [items, set] = useState<Item[]>([]),
     [events, agenda] = useState<EventRow[]>([]);
@@ -293,6 +293,7 @@ export function Home({
       : [];
   });
   const queue=collect(items,presence,today);
+  const totalQueue=queue.length+unresolved(presence,queue).length;
   const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
     links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
   if(pendingPage)return <div className="hub-shell">
@@ -332,7 +333,7 @@ export function Home({
                 : t("Good evening", "晚上好")}
           </h1></>}
           {!modern&&!offline&&(pendingNotices>0||needs.some(({c})=>c.State==="blocked"))&&<div className="notice-summary">
-            <span>{t("Needs action","待处理")} {pendingNotices} · {t("Blocked","受阻")} {needs.filter(({c})=>c.State==="blocked").length}</span>
+            <span>{t("Needs action","待处理")} {pendingNotices<0?t("Unknown","待核对"):pendingNotices} · {t("Blocked","受阻")} {needs.filter(({c})=>c.State==="blocked").length}</span>
             <button onClick={()=>{if(pendingNotices)window.dispatchEvent(new Event("witchup-pending"));else {expand(true);document.getElementById("blocked-items")?.scrollIntoView()}}}>{t("View all","查看全部")}</button>
           </div>}
           <form
@@ -403,11 +404,11 @@ export function Home({
           <div className="wh-grid">
             <div>
               {modern&&!offline&&!loading&&<section className="next-needs">
-                <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{queue.length}</small><ArrowRight size={17}/></a></h2>
+                <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{totalQueue}</small><ArrowRight size={17}/></a></h2>
                 {!presence&&<small>{t("Assistant status unavailable","暂未取得助手状态")}</small>}
                 {queue.slice(0,3).map(item=><a key={item.key} className="wh-row" href={item.kind===0?pendingLink(item):link(item.p.ID,item.c.ID)}><Caption item={item}/><ArrowRight size={16}/></a>)}
-                {!queue.length&&!failed&&presence&&<small>{t("No blocked or due tasks","暂无受阻或到期任务")}</small>}
-                {pendingNotices>0&&<button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>{t("Actionable notices","待处理通知")} · {pendingNotices}</button>}
+                {!totalQueue&&!failed&&presence&&<small>{t("No blocked or due tasks","暂无受阻或到期任务")}</small>}
+                {pendingNotices!==0&&<button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>{t("Actionable notices","待处理通知")} · {pendingNotices<0?t("Unknown","待核对"):pendingNotices}</button>}
               </section>}
               {!modern&&!!needs.length && (
                 <section id="blocked-items">

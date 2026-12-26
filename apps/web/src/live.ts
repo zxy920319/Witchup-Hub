@@ -1,5 +1,18 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
+type LinkState="connected"|"reconnecting"|"offline";
+let link:LinkState="connected";
+const watchers=new Set<()=>void>();
+function update(value:LinkState){
+  if(link===value)return;
+  link=value;watchers.forEach(fn=>fn());
+}
+export function useConnection(){
+  return useSyncExternalStore(subscribe,()=>link);
+}
+function subscribe(fn:()=>void){
+  watchers.add(fn);return ()=>{watchers.delete(fn)};
+}
 type Listener = (domain: string) => void;
 const listeners = new Set<Listener>();
 let stop: (() => void) | undefined;
@@ -16,12 +29,17 @@ function connectHub() {
   function retryLater() {
     if (closed) return;
     healthy = false;
+    update(navigator.onLine?"reconnecting":"offline");
+    clearTimeout(retry);
     clearTimeout(handshake);
     retry = window.setTimeout(connect, delay + Math.random() * 500);
     delay = Math.min(delay * 2, 30000);
   }
   function connect() {
-    if (closed || !window.WebSocket) return;
+    if(closed || (socket && socket.readyState<2))return;
+    clearTimeout(retry);
+    clearTimeout(handshake);
+    if(!navigator.onLine || !window.WebSocket){update(navigator.onLine?"reconnecting":"offline");return}
     try {
       const ws = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
@@ -31,29 +49,31 @@ function connectHub() {
       socket = ws;
       handshake = window.setTimeout(() => ws.close(), 12000);
       ws.onmessage = (e) => {
-        if (closed) return;
+        if (closed || ws!==socket) return;
         if (e.data === "sync") {
-          healthy = true;
+          healthy = true;update("connected");
           delay = 1000;
           clearTimeout(handshake);
         }
         if (healthy) emit(e.data);
       };
-      ws.onclose = retryLater;
+      ws.onclose = ()=>{if(socket===ws)retryLater()};
     } catch {
       retryLater();
     }
   }
   const recover = () => {
-    if (!document.hidden) {
+    if (!document.hidden && navigator.onLine) {
       emit("sync");
-      if (socket?.readyState === 3) {
+      if (!socket || socket.readyState>=2) {
         clearTimeout(retry);
         connect();
       }
     }
   };
+  const offline=()=>{healthy=false;update("offline");socket?.close();clearTimeout(retry)};
   document.addEventListener("visibilitychange", recover);
+  window.addEventListener("offline",offline);
   window.addEventListener("pageshow", recover);
   window.addEventListener("online", recover);
   connect();
@@ -67,6 +87,7 @@ function connectHub() {
     clearTimeout(retry);
     clearInterval(fallback);
     document.removeEventListener("visibilitychange", recover);
+    window.removeEventListener("offline",offline);
     window.removeEventListener("pageshow", recover);
     window.removeEventListener("online", recover);
   };

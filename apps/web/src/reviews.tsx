@@ -352,10 +352,13 @@ export function useReviews(
               }}>{t("Continue editing against latest", "按最新版继续编辑草稿")}</button>}
               <button type="button" onClick={()=>reload(v=>v+1)}>{t("Check latest", "重新核对")}</button>
             </section>}
+            {draft.revision>0&&<ReviewActions key={draft.project+draft.id+draft.revision} report={draft}/>}
             {modern&&draft.revision>0&&<div className="next-review-actions">
+              <small>{changed||old||conflict?t("Save or reconcile edits before using this revision.","请先保存或核对冲突再引用此复盘。"):t("Use saved revision","引用已保存版本")+" v"+draft.revision}</small>
+              {!changed && !old && !conflict && <>
               <TaskFrom csrf={csrf} label={t("Follow-up task","跟进任务")} title={draft.title}
                 project={draft.project} description={async()=>draft.body+"\n\n"+t("Review","复盘")+" · "+draft.id+" · v"+draft.revision}/>
-              <PromptFromReview key={draft.id+":"+draft.revision} csrf={csrf} title={draft.title} body={draft.body}/>
+              <PromptFromReview key={draft.id+":"+draft.revision} csrf={csrf} title={draft.title} body={draft.body}/></>}
             </div>}
             {draft.ticket &&
               (original ? (
@@ -556,4 +559,29 @@ export function useReviews(
       </dialog>
     ),
   };
+}
+type ActionRecord={id:string;kind:string;source:string;title:string;version:number};
+function ReviewActions({report}:{report:Report}){
+  const [data,set]=useState<{items:ActionRecord[];tasks:{id:string;title:string;state:string}[]}>();
+  const [failed,fail]=useState(false),[revision,retry]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fail(false);
+    fetch(base+"/records/"+report.project,{cache:"no-store",redirect:"error",signal:controller.signal})
+      .then(async r=>{if(!r.ok)throw Error();const v=await r.json();if(!controller.signal.aborted && Array.isArray(v.items))set(v);else throw Error()})
+      .catch(()=>{if(!controller.signal.aborted)fail(true)});
+    return ()=>controller.abort();
+  },[report.project,revision]);
+  const proposals=data?.items.filter(x=>x.kind==="candidate" && x.source.startsWith(report.id+"@"))||[];
+  const actions=data?.items.filter(x=>x.kind==="action" && proposals.some(p=>p.id===x.id))||[];
+  return <section>
+    <strong>{t("Review actions","复盘行动")} · {data?actions.length:"—"}</strong>
+    {failed && <button type="button" onClick={()=>retry(v=>v+1)}>{t("Cannot read actions · retry","未能读取行动 · 重试")}</button>}
+    {actions.map(a=>{
+      const task=data?.tasks.find(x=>x.id===a.source);
+      return <p key={a.id}><a target="_blank" rel="noopener" href={boardRoute(report.project,{ticket:a.source})}>
+        {task?.title||a.title} · {task?.state||a.source} ↗</a> · v{proposals.find(p=>p.id===a.id)?.source.split("@")[1]}</p>
+    })}
+    <small>{t("Actions are optional. Creating a task does not approve a proposal or verify an outcome.","可不创建行动。创建任务不代表提案已批准或效果已验证。")}</small>
+  </section>
 }

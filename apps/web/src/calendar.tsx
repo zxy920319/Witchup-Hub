@@ -104,6 +104,7 @@ function fresh(day: string): Entry {
 const keyOf = (r: Entry) => r.Occurrence || r.ID;
 type Adopt = (saved: Entry | null) => void;
 function Editor({
+  scope,
   changed,
   entry,
   save,
@@ -111,6 +112,7 @@ function Editor({
   error,
   busy,
 }: {
+  scope: string;
   entry: Entry;
   changed: () => void;
   save: (action: string, row: Entry, adopt?: Adopt) => void;
@@ -119,6 +121,17 @@ function Editor({
   busy: boolean;
 }) {
   const [r, set] = useState(entry);
+  const end = useRef<HTMLInputElement>(null);
+  const zone = useRef<HTMLInputElement>(null);
+  const rules = ["FREQ=DAILY","FREQ=WEEKLY","FREQ=MONTHLY"];
+  const [custom,advanced] = useState(!rules.includes(entry.Rule) && !!entry.Rule);
+  const zones = ["UTC",...Intl.supportedValuesOf("timeZone")];
+  const reversed = r.Kind==="event" && !!r.End && !!r.Start &&
+    Date.parse(r.End+(r.AllDay?"T00:00":"")+"Z") <= Date.parse(r.Start+(r.AllDay?"T00:00":"")+"Z");
+  const invalidZone = !r.Occurrence && r.Kind!=="ticket" && !validZone(r.Zone);
+  function validZone(value:string){
+    try { new Intl.DateTimeFormat("en",{timeZone:value}); return true; } catch { return false; }
+  }
   const [unresolved, blockSave] = useState(false);
   const modified = useRef(false);
   const patch = (data: Partial<Entry>) => {
@@ -155,6 +168,7 @@ function Editor({
         onSubmit={(e) => {
           e.preventDefault();
           if (unresolved || busy) return;
+          if(reversed || invalidZone){(reversed?end:zone).current?.focus();return;}
           save(action, r, saved => {
             if (!saved) blockSave(true);
             else set(latest => ({...latest, ID: saved.ID, Version: saved.Version}));
@@ -169,6 +183,7 @@ function Editor({
             <HubIcon name="X" />
           </button>
         </header>
+        {installed && <p>{t('Calendar scope','日历范围')} · {scope}</p>}
         {!r.Version && (
           <label>
             {t("Type", "类型")}
@@ -318,9 +333,11 @@ function Editor({
             <input
               type={inputType}
               step="any"
+              ref={end} aria-invalid={reversed}
               value={fmt(r.End)}
               onChange={(e) => patch({ End: e.target.value })}
             />
+            {reversed && <span role="alert">{t("End must be after start","结束时间必须晚于开始时间")}</span>}
           </label>
         )}
         {!ticket && !slot && (
@@ -328,13 +345,28 @@ function Editor({
             {t("Time zone", "时区")}
             <input
               required
+              list="calendar-zones" ref={zone} aria-invalid={invalidZone}
               value={r.Zone}
               onChange={(e) => patch({ Zone: e.target.value })}
             />
+            <datalist id="calendar-zones">{zones.map(z=><option key={z} value={z}/>)}</datalist>
+            {invalidZone && <span role="alert">{t("Choose a valid time zone","请选择有效时区")}</span>}
           </label>
         )}
         {r.Kind === "recurring_task" && (!slot || future) && (
           <>
+            <label>
+              {t("Frequency","重复频率")}
+              <select value={custom || !rules.includes(r.Rule)?"custom":r.Rule} onChange={e=>{
+                advanced(e.target.value==="custom");
+                if(e.target.value!=="custom")patch({Rule:e.target.value});
+              }}>
+                <option value={rules[0]}>{t("Daily","每天")}</option>
+                <option value={rules[1]}>{t("Weekly","每周")}</option>
+                <option value={rules[2]}>{t("Monthly","每月")}</option>
+                <option value="custom">{t("Advanced","高级规则")}</option>
+              </select>
+            </label>
             <label>
               {t("Repeat rule", "重复规则")}
               <input
@@ -521,8 +553,12 @@ function Calendar() {
   useEffect(() => {
     open(null);
   }, [projectKey, onBoard]);
-  const requestKey = first + "-" + reload + "-" + projectKey;
+  const scope=projectKey ? choices.find(c=>c.ID===projectKey)?.Name || projectKey : t("Server default","服务端默认项目");
+  const range=JSON.stringify([session?.current,first,projectKey]);
+  const [received,mark]=useState(""), [readFail,failed]=useState(""), [receipt,reportSaved]=useState("");
+  const requestKey = JSON.stringify([range,reload,updates,route]);
   const loading = loaded !== requestKey;
+  useEffect(()=>{reportSaved("");warn("")},[range]);
   const auth: Record<string, string> = installed
     ? {}
     : { Authorization: "Bearer " + token };
@@ -613,7 +649,8 @@ function Calendar() {
   useEffect(() => {
     if (installed ? !session || offline || onBoard : !token) return;
     const ctrl = new AbortController();
-    if (loading) show([]);
+    if (received!==range) show([]);
+    failed("");
     fetch((installed ? "/app/data/" : "/calendar/data?from=") + first, {
       headers: {
         ...auth,
@@ -628,9 +665,11 @@ function Calendar() {
           warn(t("Invalid access token", "访问令牌无效"));
           return;
         }
-        if (!res.ok) throw Error();
+        if(ctrl.signal.aborted) return;
+        if (!res.ok) {if([403,404].includes(res.status)){show([]);mark("")} throw Error();}
         const data: Entry[] = await res.json();
         if (ctrl.signal.aborted) return;
+        mark(range);
         show(data.sort((a, b) => a.Start.localeCompare(b.Start)));
         const target = jump.current;
         if (target && target.get("day") === first) {
@@ -642,7 +681,7 @@ function Calendar() {
         }
       })
       .catch(() => {
-        if (!ctrl.signal.aborted) warn(fail);
+        if (!ctrl.signal.aborted) failed(requestKey);
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoaded(requestKey);
@@ -650,6 +689,7 @@ function Calendar() {
     return () => ctrl.abort();
   }, [first, token, reload, updates, session, offline, onBoard, projectKey, route]);
   async function save(Action: string, Row: Entry, adopt?: Adopt) {
+    reportSaved("");
     const round = editorRound.current;
     const submitted = revision.current;
     const current = () => editorRound.current === round;
@@ -771,9 +811,13 @@ function Calendar() {
         return;
       }
       if (!res.ok) throw Error();
+      mark("");
       if (RequestID) clearPending();
       else if (draft && edit === draft.row && Action === draft.action) discard();
-      if (revision.current === submitted) open(null);
+      if (revision.current === submitted) {
+        open(null);
+        reportSaved(Action==="complete"?t("Completed. Personal tasks can be reopened in this list.","已完成。个人任务可在列表中重新打开。"):Action==="reopen"?t("Reopened","已重新打开"):t("Saved","已保存"));
+      }
       else {
         const [ID, version] = (res.headers.get("X-WuMode-Entry") || res.headers.get("X-Witchup-Entry") || "").split(":");
         const Version = Number(version);
@@ -819,7 +863,7 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
-  if(session && waza) return <Waza key={session.current} csrf={session.csrf} offline={offline}/>;
+  if(session && waza) return <Waza session={session.current} key={session.current} csrf={session.csrf} offline={offline}/>;
   if(session && ideas) return <Ideas key={session.current+route} session={session.current} csrf={session.csrf} offline={offline} initial={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
   if(session && catalog) return <Projects key={session.current} session={session.current} csrf={session.csrf} offline={offline}/>;
   if (session && home) return <Home pendingPage={pending} key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
@@ -865,7 +909,8 @@ function Calendar() {
     warn("");
     open(r);
   }
-  const filtered = entries.filter(
+  const hasData=received===range, readError=readFail===requestKey;
+  const filtered = (hasData ? entries : []).filter(
     (r) => filter === "all" || (r.Project ? "project" : "personal") === filter,
   );
   const undated = filtered.filter((r) => !r.Start);
@@ -944,12 +989,14 @@ function Calendar() {
           {choices.length > 0 && (
             <select
               aria-label={t("Calendar project", "日历项目")}
-              value={projectKey || choices[0].ID}
+              value={projectKey}
               disabled={busy || !!edit || offline}
               onChange={(e) =>
-                (location.hash = "#calendar?project=" + e.target.value)
+                (location.hash = e.target.value ? "#calendar?project=" + e.target.value : "#calendar")
               }
             >
+              <option value="">{t("Server default","服务端默认项目")}</option>
+              {projectKey && !choices.some(p=>p.ID===projectKey) && <option value={projectKey} disabled>{projectKey}</option>}
               {choices.map((p) => (
                 <option key={p.ID} value={p.ID}>
                   {p.Name}
@@ -1040,9 +1087,10 @@ function Calendar() {
         </button>
       </header>
       {!edit && error && <p role="alert">{error}</p>}
-      {loading ? (
-        <p role="status">{t("Loading…", "正在加载…")}</p>
-      ) : (
+      {receipt && !edit && !readError && <p role="status">{receipt}</p>}
+        {readError && !offline && <div role="alert">{fail} {hasData && t("Showing last results.","当前为上次结果。")} <button onClick={()=>refresh(n=>n+1)}>{t("Retry","重试")}</button></div>}
+        {loading && !offline && <p role="status">{t("Loading…", "正在加载…")}</p>}
+        {hasData && (
         <>
           {view === 3 && (
             <div className="month">
@@ -1053,7 +1101,7 @@ function Calendar() {
                     (d === today ? "today " : "") +
                     (d.slice(0, 7) !== day.slice(0, 7) ? "outside" : "")
                   }
-                  aria-label={d + " · " + byDay[i].length}
+                  aria-label={d + " · " + byDay[i].length + (byDay[i].length?t(" entries"," 条日程"):t(" entries · open to add"," 条日程 · 打开后新建"))}
                   onClick={() => {
                     select(d);
                     setView(0);
@@ -1077,7 +1125,7 @@ function Calendar() {
                 view === 1 && !byDay[i].length ? null : (
                   <section key={d}>
                     <h3 className={d === today ? "today" : ""}>
-                      <button onClick={() => editor(fresh(d))}>
+                      <button aria-label={t("Add entry on ","新建日程 · ")+d} onClick={() => editor(fresh(d))}>
                         {label(d, {
                           weekday: "short",
                           day: "numeric",
@@ -1090,7 +1138,7 @@ function Calendar() {
                   </section>
                 ),
               )}
-              {!byDay.some((a) => a.length) && (
+              {!loading && !offline && !readError && !byDay.some((a) => a.length) && (
                 <p>{t("Nothing scheduled", "暂无日程")}</p>
               )}
             </section>
@@ -1106,7 +1154,7 @@ function Calendar() {
         </>
       )}
       {edit && (
-        <Editor
+        <Editor scope={scope}
           key={editorRound.current}
           changed={() => { revision.current++; }}
           entry={edit}

@@ -149,8 +149,11 @@ export async function testApp(browser, origin, password,access,ticket) {
   const summary=page.locator(".delivery-summary");
   await summary.locator("summary").first().click();
   await summary.locator(".queue-row").filter({hasText:"Parent item"}).click();
-  page.once("dialog", dialog=>dialog.accept("browser fixture"));
-  await page.getByRole("button",{name:"永久豁免"}).click();
+  page.once("dialog", async dialog=>{
+    page.once("dialog", d=>{assert.match(d.message(),/test laptop/);return d.accept()});
+    await dialog.accept("browser fixture");
+  });
+  await page.getByRole("button",{name:"Permanently waive"}).click();
   await page.locator("dialog[open]").getByText(/Skill · 已豁免/).first().waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(async id=>(await (await fetch("/app/board/"+id+"/delivery")).json()).Revision,deliveryProject),2);
@@ -357,6 +360,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   await panel.getByLabel("Sharing scope").selectOption("witchup");
   await panel.getByLabel("Published spec").selectOption({label:"Decision record v1"});
   await panel.getByLabel("Reason for sharing with the space").fill("Common principles");
+  page.once("dialog", dialog=>dialog.dismiss());
+  await panel.getByRole("button",{name:"Share latest with space"}).click();
+  assert.equal(await panel.getByLabel("Reason for sharing with the space").inputValue(),"Common principles");
+  page.once("dialog", dialog=>dialog.accept());
   await panel.getByRole("button",{name:"Share latest with space"}).click();
   await panel.locator("summary").filter({hasText:/Memory Space · witchup.*Decision record v1/}).waitFor();
   await panel.getByRole("button", { name: "Close" }).click();

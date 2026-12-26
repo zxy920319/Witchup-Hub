@@ -46,7 +46,7 @@ export function TaskFrom({
   title,
   description,
   project = "",
-  link,
+  link,origin,
   disabled = false,
 }: {
   csrf: string;
@@ -54,7 +54,8 @@ export function TaskFrom({
   title: string;
   description: () => Promise<string>;
   project?: string;
-  link?: (card: Card, project: string) => void;
+  origin?:string;
+  link?: (card: Card, project: string) => Promise<boolean>;
   disabled?: boolean;
 }) {
   const [open, toggle] = useState(false);
@@ -68,6 +69,18 @@ export function TaskFrom({
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<{ canDismiss: () => boolean }>(null);
   const session = window.witchupDrafts.current();
+  const receipt=session&&origin?"witchup-draft::"+session+":created:"+origin:"";
+  useEffect(()=>{
+    if(!receipt)return;
+    try{
+      const data=JSON.parse(sessionStorage.getItem(receipt)||"null");
+      if(data?.project && data?.card?.ID){select(data.project);show(data.card)}
+    }catch{ /* receipt remains visible in this editor */ }
+  },[receipt]);
+  function release(){
+    if(receipt)try{sessionStorage.removeItem(receipt)}catch{}
+    show(undefined);
+  }
   const destination = projects.find((p) => p.ID === selected);
   useEffect(() => {
     if (!open) return;
@@ -127,7 +140,7 @@ export function TaskFrom({
     dialog.current?.close();
     toggle(false);
     edit(undefined);
-    show(undefined);
+    if(!link)show(undefined);
   }
   return (
     <>
@@ -135,11 +148,11 @@ export function TaskFrom({
         type="button"
         disabled={disabled || !session}
         onClick={() => {
-          select(project);
+          if(!result)select(project);
           toggle(true);
         }}
       >
-        {label}
+        {result && link ? t("Resume linking","继续关联")+" · "+result.Key : label}
       </button>
       {open &&
         createPortal(
@@ -165,7 +178,7 @@ export function TaskFrom({
                 <div role="status">
                   <p>
                     {t("Task saved", "任务已保存")} · {result.Key}{" "}
-                    {result.Title}
+                    {result.Title} · {destination?.Name||selected}
                   </p>
                   <a
                     target="_blank"
@@ -177,14 +190,24 @@ export function TaskFrom({
                   {link && (
                     <button
                       type="button"
-                      onClick={() => {
-                        link(result, selected);
-                        close();
-                      }}
+                      disabled={busy || disabled}
+                  onClick={async () => {
+                    if(busy)return;
+                    wait(true);
+                    try {
+                      if(!await link(result,selected)) throw Error();
+                      release();dialog.current?.close();toggle(false);
+                    }catch{say(t("Task already saved. Check access and version in the idea before retrying only the link.","任务已保存。请返回想法核对权限、版本或待重试请求，只需补关联。"))}
+                    finally{wait(false)}
+                  }}
                     >
                       {t("Link saved task to idea", "关联这张任务与想法")}
-                    </button>
-                  )}
+                </button>
+              )}
+              {message && <p role="alert">{message}</p>}
+              {link && <button type="button" disabled={busy} onClick={()=>{
+                if(confirm(t("Forget this receipt? The saved task is unaffected.","不再保留此回执？已保存的任务不受影响。"))){release();close()}
+              }}>{t("Forget receipt","移除回执")}</button>}
                 </div>
               ) : editor ? (
                 <EditTicket
@@ -199,6 +222,10 @@ export function TaskFrom({
                   saved={(card) => {
                     edit(undefined);
                     show(card);
+                    if(receipt)try{
+                      const {ID,Title,Key}=card;
+                      sessionStorage.setItem(receipt,JSON.stringify({project:selected,card:{ID,Title,Key}}));
+                    }catch{say(t("Keep this window open or copy the task number.","请保持窗口打开或复制任务编号。"))}
                   }}
                 />
               ) : (

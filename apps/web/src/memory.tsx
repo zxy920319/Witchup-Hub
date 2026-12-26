@@ -158,8 +158,8 @@ export function Memory(props: Props) {
       notify.postMessage(id);
       notify.close();
       refresh((x) => x + 1);
-    } catch {
-      fail("503");
+    } catch (e) {
+      fail((e as Error).message==="403"?"denied":"503");
     }
   }
   return (
@@ -169,6 +169,7 @@ export function Memory(props: Props) {
           {t("Current project only", "仅当前项目")}
         </button>
       )}
+      {error && <p role="alert">{!navigator.onLine?t("Offline","已离线"):error==="403"?t("Session memory access is disabled or restricted.","当前会话未开启记忆读取或访问受限。"):error==="denied"||error==="401"?t("Access denied. Check session and permissions.","访问被拒绝，请核对会话和权限。"):t("Memory service unavailable","记忆服务暂不可用")}</p>}
       {error === "403" ? (
         <button type="button" onClick={() => change(locked, "enable")}>
           {t(
@@ -185,7 +186,7 @@ export function Memory(props: Props) {
         <p>{t("Loading…", "加载中…")}</p>
       ) : (
         <Browser
-          key={[project, data.snapshot, other, extra?.snapshot].join()}
+          key={[project,other].join()}
           {...props}
           data={data}
           extra={extra}
@@ -276,7 +277,16 @@ function Browser({
     .filter((n) => n.Path)
     .sort((a, b) => b.Updated.localeCompare(a.Updated));
   const types = [...new Set(docs.map((n) => n.Kind))];
+  const [problem,report]=useState(""), [attempt,retry]=useState(0);
   const item = nodes.get(selected);
+  useEffect(()=>{
+    if(selected && !item){select("");report(t("This source is no longer available.","原文已不可用，请重新选择。"))}
+    if(kind && !types.includes(kind)){filter("");report(t("Filter no longer available.","原筛选已失效。"))}
+  },[data.snapshot,extra?.snapshot]);
+  function failed(e:Error) {
+    if(["401","403"].includes(e.message)){invalidate();return;}
+    report(t("Could not load memory. Check the connection and retry.","记忆读取失败，请核对连接后重试。"));
+  }
   const source = data.library.Nodes.some((n) => n.ID === selected)
     ? data
     : extra;
@@ -293,7 +303,7 @@ function Browser({
       : "");
   useEffect(() => {
     const ctrl = new AbortController();
-    show([]);
+    show([]);report("");
     wait(!!q);
     if (!q) return;
     const timer = setTimeout(() => {
@@ -318,18 +328,19 @@ function Browser({
           : []),
       ])
         .then((rs) => {
-          show(rs.flatMap((r) => r.hits));
+          if(ctrl.signal.aborted)return;
+          report("");show(rs.flatMap((r) => r.hits));
           wait(false);
         })
-        .catch(() => {
-          if (!ctrl.signal.aborted) invalidate();
+        .catch((e) => {
+          if (!ctrl.signal.aborted){wait(false);failed(e)}
         });
     }, 250);
     return () => {
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [q, data.snapshot, extra?.snapshot]);
+  }, [q, data.snapshot, extra?.snapshot,attempt]);
   useEffect(() => {
     mark(false);
     read({ id: "", text: "" });
@@ -352,11 +363,11 @@ function Browser({
             ["409", "503"].includes(e.message)
           )
             mark(true);
-          else invalidate();
+          else failed(e);
         }
       });
     return () => ctrl.abort();
-  }, [selected, source?.snapshot]);
+  }, [selected, source?.snapshot,attempt]);
   const list = (items: Item[]) =>
     items.length ? (
       <div className="mem-list">
@@ -542,7 +553,8 @@ function Browser({
       )}
       <div className="mem-body">
         <div>
-          {tab === "graph" ? (
+          {problem && <p role="alert">{problem} <button type="button" onClick={()=>{report("");retry(x=>x+1)}}>{t("Retry","重试")}</button></p>}
+        {tab === "graph" ? (
             <MapView
               projects={projects || []}
               nodes={[...nodes.values()]}
@@ -551,7 +563,7 @@ function Browser({
               select={select}
               selected={selected}
             />
-          ) : busy ? (
+          ) : problem && q ? null : busy ? (
             <p>…</p>
           ) : !q && tab === "overview" ? (
             overview

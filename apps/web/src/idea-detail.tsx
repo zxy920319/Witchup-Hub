@@ -5,7 +5,7 @@ import { modern } from "./experience";
 import Markdown from "react-markdown";
 import { Artifacts } from "./artifact-panel";
 import { ideasApi, label, problem, states, type Idea } from "./ideas";
-import type { Project } from "./board-client";
+import { readBoard, type Card, type Project } from "./board-client";
 import { t } from "./pwa-language";
 
 type Note = {
@@ -122,6 +122,30 @@ export function IdeaDetail({
     [target, point] = useState(""),
     [caption, name] = useState(""),
     [address, url] = useState("");
+  const [targets,options]=useState<{id:string;name:string}[]>([]);
+  const [lookup,find]=useState(""), [unavailable,fail]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const signal=controller.signal;
+    options([]);fail(false);
+    const timer=setTimeout(async()=>{
+      try{
+        let data:{id:string;name:string}[]=[];
+        if(relation==="ticket" && scope){
+          const cards:Card[]=await readBoard("/"+scope+"?index=1",signal,()=>location.reload());
+          data=cards.map(c=>({id:c.ID,name:c.Key+" · "+c.Title}));
+        }else if(relation==="spec" && scope){
+          const docs:{id:string;title:string}[]=await readBoard("/workspace/specs/"+scope,signal,()=>location.reload());
+          data=docs.map(d=>({id:d.id,name:d.title}));
+        }else if(["related","derived","part"].includes(relation) && lookup.trim()){
+          const result=await ideasApi<{items:Idea[]}>(csrf,{kind:"idea_search",task:{query:lookup,project:scope||null,oldest:false,status:"",tag:""},offset:0},signal);
+          data=result.items.filter(x=>x.id!==id).map(x=>({id:x.id,name:x.title}));
+        }
+        if(!signal.aborted)options(data);
+      }catch{if(!signal.aborted)fail(true)}
+    },200);
+    return ()=>{clearTimeout(timer);controller.abort()}
+  },[scope,relation,lookup,csrf,id]);
   const [count, reload] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   type Metadata = { title: string; tags: string; status: string; summary: string };
@@ -202,6 +226,7 @@ export function IdeaDetail({
       }
       reload((x) => x + 1);
       say(t("Saved", "已保存"));
+      return true;
     } catch (e) {
       say(problem(e));
       if ((e as Error).message === "409") {
@@ -313,7 +338,11 @@ export function IdeaDetail({
           <h2>{v.title}</h2>
           {modern&&<TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
             title={v.title} project={scope} description={async()=>[v.original,v.summary,t("Idea","想法")+" · "+id+" · v"+v.version].filter(Boolean).join("\n\n")}
-            link={(card,dest)=>void save({link:{kind:"ticket",target:card.ID,label:card.Title,address:""}},dest)}/>}
+            origin={id} link={async(card,dest)=>{
+                const current=await read<Link[]>("idea_links",{project_id:dest});
+                if(current.some(l=>l.kind==="ticket"&&l.target===card.ID))return true;
+                return !!await save({link:{kind:"ticket",target:card.ID,label:card.Key+" · "+card.Title,address:""}},dest);
+              }}/>}
 
           <Artifacts csrf={csrf} project={scope} idea={id} />
           <small>
@@ -541,7 +570,10 @@ export function IdeaDetail({
                 aria-label={t("Reference project", "引用项目")}
                 value={scope}
                 disabled={disabled}
-                onChange={(e) => select(e.target.value)}
+                onChange={e=>{
+                      if(target && !confirm(t("Clear current target and change scope?","切换项目并清除当前关联对象？")))return;
+                      select(e.target.value);point("");find("");options([]);
+                    }}
               >
                 <option value="">{t("Default project", "默认项目")}</option>
                 {projects.map((p) => (
@@ -580,7 +612,7 @@ export function IdeaDetail({
                         <button
                           disabled={disabled}
                           onClick={() =>
-                            save(
+                            confirm([l.kind,l.label,l.target,t("Remove only this link? The original is unchanged.","仅解除关联？不会删除原件。")].join(" · ")) && save(
                               {
                                 link: {
                                   kind: l.kind,
@@ -638,7 +670,16 @@ export function IdeaDetail({
                     <option key={x}>{x}</option>
                   ))}
                 </select>
-                {!["project", "source", "outcome"].includes(relation) && (
+                {["ticket","spec","related","derived","part"].includes(relation) && <>
+                    <label>{t("Find by name or number","按名称或编号查找")} · {relation} · {projects.find(p=>p.ID===scope)?.Name||t("Default project","默认项目")}
+                      <input type="search" value={lookup} onChange={e=>find(e.target.value)}/>
+                    </label>
+                    {unavailable && <p role="alert">{t("Lookup unavailable. Check project access or enter the ID.","无法查找，请核对项目权限或手动输入编号。")}</p>}
+                    {!scope && ["ticket","spec"].includes(relation) && <small>{t("Choose a reference project first","请先选择引用项目")}</small>}
+                    {targets.filter(x=>x.name.toLowerCase().includes(lookup.toLowerCase())).slice(0,12).map(x=>
+                      <button type="button" key={x.id} aria-pressed={x.id===target} onClick={()=>{point(x.id);name(x.name.slice(0,160))}}>{x.name}</button>)}
+                  </>}
+                  {!["project", "source", "outcome"].includes(relation) && (
                   <input
                     required
                     placeholder="UUID"
