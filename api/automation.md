@@ -73,3 +73,46 @@ Device transfer, unattended scheduling and full breakdown are later slices.
 
 Run `go test ./internal/core/automation` for the shared vectors. Adapter
 compatibility tests do not establish that a real device has registered.
+
+## Definition API
+
+POST JSON to `/app/board/automation` with the Owner session, Origin and
+CSRF header. Limit 256 KiB. Only the Owner can see drafts and source text.
+Use a UUID id for the workspace definition. Each write needs a fresh
+request_id UUID, reused with the identical body on uncertain delivery.
+
+1. Save kind `draft`, version 0 for creation or the last returned version
+   for editing. A draft example follows. Substitute project and prompt UUIDs.
+2. Read kind `simulate` with id. Inspect expanded sources, parameters and
+   active revision. Missing configured labels return 422. Simulations don't
+   change business data, dispatch a device or call a model.
+3. Write kind `publish` with id, version and preview from that simulation.
+   A changed preview or version conflicts (409). Save revision_id.
+4. Simulate again with id and revision_id. Write kind `select` with id,
+   revision_id and this simulation's version and preview to switch or roll
+   back. Selecting a revision grants no caller or unattended permissions.
+5. Read kind `get` with id for a draft or add revision_id for a snapshot.
+   Read kind `impact` with a Waza or Combo id for affected draft IDs.
+
+```json
+{
+  "title": "Check requirements",
+  "protocol_version": 1,
+  "trigger": "invoke",
+  "projects": {"<project UUID>": {"label": "Reviewed"}},
+  "steps": [
+    {"id":"data","kind":"load"},
+    {"id":"judge","kind":"analyze","input":"data","waza":"<prompt UUID>"},
+    {"id":"mark","kind":"label","input":"data","when":"judge"}
+  ]
+}
+```
+
+This example is the draft field. An analyze step takes exactly one waza
+or combo ID. An explicitly selected legacy combo becomes one prompt with
+its ordered sources frozen. No prompts are converted on migration.
+Only earlier load steps provide ticket data. A label step can depend on
+an earlier analysis. Resolve default_label, project label, invoke_label,
+then caller label from project choices. The first release supports invoke
+only. Back up before migration 85. Keep the tables on application rollback.
+The down migration deletes definition history and is for disposable tests.
