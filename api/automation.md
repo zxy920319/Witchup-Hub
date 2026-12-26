@@ -116,3 +116,27 @@ an earlier analysis. Resolve default_label, project label, invoke_label,
 then caller label from project choices. The first release supports invoke
 only. Back up before migration 85. Keep the tables on application rollback.
 The down migration deletes definition history and is for disposable tests.
+
+## Caller persistence and recovery
+
+Migration 87 adds project-scoped runs, an append-only event stream, links
+to normal board command receipts, and small replay receipts. Ticket moves
+do not relocate old history. Back up before migration and keep the new
+tables on application rollback. Down is destructive and for disposable tests.
+
+RunAutomation takes a trusted adapter with a permission recheck and an
+authenticated actor. It serializes against the project board and the current
+run. The first 32-step vocabulary is bounded and local. It drains to a
+durable AI wait or a terminal state in the submitting transaction. No worker
+holds a lock across inference. No calendar job or synthetic session is needed.
+A repeated next only replaces an expired lease. With the same request key,
+submit returns the original receipt. Read the current run separately.
+
+Label operations append through the existing board command in the same
+transaction as the effect ID and cursor. A condition naming an analysis
+requires ready. Prefix its ID with ! for the inverse. A false analysis waits
+for more input before downstream steps. Retry explicitly refreshes the
+unfinished analysis against current input. Pause, resume, retry and cancel
+require the observed cursor and a short nonsensitive reason. Cancellation
+leaves prior changes in place. Inspect events after a sequence number in
+pages of 200. Advance the page offset using the last returned event.

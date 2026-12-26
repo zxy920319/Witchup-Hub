@@ -72,7 +72,7 @@ func (r Recipe) Validate() error {
 		case "analyze":
 			ok = kinds[s.Input] == "load" && s.When == "" && (s.Prompt != uuid.Nil) != (s.Combo != uuid.Nil)
 		case "label":
-			ok = kinds[s.Input] == "load" && (s.When == "" || kinds[s.When] == "analyze")
+			ok = kinds[s.Input] == "load" && (s.When == "" || kinds[strings.TrimPrefix(s.When, "!")] == "analyze")
 		}
 		if !ok || (s.Kind != "analyze" && (s.Prompt != uuid.Nil || s.Combo != uuid.Nil)) {
 			return fmt.Errorf("invalid operation or reference at %s", s.ID)
