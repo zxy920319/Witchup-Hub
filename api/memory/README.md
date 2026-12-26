@@ -9,9 +9,9 @@ python -B api/memory/test_baseline.py
 python -B api/memory/audit.py ../WuMode-Memory --ref main
 ```
 
-审查新版本时先在上游更新本地引用，再传入候选提交。脚本固定解析一次提交，按 Git 原始字节核对契约摘要、五个操作、目录树、提交身份及 27 份基线文档的 ID 和归属。任一变化须核对差异及兼容性后在同一 PR 更新锁和相关断言。固定清单只用于兼容性审查，运行时同步不应限制知识库增长。
+审查新版本时先在上游更新本地引用，再传入候选提交。脚本固定解析一次提交，按 Git 原始字节核对契约摘要、五个操作、目录树、提交身份及 28 份现行标准文档（排除导航、旧路径副本和行级日志）的 ID 和归属。任一变化须核对差异及兼容性后在同一 PR 更新锁和相关断言。固定清单只用于兼容性审查，运行时同步不应限制知识库增长。
 
-standard/ 中的 MEM-05 用于检索样例。目录归属待 Memory 确认（C07），当前不计入 data/ 文档。samples.py 为后续解析器提供独立的有效输入和异常覆盖层。每次只合并一个异常层，预期拒绝发布。自由笔记和模拟指令均无发布效力。当前测试只验证样例覆盖面，不代替解析、权限及线上检索验收。
+MEM-05 在 data/projects/wumode-memory/project.md 提供与标准原表一致的摘录，仅在 Memory 项目授权内检索。standard/ 仍不参与索引。samples.py 为后续解析器提供独立的有效输入和异常覆盖层。每次只合并一个异常层，预期拒绝发布。自由笔记和模拟指令均无发布效力。当前测试只验证样例覆盖面，不代替解析、权限及线上检索验收。
 
 ## 固定提交读取（MI-02）
 
@@ -63,3 +63,11 @@ Owner 模式下，WUMODE_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WUM
 设备执行 witchup memory status 后，用相同项目和设备前缀向 memory graph 输入 {} 或 {"include_shared":false}。该操作调用 POST /api/memory/v1/graph，按设备 memory:read 返回 snapshot、commit 与 library.Nodes、library.Edges。设备接口仅返回 Memory 文档及明确的 Markdown 关系。任务和已发布 Spec 只在 Owner 视图汇合，不通过 Memory 令牌读取 Hub 私有数据。
 
 每条关系包含 From、To、Kind、Evidence，反向查找按 To 过滤。来源可通过 source.ticket_id 或 source.task_id 指向项目内票号或 UUID，通过 source.spec_id 指向已发布规格。经验分类识别 category 为 lesson 或 lessons 目录。实际引用以已完成执行的验收 evidence 中显式记录的 [memory:文档ID@四十位提交SHA] 为准，且文档当前必须可见。检索推荐不产生引用。版本链接指向固定 Git 提交，无法核验分支时不展示当前宪章正文。图谱首屏至多 100 个节点，每次可增加 100 个。布局在浏览器运行，首屏上限仅限制绘制，目录查询仍按授权快照读取。
+
+## 1.2 客户端兼容性
+
+沿用 /api/memory/v1 和项目专用只读产品凭据。普通请求保持 1.1 的来源结构。search、context、documents 和 chunks 可加 `X-Memory-Origin: detailed`，仅对已经授权的结果返回已有的 repository_id 或 component_id。未识别组件仍拒绝。旧服务可能忽略该头，缺失标识时不要猜测。上下文按最终序列化结果计预算。
+
+文档 ID 按 UTF-8 路径段编码一次，斜杠用 %2F，字面 %2F 用 %252F。代理须保留原始编码。搜索类型精确匹配，未知类型无匹配，空列表或重复类型返回 400。search 和 context 共用 1 MiB 请求体上限，按整个 JSON 字节计费，不截断。认证失败 401，不可见 404，仍有权但指定快照过期 409，无法取得一致视图 503。授权时的会话不代表当前调用者。
+
+复核使用 upstream.json 的固定提交。旧版 1.1 基线可在 Hub de7b4dc 查阅。运行 TestOwnerSessions 的 unified device consent 子测试 需要独立 PostgreSQL，覆盖撤权、快照和编码读取。部署后另经真实代理复查。
