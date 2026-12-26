@@ -317,6 +317,7 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 				return err
 			}
 			view.Prompt = x.plan.Sources[assignment.ID].Prompts
+			view.OutputSchema = json.RawMessage(`{"type":"object","required":["ready","missing","reason"],"additionalProperties":false,"properties":{"ready":{"type":"boolean"},"missing":{"type":"array","maxItems":32,"items":{"type":"string","minLength":1}},"reason":{"type":"string","minLength":1}}}`)
 			view.Title, view.Description = card.Title, card.Description
 		}
 		return nil

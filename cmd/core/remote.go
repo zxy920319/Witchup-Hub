@@ -177,6 +177,23 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "manage" && in.Kind == "automation" {
+		if !scopes[authority.Read] || !scopes[authority.PlanWrite] {
+			w.WriteHeader(403)
+			return
+		}
+		s.callerAutomation(w, r, in, out, session.ActorID, func(ctx context.Context, q *db.Queries) error {
+			for _, scope := range []authority.Scope{authority.Read, authority.PlanWrite} {
+				required := op
+				required.Scope = scope
+				if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), required, id.Grant, in.Project, sid); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		return
+	}
 	if action == "manage" && (in.Kind == "activity_observe" || in.Kind == "activity_snapshot") {
 		s.remoteActivity(w, r, in, out, id.Grant, func(q *db.Queries) error {
 			return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)

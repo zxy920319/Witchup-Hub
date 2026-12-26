@@ -58,10 +58,11 @@ type Event struct {
 
 type View struct {
 	Run
-	Events      []Event  `json:"events"`
-	Prompt      []Prompt `json:"prompts,omitempty"`
-	Title       string   `json:"ticket_title,omitempty"`
-	Description string   `json:"description,omitempty"`
+	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
+	Events       []Event         `json:"events"`
+	Prompt       []Prompt        `json:"prompts,omitempty"`
+	Title        string          `json:"ticket_title,omitempty"`
+	Description  string          `json:"description,omitempty"`
 }
 
 type Fault string

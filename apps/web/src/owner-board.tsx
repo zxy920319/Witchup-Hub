@@ -14,6 +14,7 @@ import { FileLibrary, FileCover } from "./file-library";
 import {Inbox} from "./inbox";
 import {ProjectSearch, recent} from "./projects";
 import { TicketSession } from "./ticket-sessions";
+import { AutomationRuns } from "./automation-runs";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
 import { OutcomeHistory } from "./outcome-history";
 import {useLive} from "./live";
@@ -2806,6 +2807,7 @@ export function OwnerBoard({
           </div>
           {!editing && <aside id="task-activity" className="task-activity">
             <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
+            {!offline && !draft && !failed && <AutomationRuns key={project+current.ID} csrf={csrf} project={project} ticket={current.ID}/>}
             {!offline && !failed && record?.ID === current.ID && !current.Progress && !record.Activity?.length && (
               <p className="activity-empty">{t("No activity yet", "暂无活动记录")}</p>
             )}

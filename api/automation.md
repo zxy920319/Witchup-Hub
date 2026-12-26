@@ -140,3 +140,86 @@ unfinished analysis against current input. Pause, resume, retry and cancel
 require the observed cursor and a short nonsensitive reason. Cancellation
 leaves prior changes in place. Inspect events after a sequence number in
 pages of 200. Advance the page offset using the last returned event.
+
+## Interactive caller and ticket activity
+
+Migration 88 creates **empty** caller permissions. Back up first. Keep
+the tables on rollback. The down script removes the permission records.
+No Assistant permission is implied. This slice uses the existing JSON
+transport in WuMode-Cli. There is no separate automation binary or silent
+model call. Run the following in a test workspace with a selected definition.
+
+The Owner can use the same authenticated definition API to opt a registered
+profile in. Example request (replace placeholders with UUIDs and the actual
+registered provider):
+
+```json
+{
+  "kind":"caller", "id":"<definition>", "revision_id":"<revision>",
+  "project_id":"<project>", "request_id":"<key>", "version":0,
+  "caller":{"session_id":"<agent session>","provider":"codex","enabled":true}
+}
+```
+
+This grants the named device profile and provider interactive use of that
+revision in that project. It includes the rendered prompt, ticket title and
+description, configured label changes, and managing that session's own runs.
+Use only when all these fields and operations are authorized. The session
+selects a profile. Its other conversations can invoke the same revision,
+but cannot take the original session's step. To revoke, set enabled to false
+with the last returned version and a new request_id. The operation also
+requires live read and plan:write grants. No historical snapshot, permission
+or activation is copied to a new revision. Discover lists up to 100 active
+authorized definitions.
+
+Pipe one JSON object per command to the selected CLI profile using
+`wumode --device <device> --project <project> manage`. The outer shape is
+`{"kind":"automation","request_id":"<UUID>","task":{...}}`.
+Use fresh keys for writes. For reads omit request_id except for reconcile.
+The task limit is 64 KiB. Read the result in context.
+
+| task.action | Additional task fields | Result |
+| --- | --- | --- |
+| discover | none | Active definitions, version, actions |
+| invoke | definition_id, ticket_id, optional allowed label | Receipt with run_id, status and cursor |
+| reconcile | original invoke key in outer request_id | Current view after uncertain invocation |
+| get | run_id, optional cursor | Current state and events after that cursor |
+| next | run_id | Keep a live assignment or recover an expired one |
+| step | run_id | Current assignment, prompts, permitted inputs and output schema |
+| submit | run_id and submission | Updated receipt |
+| pause / resume / retry / cancel | run_id, cursor and reason | Updated receipt |
+
+Submit the six identity fields from progress.assignment and the caller's
+structured answer. Example task:
+
+```json
+{
+  "action":"submit","run_id":"<run>",
+  "submission":{
+    "run_id":"<run>","step_id":"judge","attempt":1,
+    "lease_id":"<lease>","generation":1,"input_revision":2,
+    "output":{"ready":true,"missing":[],"reason":"Scope and format specified."}
+  }
+}
+```
+
+Check get before replaying an uncertain submit with the original key and
+body. Never reuse a receipt as a live assignment. A closed CLI leaves
+waiting_ai durable. The lease expires after 30 minutes by default.
+WUMODE_CALLER_LEASE accepts a positive Go duration. The same authorized
+session can call next again. Expiry does not launch a new conversation.
+A stale ticket or changed requirements need an explicit retry and new
+analysis. An owner can still inspect or cancel after permission is revoked.
+
+In the ticket's Activity & execution section, open Automation runs. Choose
+a run to inspect its revision, caller, waiting step, lease, events and
+links to the changed ticket and receipt ID. Stop remaining steps keeps
+existing changes. Refresh on uncertain delivery to check the latest cursor.
+
+For end-to-end testing set WUMODE_TEST_POSTGRES to a disposable database
+and run `go test -count=1 ./cmd/core -run '^TestAutomationCaller$'`.
+On Windows optionally set WUMODE_TEST_CALLER_EXE to the installed executable
+for separate CLI processes with a temporary profile and isolated Core
+invocation process. After building the PWA, WUMODE_TEST_CALLER_BROWSER=1
+also runs the Edge journey. Use WUMODE_TEST_CALLER_INPUT=1 only in the
+interactive compiled test binary, supplying a synthetic analysis via stdin.
