@@ -29,16 +29,23 @@ func (g AutomationGrant) permits(plan a.Snapshot) bool {
 	}
 	for _, f := range g.Fields {
 		switch f {
-		case "title", "description", "prompt":
+		case "title", "description", "prompt", "requirements", "relations", "instructions", "candidates":
 		default:
 			return false
 		}
 	}
 	for _, action := range g.Actions {
 		switch action {
-		case "load", "analyze", "label":
+		case "load", "analyze", "label", "lookup", "plan":
 		default:
 			return false
+		}
+	}
+	if plan.Planning() {
+		for _, f := range []string{"description", "requirements", "relations", "instructions", "candidates"} {
+			if !slices.Contains(g.Fields, f) {
+				return false
+			}
 		}
 	}
 	for _, s := range plan.Steps {
@@ -100,7 +107,7 @@ func (q *Queries) SetGrant(ctx context.Context, cmd Command, in DefinitionReques
 	}
 	// A grant never silently releases an older backlog. Transfer is explicit.
 	rows, err := q.db.Query(ctx, `SELECT r.id FROM automation_runs r JOIN automation_matches m ON (m.workspace_id,m.project_id,m.run_id)=(r.workspace_id,r.project_id,r.id)
- WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.definition_id=$3 AND r.revision_id=$4 AND r.progress->>'status' NOT IN ('succeeded','cancelled','failed') FOR UPDATE OF r`, w, p, in.ID, in.Revision)
+ WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.definition_id=$3 AND r.revision_id=$4 AND r.progress->>'status' NOT IN ('succeeded','cancelled','failed','plan_ready') FOR UPDATE OF r`, w, p, in.ID, in.Revision)
 	if err != nil {
 		return Reply{}, nil, err
 	}

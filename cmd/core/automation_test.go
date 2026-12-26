@@ -324,9 +324,31 @@ func TestAutomationCaller(t *testing.T) {
 		t.Fatal("caller stop")
 	}
 	must(json.Unmarshal(call(invoke, uuid.New(), 200), &start))
+	// Run a second, read-only recipe through the same HTTP and CLI contract.
+	def = uuid.New()
+	draft.Title = "Plan export"
+	draft.Steps = append(draft.Steps[:2], a.Operation{Kind: "lookup", ID: "matches", Input: "judge"}, a.Operation{Kind: "plan", ID: "propose", Input: "matches", Prompt: prompt})
+	write("draft", uuid.Nil, 0, "")
+	sim = write("simulate", uuid.Nil, 0, "")
+	rev = write("publish", uuid.Nil, sim.Version, sim.Preview).Revision
+	sim = write("simulate", rev, 0, "")
+	write("select", rev, sim.Version, sim.Preview)
+	grant(0, true)
+	var plan a.Receipt
+	must(json.Unmarshal(call(a.Request{Action: "invoke", Definition: def, Ticket: ticket}, uuid.New(), 200), &plan))
+	for _, data := range []json.RawMessage{output, json.RawMessage(`{"items":[{"title":"Build CSV reader","acceptance":["Include header row"],"duplicate_reason":"No matching task"}]}`)} {
+		s := step(plan.ID)
+		if len(s.Context) == 0 {
+			t.Fatal("missing planning context")
+		}
+		call(a.Request{Action: "submit", Run: plan.ID, Submission: &a.Submission{Step: s.Progress.Assignment.Step, Output: data}}, uuid.New(), 200)
+	}
+	if got := inspect(plan.ID); got.Progress.Status != "plan_ready" || got.Progress.Planning.Plan == nil {
+		t.Fatal(got.Progress)
+	}
 	if os.Getenv("WUMODE_TEST_CALLER_BROWSER") == "1" {
 		cmd := exec.CommandContext(ctx, "node", "automation.browser.mjs")
-		input, _ := json.Marshal(map[string]any{"origin": origin, "password": password, "ticket": ticket, "project": p, "completed": done.ID, "waiting": start.ID})
+		input, _ := json.Marshal(map[string]any{"origin": origin, "password": password, "ticket": ticket, "project": p, "completed": done.ID, "waiting": start.ID, "plan": plan.ID})
 		cmd.Stdin = bytes.NewReader(input)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

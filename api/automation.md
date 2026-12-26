@@ -279,3 +279,37 @@ different payload conflicts. 403 means access denied, 409 a stale or changed
 step, 422 invalid output. No automatic transfer or silent provider fallback.
 Owner run history exposes wait_reason including device_offline, renew_grant,
 device_restarted, device_incompatible or step_expired.
+
+## Candidate planning
+
+A planning revision has exactly four linked steps, `load → analyze → lookup → plan`.
+Hub freezes both prompt sources and reserves the breakdown group per ticket
+requirement. Existing label recipes keep their semantics. For Assistant, grant
+all four actions and the fields title, description, prompt, instructions,
+requirements, relations and candidates for the exact revision and model.
+
+Load records the task version, snapshot, published instruction revision,
+parent and up to 100 visible children. Read step context for the approved
+requirements. A valid analysis with ready=false waits in needs_input.
+Lookup ranks up to 20 other unarchived tickets by matching title terms
+(including adjacent Han characters) within the target project. Only ID,
+title and state are returned. This is a shortlist, not exhaustive matching.
+
+Plan accepts 1–12 unique items with a title (up to 200 characters), 1–10
+acceptance strings and a duplicate_reason. Each explanation and criterion
+is limited to 1024 bytes. Optional duplicate_of must refer to a returned
+candidate or child. Exact normalized title matches require the matching ID.
+Extra actions and target fields are rejected. Example output
+
+```json
+{"items":[{"title":"Export CSV","acceptance":["Include the header row"],"duplicate_reason":"Existing export supports JSON only"}]}
+```
+
+On submission Hub rechecks current access, parent eligibility and inputs.
+Inspect recompute_required for changed fields, snapshots, row revisions and
+bounded acceptance previews or instruction versions. Retry with current cursor
+and reason after correction. The assigned caller retries its run and the owner
+can retry a granted device run. A candidate-only change resumes at lookup.
+Other material changes restart at load. Prior analysis stays in events.
+Unrelated changes are recorded without discarding the analysis.
+Read `progress.planning.plan` at plan_ready. No child is created.

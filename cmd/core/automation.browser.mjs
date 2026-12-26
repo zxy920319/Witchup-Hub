@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {chromium} from "playwright-core";
 
-const {origin,password,project,ticket,completed,waiting}=JSON.parse(readFileSync(0,"utf8"));
+const {origin,password,project,ticket,completed,waiting,plan}=JSON.parse(readFileSync(0,"utf8"));
 const browser=await chromium.launch({channel:process.platform==="win32"?"msedge":"chrome",headless:true});
 try {
   const page=await browser.newPage({locale:"en-GB",ignoreHTTPSErrors:true,viewport:{width:1440,height:840}});
@@ -13,8 +13,10 @@ try {
   await page.getByText("This browser",{exact:false}).first().waitFor();
   await page.goto(origin+"/app/#board?project="+project+"&ticket="+ticket);
   const toggle=page.getByRole("button",{name:"Activity & execution"});
-  await toggle.waitFor();
-  if (await toggle.getAttribute("aria-expanded")==="false") await toggle.click();
+  const activity=page.locator("#tab-activity");
+  await toggle.or(activity).waitFor();
+  if (await activity.isVisible()) await activity.click();
+  else if (await toggle.getAttribute("aria-expanded")==="false") await toggle.click();
   const panel=page.locator(".automation-runs");
   await panel.locator("summary").click();
   await panel.locator('[data-run="'+completed+'"]').click();
@@ -27,5 +29,11 @@ try {
   await panel.waitFor();
   await panel.locator('[data-run="'+completed+'"]').click();
   await panel.getByRole("link",{name:/Reviewed/}).waitFor();
+  await panel.locator('[data-run="'+plan+'"]').click();
+  await panel.getByRole("heading",{name:"Candidate plan ready"}).waitFor();
+  await panel.getByText("Build CSV reader",{exact:true}).waitFor();
+  await panel.getByText("Include header row",{exact:true}).waitFor();
+  await panel.getByText("No matching task",{exact:true}).waitFor();
+  assert.equal(await panel.getByRole("button",{name:"Stop remaining steps"}).count(),0);
   assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
 }finally{await browser.close()}

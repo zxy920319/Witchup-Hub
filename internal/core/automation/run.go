@@ -19,6 +19,7 @@ type Request struct {
 }
 
 type Progress struct {
+	Planning    *Planning   `json:"planning,omitempty"`
 	Grant       int64       `json:"grant_version,omitempty"`
 	Device      uuid.UUID   `json:"device_id,omitempty"`
 	DeviceLease uuid.UUID   `json:"device_lease,omitempty"`
@@ -61,6 +62,7 @@ type Event struct {
 }
 
 type View struct {
+	Context json.RawMessage `json:"context,omitempty"`
 	Run
 	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
 	Events       []Event         `json:"events"`

@@ -43,6 +43,15 @@ func (x *runner) input(refresh bool) (BoardEdit, error) {
 	}
 	progress := &x.run.Progress
 	if !refresh && (progress.Input != e.Version || progress.Snapshot != current.SnapshotID) {
+		if progress.Planning != nil {
+			changes, _, err := x.differences()
+			if err != nil {
+				return e, err
+			}
+			if len(changes) == 0 {
+				return e, nil
+			}
+		}
 		return e, a.Changed
 	}
 	progress.Input, progress.Snapshot = e.Version, current.SnapshotID

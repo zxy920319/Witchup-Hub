@@ -174,7 +174,7 @@ func (x *runner) event(step, kind string, effect *uuid.UUID, detail any) error {
 
 func (x *runner) change(in a.Request) error {
 	p := &x.run.Progress
-	if p.Status == "cancelled" || p.Status == "succeeded" {
+	if p.Status == "cancelled" || p.Status == "succeeded" || p.Status == "plan_ready" {
 		return a.Stale
 	}
 	if in.Action == "submit" {
@@ -184,6 +184,9 @@ func (x *runner) change(in a.Request) error {
 		who := x.executor()
 		if code := p.Assignment.Check(time.Now(), who, *in.Submission); code != "" {
 			return a.Fault(code)
+		}
+		if x.plan.Planning() {
+			return x.submitPlanning(in.Submission.Output)
 		}
 		value, field := a.Analyze(in.Submission.Output)
 		if field != "" {
@@ -237,7 +240,13 @@ func (x *runner) change(in a.Request) error {
 		if in.Action == "resume" && p.Status != "paused" || in.Action == "retry" && p.Status != "needs_input" && p.Status != "waiting_ai" {
 			return a.Conflict
 		}
-		// The only unfinished step is the current analysis. Never rewind effects.
+		if x.plan.Planning() && in.Action == "retry" {
+			return x.retryPlanning(in.Reason)
+		}
+		if x.run.Session == nil && x.Session == nil {
+			return a.Denied
+		}
+		// Never rewind committed effects.
 		if _, err := x.input(in.Action == "retry"); err != nil {
 			return err
 		}
@@ -265,10 +274,22 @@ func (x *runner) advance() error {
 			if _, err := x.input(true); err != nil {
 				return err
 			}
+			if x.plan.Planning() {
+				if err := x.loadPlanning(s.ID); err != nil {
+					return err
+				}
+				if p.Status != "running" {
+					return nil
+				}
+			}
 			if err := x.event(s.ID, "loaded", nil, p.Input); err != nil {
 				return err
 			}
-		case "analyze":
+		case "lookup":
+			if err := x.lookup(s.ID); err != nil {
+				return err
+			}
+		case "analyze", "plan":
 			if x.queueNext {
 				p.Status = "waiting_device"
 				p.Generation++
@@ -353,7 +374,7 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 			return err
 		}
 		if inputs && x.run.Progress.Assignment != nil {
-			if err = x.Check(ctx, x.q, x.run, "analyze"); err != nil {
+			if err = x.Check(ctx, x.q, x.run, x.plan.Steps[x.run.Progress.Position].Kind); err != nil {
 				return err
 			}
 			assignment := x.run.Progress.Assignment
@@ -370,6 +391,16 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 			view.Prompt = x.plan.Sources[assignment.ID].Prompts
 			view.OutputSchema = json.RawMessage(`{"type":"object","required":["ready","missing","reason"],"additionalProperties":false,"properties":{"ready":{"type":"boolean"},"missing":{"type":"array","maxItems":32,"items":{"type":"string","minLength":1}},"reason":{"type":"string","minLength":1}}}`)
 			view.Title, view.Description = card.Title, card.Description
+			if x.plan.Planning() {
+				data, schema, err := x.planningInput()
+				if err != nil {
+					return err
+				}
+				view.Context = data
+				if schema != nil {
+					view.OutputSchema = schema
+				}
+			}
 		}
 		return nil
 	})
