@@ -19,13 +19,15 @@ type DeviceCall struct {
 }
 
 type DeviceReply struct {
-	Idle        bool          `json:"idle,omitempty"`
-	Accepted    bool          `json:"accepted,omitempty"`
-	Status      string        `json:"status,omitempty"`
-	Assignment  *a.Assignment `json:"assignment,omitempty"`
-	Prompt      []a.Prompt    `json:"prompts,omitempty"`
-	Title       string        `json:"title,omitempty"`
-	Description string        `json:"description,omitempty"`
+	Context      json.RawMessage `json:"context,omitempty"`
+	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
+	Idle         bool            `json:"idle,omitempty"`
+	Accepted     bool            `json:"accepted,omitempty"`
+	Status       string          `json:"status,omitempty"`
+	Assignment   *a.Assignment   `json:"assignment,omitempty"`
+	Prompt       []a.Prompt      `json:"prompts,omitempty"`
+	Title        string          `json:"title,omitempty"`
+	Description  string          `json:"description,omitempty"`
 }
 
 // The caller must authenticate and lock the paired device in this transaction.
@@ -145,7 +147,11 @@ func (q *Queries) DeviceStep(ctx context.Context, c DeviceCall) (DeviceReply, er
 				pr.Assignment = nil
 				pr.Generation++
 			}
-			if _, err = x.input(false); errors.Is(err, a.Changed) || errors.Is(err, pgx.ErrNoRows) {
+			_, err = x.input(false)
+			if err == nil && x.plan.Planning() {
+				err = x.parentAllowed()
+			}
+			if errors.Is(err, a.Changed) || errors.Is(err, pgx.ErrNoRows) || errors.Is(err, a.Fault("parent_unavailable")) {
 				pr.Status = "needs_input"
 				pr.Wait = "target_changed"
 				if err = x.event("", "target_changed", nil, pr.Input); err != nil {
@@ -226,6 +232,12 @@ func (q *Queries) DeviceStep(ctx context.Context, c DeviceCall) (DeviceReply, er
 		}
 		out.Prompt = x.plan.Sources[pr.Assignment.ID].Prompts
 		out.Title = card.Title
+		if x.plan.Planning() {
+			out.Context, out.OutputSchema, err = x.planningInput()
+			if err != nil {
+				return DeviceReply{}, err
+			}
+		}
 		if slices.Contains(policy.Fields, "description") {
 			out.Description = card.Description
 		}

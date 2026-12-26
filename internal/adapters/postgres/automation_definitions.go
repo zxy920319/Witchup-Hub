@@ -38,10 +38,13 @@ type InvalidDefinition string
 func (e InvalidDefinition) Error() string { return string(e) }
 
 func (q *Queries) freeze(ctx context.Context, w uuid.UUID, recipe a.Recipe) (a.Snapshot, error) {
+	if recipe.Planning() {
+		recipe.Exclusive = "breakdown"
+	}
 	snap := a.Snapshot{Recipe: recipe, Sources: map[string]a.Source{}}
 	total := 0
 	for _, s := range recipe.Steps {
-		if s.Kind != "analyze" {
+		if s.Kind != "analyze" && s.Kind != "plan" {
 			continue
 		}
 		var source a.Source

@@ -24,12 +24,15 @@ import (
 // An opt-in integration with a real Desktop Receiver and loopback Ollama.
 // Only synthetic material crosses the process boundary. No browser, profile,
 // cloud provider or model stub participates.
-func TestAutomationAssistantLive(t *testing.T) {
+func TestAutomationAssistantLive(t *testing.T) { liveReceiver(t, false) }
+func TestAutomationPlanningLive(t *testing.T)  { liveReceiver(t, true) }
+
+func liveReceiver(t *testing.T, planning bool) {
 	exe, model := os.Getenv("WUMODE_TEST_DECK_EXE"), os.Getenv("WUMODE_FIXTURE_MODEL")
 	if exe == "" || model == "" {
 		t.Skip("requires Deck test executable and local model")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 260*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 520*time.Second)
 	defer cancel()
 	pool := migratedTestPool(t)
 	must := func(err error) {
@@ -68,7 +71,7 @@ func TestAutomationAssistantLive(t *testing.T) {
 		op := request.Automation.Action
 		switch op {
 		case "submit":
-			if submits.Add(1) == 1 {
+			if submits.Add(1)%2 == 1 {
 				panic(http.ErrAbortHandler)
 			}
 		case "reconcile":
@@ -83,7 +86,7 @@ func TestAutomationAssistantLive(t *testing.T) {
 		if rec.Code != 200 {
 			t.Errorf("%s %s status %d", r.URL.Path, op, rec.Code)
 		}
-		if op == "submit" && submits.Load() == 2 {
+		if op == "submit" && submits.Load()%2 == 0 {
 			panic(http.ErrAbortHandler)
 		}
 		rw.Header().Set("Content-Length", fmt.Sprint(rec.Body.Len()))
@@ -114,6 +117,16 @@ func TestAutomationAssistantLive(t *testing.T) {
 	secret := fmt.Sprintf("%x", sha256.Sum256([]byte(uuid.NewString())))
 	ownerCall("/owner/assistant", assistantInput{Action: "pairWorkspace", ProjectID: p, DeviceID: device, RequestID: uuid.New(), Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))})
 	draft := a.Recipe{Protocol: 1, Title: "Check export requirements", Trigger: "invoke", Projects: map[string]a.Mapping{p.String(): {Label: "Reviewed", OnLabel: "Review"}}, Steps: []a.Operation{{Kind: "load", ID: "data"}, {Kind: "analyze", ID: "judge", Input: "data", Prompt: prompt}, {Kind: "label", ID: "mark", Input: "data", When: "judge"}}}
+	fields := []string{"title", "description", "prompt"}
+	actions := []string{"load", "analyze", "label"}
+	if planning {
+		propose := uuid.New()
+		_, _, err = q.ChangePrompt(ctx, w, propose, 0, "Plan", "Propose one small implementation task for the requested export. Provide a title, one testable acceptance criterion and a short duplicate_reason. Omit duplicate_of when there is no candidate.", false)
+		must(err)
+		fields = append(fields, "requirements", "relations", "instructions", "candidates")
+		actions = []string{"load", "analyze", "lookup", "plan"}
+		draft.Steps = append(draft.Steps[:2], a.Operation{Kind: "lookup", ID: "matches", Input: "judge"}, a.Operation{Kind: "plan", ID: "propose", Input: "matches", Prompt: propose})
+	}
 	write := func(kind string, revision uuid.UUID, v int64, preview string) db.DefinitionView {
 		in := db.DefinitionRequest{Kind: kind, Key: uuid.New(), ID: def, Revision: revision, Version: v, Preview: preview}
 		if kind == "draft" {
@@ -128,7 +141,7 @@ func TestAutomationAssistantLive(t *testing.T) {
 	rev := write("publish", uuid.Nil, sim.Version, sim.Preview).Revision
 	sim = write("simulate", rev, 0, "")
 	write("select", rev, sim.Version, sim.Preview)
-	ownerCall("/app/board/automation", map[string]any{"kind": "grant", "id": def, "request_id": uuid.New(), "project_id": p, "revision_id": rev, "version": 0, "grant": map[string]any{"device_id": device, "provider": "local", "model": model, "enabled": true, "fields": []string{"title", "description", "prompt"}, "actions": []string{"load", "analyze", "label"}, "until": time.Now().UTC().Add(time.Hour)}})
+	ownerCall("/app/board/automation", map[string]any{"kind": "grant", "id": def, "request_id": uuid.New(), "project_id": p, "revision_id": rev, "version": 0, "grant": map[string]any{"device_id": device, "provider": "local", "model": model, "enabled": true, "fields": fields, "actions": actions, "until": time.Now().UTC().Add(time.Hour)}})
 	e := db.BoardEdit{Project: p, ID: ticket, Title: "Export active tasks", Description: "Export all open tasks to a UTF-8 CSV", Tags: []string{"existing"}, Version: 1, Create: true, Request: uuid.New()}
 	must(q.CaptureBoardTask(ctx, w, owner, e))
 	for i := 0; i < 2; i++ {
@@ -155,12 +168,41 @@ func TestAutomationAssistantLive(t *testing.T) {
 	cert := filepath.Join(t.TempDir(), "hub.der")
 	must(os.WriteFile(cert, server.Certificate().Raw, 0600))
 	payload, _ := json.Marshal(map[string]any{"origin": origin, "root": p, "device": device, "token": secret})
-	cmd := exec.CommandContext(ctx, exe, "--ignored", "--nocapture", "automation::fixture::live_prompt")
-	cmd.Env = append(os.Environ(), "WUMODE_FIXTURE_DER="+cert)
-	cmd.Stdin = bytes.NewReader(payload)
-	output, err := cmd.CombinedOutput()
-	if err != nil || !bytes.Contains(output, []byte("1 passed")) {
-		t.Fatalf("Deck failed %v, claims=%d renewals=%d submits=%d reconciles=%d, %s", err, claims.Load(), renewals.Load(), submits.Load(), reconciles.Load(), output)
+	tick := func() {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, exe, "--ignored", "--nocapture", "automation::fixture::live_prompt")
+		cmd.Env = append(os.Environ(), "WUMODE_FIXTURE_DER="+cert)
+		cmd.Stdin = bytes.NewReader(payload)
+		output, err := cmd.CombinedOutput()
+		if err != nil || !bytes.Contains(output, []byte("1 passed")) {
+			t.Fatalf("Deck failed %v, claims=%d renewals=%d submits=%d reconciles=%d, %s", err, claims.Load(), renewals.Load(), submits.Load(), reconciles.Load(), output)
+		}
+	}
+	tick()
+	if planning {
+		if first := read(); first.Progress.Status != "waiting_device" || first.Progress.Position != 3 {
+			t.Fatal(first.Progress)
+		}
+		// A fresh Receiver may only register once the first instance's lease expires.
+		var remaining float64
+		must(pool.QueryRow(ctx, "SELECT greatest(0,extract(epoch FROM expires_at-clock_timestamp()))::float8 FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3", w, p, device).Scan(&remaining))
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(time.Duration(remaining*float64(time.Second)) + 100*time.Millisecond):
+		}
+		tick()
+		v := read()
+		if v.Progress.Status != "plan_ready" || v.Progress.Planning.Plan == nil || submits.Load() != 4 || reconciles.Load() != 4 {
+			t.Fatal(v.Progress)
+		}
+		var n int
+		must(pool.QueryRow(ctx, db.BoardView+"SELECT count(*) FROM board_links WHERE parent_ticket_id=$3", w, p, ticket).Scan(&n))
+		if n != 0 {
+			t.Fatal("unexpected child")
+		}
+		t.Logf("planning run=%s items=%d renewals=%d checks=%d children=%d", run, len(v.Progress.Planning.Plan.Items), renewals.Load(), reconciles.Load(), n)
+		return
 	}
 	view := read()
 	if view.Progress.Status != "succeeded" || submits.Load() != 2 || reconciles.Load() != 2 || renewals.Load() < 1 {
