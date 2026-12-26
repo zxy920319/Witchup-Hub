@@ -52,6 +52,7 @@ var dialogDismissJS []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	homeHealth       db.HomeReader
 	monitor          *monitorGateway
 	liveTabs         atomic.Int32
 	launches         launchStore
@@ -126,6 +127,7 @@ func ownerHandler(store db.Owners, origin, proxy string) (*ownerServer, error) {
 		}
 	}
 	s := &ownerServer{store: store, origin: origin, host: u.Host}
+	s.homeHealth = db.NewHomeReader(compat.Getenv("WUMODE_HA_ORIGIN"), compat.Getenv("WUMODE_HA_TOKEN_FILE"))
 	if proxy != "" {
 		s.proxy, err = netip.ParseAddr(proxy)
 		if err != nil || s.proxy.Zone() != "" || !s.proxy.IsLoopback() {

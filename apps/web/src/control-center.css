@@ -297,10 +297,24 @@
 .cc-pages {
   justify-content: center;
 }
-.cc-health {
-  display: block;
-  border-top: 1px solid var(--line);
-  padding: 14px 0;
+.cc-activity .cc-health {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr));
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.cc-health > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.cc-health small {
+  color: var(--muted);
+  width: 100%;
 }
 @media (max-width: 760px) {
   .cc-activity .cc-tools {

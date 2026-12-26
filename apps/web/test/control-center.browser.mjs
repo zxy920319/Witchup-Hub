@@ -178,7 +178,43 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
       },
     });
   });
+  const healthPath = "**/app/board/home-health";
+  const health = panel.locator(".cc-health");
+  let source = "up";
+  await page.route(healthPath, (r) => {
+    const now = new Date().toISOString();
+    return r.fulfill({
+      json:
+        source === "up"
+          ? {
+              service: source,
+              as_of: now,
+              devices: ["rp4", "pc"].map((id, i) => ({
+                id,
+                state: "up",
+                collection: "fresh",
+                sample_at: now,
+                cpu_percent: 12 + i,
+              })),
+            }
+          : { service: source },
+    });
+  });
   await center.getByRole("button", { name: "Agent 会话" }).click();
+  await health.getByText("CPU 13%").waitFor();
+  const refreshHealth = health.getByRole("button", { name: "刷新健康状态" });
+  source = "unreachable";
+  await refreshHealth.click();
+  await health.getByText("来源不可达").waitFor();
+  assert.equal(await health.getByText(/最后采样/).count(), 2);
+  assert.equal(await health.getByText(/CPU|在线|关机/).count(), 0);
+  source = "denied";
+  await refreshHealth.click();
+  await health.getByText("无权访问").waitFor();
+  assert.equal(await health.getByText(/最后采样/).count(), 0);
+  source = "up";
+  await refreshHealth.click();
+  await health.getByText("CPU 12%").waitFor();
   await panel.getByText("会话 · 3").waitFor();
   await panel.getByText("等待审批").waitFor();
   await panel.getByText("已断开", { exact: true }).waitFor();
@@ -245,4 +281,5 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
   assert.equal(await streams.count(), 0);
   assert.equal(await panel.locator(".cc-totals").count(), 0);
   await page.unroute(route);
+  await page.unroute(healthPath);
 }
