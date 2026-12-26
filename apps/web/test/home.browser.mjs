@@ -8,7 +8,7 @@ try {
   const page = await browser.newPage({
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
-    hasTouch: (process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
+    hasTouch: (process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(4000);
@@ -148,6 +148,109 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_PROJECT_TEST) {
+    const id = projects[0].ID;
+    const base = "https://fixture.invalid/app/";
+    const parent = rows[0][0];
+    Object.assign(parent, { State: "todo", Due:"2020-01-01", Title:"项目与交付回归".repeat(7) });
+    const create = (State, Parent=null) => ({
+      ...parent, ID:crypto.randomUUID(), State, Parent, Title:"状态测试 · "+State,
+    });
+    rows[0].push(create("cancelled"), create("done"), create("todo",parent.ID),create("cancelled",parent.ID));
+    await page.route("**/app/board/workspace",r=>r.fulfill({json:projects.map((x,i)=>({
+      id:x.ID, name:x.Name, project_key:"APP"+i, description:"项目目标", row_version:1,
+      repository:{ Branch:"main", Strategy:"merge", URL:"", Version:0 },
+    }))}));
+    await page.route("**/app/board/workspace/activity/*",r=>r.fulfill({json:{sessions:[],repos:[],tools:[],reports:[],feeds:[],files:[]}}));
+    await page.route("**/app/board/workspace/overview/*",r=>r.fulfill({json:{Principles:[],Spaces:[],Repository:{}}}));
+    await page.route("**/app/board/workspace/records/*",r=>r.fulfill({json:{items:[],tasks:[]}}));
+    const button = (root,name) => root.getByRole("button",{name,exact:true});
+    const menu = button(page,"菜单");
+    const pop = page.locator("#project-menu");
+    const focused = () => page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="菜单");
+    const fits = () => page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth);
+    for(const width of (process.env.WUMODE_PROJECT_TEST==="mobile"?[320,390]:[768,1060,1440])){
+      await page.setViewportSize({width,height:844});
+      for (const version of ["", "classic/"]) {
+        await page.goto("about:blank");
+        await page.goto(base+version+"#board?project="+id+"&history=1");
+        await page.locator(".card .late").first().waitFor({state:"attached"});
+        assert.equal(await page.locator(".card time").count(),3);
+        assert.equal(await page.locator(".card .late").count(),1);
+        assert.ok(await fits(),version+width);
+        await menu.click();
+        assert.equal(await menu.getAttribute("aria-controls"),"project-menu");
+        assert.equal(await menu.getAttribute("aria-expanded"),"true");
+        await page.keyboard.press("Tab");
+        assert.ok(await pop.evaluate(el=>el.contains(document.activeElement)));
+        await page.keyboard.press("Escape");
+        await focused();
+        await menu.click();
+        const last=button(pop,"重置筛选");
+        await last.scrollIntoViewIfNeeded();
+        await last.focus();
+        assert.ok(await last.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+        await button(pop,"关闭").click();
+        await focused();
+        await menu.click();
+        await button(pop,"关于此项目").click();
+        const panel = page.locator("dialog.workspace-panel[open]");
+        await panel.locator('[data-area=about][open]').waitFor();
+        if (!version) {
+          const nav = panel.locator(".workspace-jumps");
+          await button(nav,"项目设置").click();
+          const name=panel.getByLabel("项目名称");
+          await name.waitFor();
+          await button(nav,"交付记录").click();
+          await panel.locator(".project-changes").waitFor();
+          assert.ok(!await name.isVisible());
+          await button(nav,"全部").click();
+          await name.waitFor();
+        }
+        await page.keyboard.press("Escape");
+        await focused();
+        if(!version) {
+          const enter=page.locator(".open-children");
+          assert.match(await enter.innerText(),/0\/2/);
+          await enter.click();
+          await page.locator('.project-path [aria-current="page"]').waitFor();
+          assert.ok(await fits());
+          await page.locator(".work .scope-up").first().click();
+          await enter.waitFor();
+          assert.ok(await page.locator(".board-location a").isVisible());
+          const picker = page.locator(".project-picker h1 button");
+          await picker.click();
+          const search = page.locator("#project-options input");
+          await search.fill("vault");
+          assert.equal(await page.locator("#project-options button").count(),1);
+          await search.press("Escape");
+          assert.ok(await picker.evaluate(el=>document.activeElement===el));
+        }
+        console.log("Project menu, dates and board",version||"modern",width);
+      }
+    }
+    if(process.env.WUMODE_PROJECT_TEST==="desktop") {
+      const tasks = Array.from({length:9},(_,i)=>({...create("todo"),Title:"任务 "+i,Key:"WI-"+i}));
+      rows[0] = tasks;
+      await page.goto("about:blank");
+      await page.setViewportSize({width:1280,height:900});
+      await page.goto(base+"#board?project="+id);
+      const source = page.locator(".card").last();
+      await source.focus();
+      const writes=[];
+      await page.route("**/app/board/edit",route=>{
+        writes.push(route.request().postDataJSON().ID);
+        return route.fulfill({status:204});
+      });
+      const target = page.locator(".column").nth(2);
+      await Promise.all([page.waitForResponse("**/app/board/edit"),source.dragTo(target,{targetPosition:{x:12,y:12}})]);
+      assert.deepEqual(writes,[tasks.at(-1).ID]);
+      console.log("Long column drag submitted the pressed task");
+    }
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_P1_TEST) {
   const {checkPriority} = await import("./priority.browser.mjs");
   await checkPriority(page, projects, rows, process.env.WUMODE_P1_TEST === "mobile");
@@ -426,7 +529,8 @@ if (process.env.WUMODE_DRAFT_TEST) {
       return route.fulfill({json:{library:{Nodes,Edges:[{From:"n0",To:"n1",Kind:"引用",Evidence:"fixture"}]},snapshot:"fixture",commit:"a".repeat(40),markdown:"Example body",hits:["n0"]}})
     })
     await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID)
-    await page.getByRole("button",{name:"Memory",exact:true}).first().click()
+    await page.getByRole("button",{name:"菜单",exact:true}).click()
+    await page.locator("#project-menu").getByRole("button",{name:"Memory",exact:true}).click()
     await page.getByText("知识图谱",{exact:true}).click()
     for(const layout of ["force","radial","antv-dagre","circular","combo"]){
       await page.locator('[aria-label="Layout"]').selectOption(layout)

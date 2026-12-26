@@ -832,9 +832,8 @@ export async function testApp(browser, origin, password,access,ticket) {
     ),
     403,
   );
-  await page
-    .getByLabel("Project", { exact: true })
-    .selectOption({ label: "Second" });
+  await page.locator(".project-picker h1 button").click();
+  await page.locator("#project-options").getByText("Second",{exact:true}).click();
   await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await page.locator(".stages button").nth(1).click();
   await page.locator(".column").nth(1).getByText("Backfilled collection", {exact:true}).waitFor();
@@ -862,9 +861,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page
     .getByText("Child item", { exact: true })
     .waitFor({ state: "detached" });
-  await page
-    .getByLabel("Project", { exact: true })
-    .selectOption({ label: "Home" });
+  await page.locator(".project-picker h1 button").click();
+  await page.locator("#project-options").getByText("Home",{exact:true}).click();
   await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await history();
   await page.getByText("Child item", { exact: true }).waitFor();
@@ -1421,8 +1419,7 @@ async function responsiveBoard(page, app) {
   await page.getByText(/Project archived or no longer visible/).waitFor();
   await page.waitForFunction(
     () =>
-      document.querySelector(".crumb select").selectedOptions[0]
-        ?.textContent === "Second",
+      document.querySelector(".project-picker h1 span")?.textContent === "Second",
   );
   await page.unroute("**/app/board");
   // Start a fresh document before restoring Home so the old board's

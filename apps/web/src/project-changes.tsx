@@ -123,7 +123,7 @@ export function ProjectChanges({
   );
   const merged = items.filter((x) => x.Status === "merged");
   return (
-    <section className="project-changes" aria-busy={busy}>
+    <section className="project-changes" data-area="changes" aria-busy={busy}>
       <header>
         <strong>
           {t("Change log", "交付记录")} · {merged.length}

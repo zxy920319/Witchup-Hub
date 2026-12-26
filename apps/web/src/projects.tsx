@@ -1,6 +1,7 @@
 import { modern,overviewLink } from "./experience";
 import {useLive} from "./live";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { HubIcon } from "./hub-icon";
 import { HubRail } from "./hub-rail";
 import { WorkspacePanel } from "./workspace-panel";
 import { t } from "./pwa-language";
@@ -41,7 +42,7 @@ function prefs(session: string): Pref {
     return empty;
   }
 }
-function recent(session: string): string[] {
+export function recent(session: string): string[] {
   try {
     return [
       ...new Set<string>(
@@ -55,11 +56,13 @@ function recent(session: string): string[] {
   }
 }
 export function ProjectSearch({
+  current,
   session,
   projects,
   disabled,
   choose,
 }: {
+  current?: string;
   session: string;
   projects: { ID: string; Name: string; Category?: string }[];
   disabled: boolean;
@@ -74,42 +77,70 @@ export function ProjectSearch({
       : history.includes(id)
         ? history.indexOf(id)
         : Infinity;
-  return (
-    <details className="project-search">
-      <summary aria-label={t("Search projects", "搜索项目")}>⌕</summary>
-      <div>
-        <input
-          type="search"
-          placeholder={t("Search projects", "搜索项目")}
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
-        {projects
-          .filter((p) =>
-            (p.Name + " " + (p.Category || ""))
-              .toLowerCase()
-              .includes(query.trim().toLowerCase()),
-          )
-          .sort((a, b) => score(a.ID) - score(b.ID))
-          .map((p) => (
-            <button
-              key={p.ID}
-              disabled={disabled}
-              onClick={(e) => {
-                e.currentTarget.closest("details")!.open = false;
-                search("");
-                choose(p.ID);
-              }}
-            >
-              {styles[p.ID]?.star ? "★ " : ""}
-              {p.Name}
-              {history.includes(p.ID) ? t(" · Recent", " · 最近") : ""}
-            </button>
-          ))}
-        <a href="#projects">{t("All projects", "全部项目")}</a>
-      </div>
-    </details>
-  );
+  const [open, setOpen] = useState(false);
+  const title = projects.find(p=>p.ID===current)?.Name || t("Project board", "项目看板");
+  const picker = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  function close() {
+    setOpen(false);
+    search("");
+  }
+  useEffect(()=>{
+    if (!open) return;
+    input.current?.focus({preventScroll:true});
+    function outside(e:Event) {
+      if(e.target instanceof Node && !picker.current?.contains(e.target)) close();
+    }
+    document.addEventListener("pointerdown",outside);
+    document.addEventListener("focusin",outside);
+    return ()=>{
+      document.removeEventListener("pointerdown",outside);
+      document.removeEventListener("focusin",outside);
+    };
+  },[open]);
+  const matches = projects.filter(p =>
+    (p.Name + " " + (p.Category || "")).toLowerCase().includes(query.trim().toLowerCase())
+  ).sort((a,b)=>score(a.ID)-score(b.ID));
+  const results = <>
+    <input ref={input} type="search" aria-label={t("Search projects","搜索项目")}
+      placeholder={t("Search projects","搜索项目")} value={query} onChange={e=>search(e.target.value)} />
+    {matches.map(p=><button key={p.ID} disabled={disabled}
+      aria-current={p.ID===current ? "true":undefined}
+      onClick={e=>{
+        const details=e.currentTarget.closest("details");
+        if(details) details.open=false;
+        close();
+        trigger.current?.focus();
+        if(p.ID!==current) choose(p.ID);
+      }}>
+      {styles[p.ID]?.star ? "★ " : ""}
+      <span>{p.Name}</span>
+      {modern && p.Category && <small>{p.Category}</small>}
+      {p.ID===current ? <HubIcon name="Check"/> : history.includes(p.ID) ? t(" · Recent"," · 最近") : ""}
+    </button>)}
+    {!matches.length && <p>{t("No matching projects", "没有匹配的项目")}</p>}
+    <a href="#projects">{t("All projects", "全部项目")}</a>
+  </>;
+  if(!modern) return <details className="project-search">
+    <summary aria-label={t("Search projects", "搜索项目")}>⌕</summary>
+    <div>{results}</div>
+  </details>;
+  return <div className="project-picker" ref={picker} onKeyDown={e=>{
+    if(e.key==="Escape" && open) {
+      e.preventDefault();
+      close();
+      trigger.current?.focus();
+    }
+  }}>
+    <h1>
+      <button ref={trigger} title={title} aria-expanded={open} aria-controls={open?"project-options":undefined}
+        disabled={disabled} onClick={()=>open?close():setOpen(true)}>
+        <span>{title}</span><HubIcon name="ChevronDown"/>
+      </button>
+    </h1>
+    {open && <div id="project-options" role="group" aria-label={t("Switch project","切换项目")}>{results}</div>}
+  </div>;
 }
 export function Projects({
   session,
