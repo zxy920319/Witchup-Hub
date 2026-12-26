@@ -224,6 +224,27 @@ func TestAssistant(t *testing.T) {
 		input.Agent = "other"
 		call("owner:develop", 400)
 		input.Agent = "agy"
+		call("owner:develop", 409)
+		input.Version = 2
+		input.DevelopmentAgents = []string{}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		call("owner:develop", 409)
+		input.DevelopmentAgents = []string{"codex"}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		if !strings.Contains(call("owner:list", 200), `"developmentAgents":["codex"]`) {
+			t.Fatal("device must expose only its own grant")
+		}
+		input.Agent = "grok"
+		input.RequestID = uuid.New()
+		call("owner:develop", 409)
+		input.Agent = "agy"
+		input.DevelopmentAgents = []string{"codex", "dsh", "agy", "grok", "codebuddy"}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
 		call("owner:develop", 200)
 		if !strings.Contains(call("owner:history", 200), `"agent":"agy"`) {
 			t.Fatal("missing Antigravity dispatch agent")

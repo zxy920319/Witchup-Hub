@@ -47,7 +47,7 @@ function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(actio
   </div>
  </div>
 }
-type Device = {summaryRead?:boolean;summaryVersion?:number;computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+type Device = {summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
 type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
@@ -73,7 +73,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const [ready,setReady]=useState(false);
  const [codeTicket,setCodeTicket]=useState(false);
  const [delivery,setDelivery]=useState(false);
- const [agent,setAgent]=useState("codex");
+ const [agent,setAgent]=useState("");
  const [version,setVersion]=useState("");
  const [offline,setOffline]=useState(false);
  const [error,setError]=useState("");
@@ -136,6 +136,11 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      buffer={queueDrafts?{get:()=>queueDrafts.get(keyForReply)||"",set:value=>queueDrafts.set(keyForReply,value)}:undefined}
      answer={reply=>void submit("answerDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,reply})}/>;
  const external=current?.model.startsWith("API · ");
+ const grants=current?.developmentAgents??[];
+ const tools=[["codex","Codex"],["dsh","DeepSeek Harness"],["agy","Antigravity"],["grok","Grok"],["codebuddy","CodeBuddy"]];
+ const choices=tools.filter(([id])=>grants.includes(id));
+ useEffect(()=>setAgent(""),[project,device,current?.leaseId,ticket]);
+ const selected=choices.some(([id])=>id===agent)?agent:"";
  const codex=current?.model==="Codex (OpenAI)";
  const pending=entries.some(e=>e.version===version && ["running","queued"].includes(e.state));
  return <section className="assistant-review">
@@ -153,9 +158,9 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
    </div>}
    {queueDrafts&&!dispatch&&!offline&&<p role="status">{!version?t("Checking…","正在核对…"):t("Check the full task for the latest status.","请打开完整任务核对当前状态。")}</p>}
    {ticket && dispatch && <div className="assistant-bar">
-      <strong>{t("Development","开发请求")} · {dispatch.agent==="dsh"?"DeepSeek Harness":dispatch.agent==="agy"?"Antigravity":dispatch.agent==="grok"?"Grok":dispatch.agent==="codebuddy"?"CodeBuddy":"Codex"}</strong>
+      <strong>{t("Development","开发请求")} · {tools.find(([id])=>id===(dispatch.agent??"codex"))?.[1]??t("Unknown agent","未知工具")}</strong>
      <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
-      {dispatch.agent!=="dsh" && dispatch.agent!=="agy" && dispatch.agent!=="grok" && dispatch.agent!=="codebuddy" && dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
+      {(dispatch.agent??"codex")==="codex" && dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
        <a className="open-codex-session" href={"codex://threads/"+dispatch.codexThread} title={t("Use on the computer running this task","请在执行任务的电脑上打开")}>{t("Open in local Codex","在本机 Codex 打开会话")}</a>}
      {dispatch.state==="queued"?<>
        <span>{t("Queued · not started","等待领取 · 尚未启动")}</span>
@@ -164,19 +169,17 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
    </div>}
    {ticket&&dispatch&&<RunDetails key={dispatch.id} run={dispatch} busy={busy||offline} command={(control,reply)=>void submit("controlDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,control,reply})}/>}
    {decision}
-   {!queueDrafts && ticket && version && current?.development && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
-     <select aria-label={t("Development agent","开发 Agent")} value={agent} onChange={e=>setAgent(e.target.value)}>
+   {!queueDrafts && ticket && version && current?.development && choices.length>0 && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
+     <select aria-label={t("Development agent","开发 Agent")} value={selected} onChange={e=>setAgent(e.target.value)}>
         <option value="">{t("Select development agent","选择开发 Agent")}</option>
-        <option value="codex">Codex</option>
-        <option value="dsh">DeepSeek Harness</option>
-        <option value="agy">Antigravity</option>
-        <option value="grok">Grok</option>
-        <option value="codebuddy">CodeBuddy</option>
+        {choices.map(([id,label])=><option key={id} value={id}>{label}</option>)}
      </select>
      {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>{setDelivery(e.target.checked);localStorage.setItem(deliveryKey,String(e.target.checked))}}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
-      <small>{t("The chosen agent may send the ticket, instructions and specs to its provider and edit an isolated workspace. Unclaimed requests expire in 2 minutes.","派发即允许所选 Agent 将任务、指令和 Spec 发送至对应服务商，并修改隔离工作区。两分钟未领取自动失效。")}</small>
-     <button type="button" disabled={busy||!agent||!ready||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
-       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent,delivery,confirmDevelopment:true});
+      <small>{t("The agent may send the ticket, instructions, specs and code to its provider and run commands on the computer. A worktree does not restrict file access. Unclaimed requests expire in 2 minutes.","所选工具可向服务商发送工单、指令、Spec 和代码，并在电脑上执行命令。工作树不限制文件访问。两分钟未领取自动失效。")}</small>
+      {selected==="grok"&&<strong>{t("Grok runs with sandboxing disabled.","Grok 将关闭沙箱运行。")}</strong>}
+      {selected==="codebuddy"&&<strong>{t("CodeBuddy automatically approves tool actions.","CodeBuddy 将自动批准工具操作。")}</strong>}
+     <button type="button" disabled={busy||!selected||!ready||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
+       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
      {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
    </div>}
