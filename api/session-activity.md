@@ -78,3 +78,29 @@ view is open. It reuses the authenticated board stream and fetches ticket
 details on demand. A session, device and provider must all match before
 showing handoff or launch controls. Session availability does not establish
 device or service health.
+
+### Home Assistant health
+
+The owner session view separately reads `GET /app/board/home-health` while
+visible. There are no query parameters, remote grants, service calls or
+database writes. A slow or unreachable Home Assistant cannot delay session
+queries. The response is private and not cached.
+
+Leave both settings unset to disable this source. To enable it, configure
+`WUMODE_HA_ORIGIN` (HTTPS origin or `http://127.0.0.1:8123`) and
+`WUMODE_HA_TOKEN_FILE` (protected file containing a dedicated read token)
+on Hub before startup. The reader never follows redirects. Only the six
+Home host monitor states are requested via GET, with a shared four-second
+deadline. For each of `rp4` and `pc` the entities are
+`binary_sensor.rp4_host_<id>_online`, `sensor.rp4_host_<id>_sample_time`
+and `sensor.rp4_host_<id>_cpu_percent`.
+
+`service` is `disabled`, `configuration_error`, `denied`, `unreachable`,
+`partial` or `up`. Only the last two return `as_of` and `devices`. An
+authorization failure suppresses all readings. Each device has an `id`,
+`state` (up or unknown), `collection` (fresh, partial, disconnected, stale
+or unknown) and optional `sample_at` and `cpu_percent`. A positive heartbeat
+and a non-future sample younger than 75 seconds are required to show online
+or CPU. A lost heartbeat cannot establish that the device powered off.
+The panel refreshes every 15 seconds and on return to the tab. During an
+outage it retains only the last sample times in the open view.

@@ -6,6 +6,7 @@ import { HubIcon } from "./hub-icon";
 import { useLive } from "./live";
 import { t } from "./pwa-language";
 import { WorkDetail } from "./work-detail";
+import { HomeHealth } from "./home-health";
 
 type State = (typeof states)[number];
 type Ticket = {
@@ -218,6 +219,7 @@ export function ActivityPanel(props: Props) {
   }
   return (
     <div className="cc-activity">
+      <HomeHealth logout={props.logout} />
       <div className="cc-tools">
         {picker("project_id", t("Project", "项目"), projects)}
         {picker(
@@ -447,12 +449,6 @@ export function ActivityPanel(props: Props) {
           )}
         </>
       )}
-      <small className="cc-health">
-        {t(
-          "Device and service health unknown. Home Assistant is not connected to this view.",
-          "设备与服务健康未知，当前视图尚未接入 Home Assistant。",
-        )}
-      </small>
     </div>
   );
 }
